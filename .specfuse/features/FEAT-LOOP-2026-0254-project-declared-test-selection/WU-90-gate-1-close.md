@@ -1,0 +1,43 @@
+---
+id: FEAT-LOOP-2026-0254/G1-CLOSE
+type: close
+status: pending
+attempts: 0
+planned_cost_usd: 5.00
+auto_close_disabled: true
+---
+
+# G1-CLOSE — terminal close
+
+**Context.** The feature's only gate: a unit's `runs_tests:` and a gate's `changed_path_map` and
+`always` join the per-attempt selection, an unmapped changed path still runs the full command,
+and each attempt records which selection it ran.
+
+**Acceptance criteria.**
+
+1. `RETROSPECTIVE.md` records, per Definition-of-done clause in `GATE-01.md`, what was proven and
+   by which test, and that no `unittest.skip` survives in
+   `tests/test_declared_test_selection.py`. It lists every pre-existing test that was changed
+   (clause 9), with why.
+2. Using T04's counting command over this feature's own `events.jsonl`, it reports how many of
+   the gate's attempts narrowed and how many fell back, and why (this repository declares no
+   map, so fallbacks are expected; the number is the baseline the post-merge checklist
+   compares against).
+3. Each consumer-visible change (`runs_tests:`, `changed_path_map`, `always`, `selection` on
+   `gate_result`, the fallback note naming unmapped paths, `--show-narrow`) is written with
+   `python3 -m specfuse.loop.changelog_fragments add`, tracing to `FEAT-LOOP-2026-0254`.
+4. A `## Cost analysis` reconciles every unit against `planned_cost_usd` and `events.jsonl`.
+5. "What the loop did NOT verify" names, at minimum: wall-clock savings and fallback rate on a
+   real non-Python project (fixtures and stub runners only), real `mvn`/`gradle`/`dotnet`
+   acceptance of the rendered selection, and whether sessions actually run `--show-narrow`.
+   Each points at `PLAN.md`'s post-merge checklist or a follow-up.
+6. `specfuse lint --closing` exits 0 before this unit reports `complete`.
+
+**Do not touch.** Source files under `specfuse/` and `scripts/`. Permitted closing surfaces:
+`RETROSPECTIVE.md`, `LEARNINGS-pending.md`, `changelog.d/`, `.specfuse/roadmap.md`.
+
+**Verification.** `specfuse lint --closing`, plus the gate set in `.specfuse/verification.yml`.
+
+**Escalation triggers.** A surviving skip, an absent-key run whose resolved command differs from
+before, or a replay row that falls back with its map key present: record `not_met` with a
+follow-up.

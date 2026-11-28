@@ -1,0 +1,153 @@
+---
+feature_id: FEAT-LOOP-2026-0254
+title: Project-declared test selection for the per-attempt tier
+slug: project-declared-test-selection
+branch: feat/FEAT-LOOP-2026-0254-project-declared-test-selection
+roadmap_goal: A project whose tests are not Python modules can narrow its per-attempt `tests` gate to the unit's own tests plus the tests its changed paths are known to break, without letting more failures through, by declaring both in its own files.
+autonomy_default: auto
+status: active
+planned_cost_usd: 17.00
+---
+
+# Plan: Project-declared test selection for the per-attempt tier
+
+The per-attempt narrow tier takes a unit's tests only from its `produces:` entries under the
+gate's `narrow_selection.test_roots`, and the only changed-path selection is Python-coverage
+based, hardcoded to `specfuse/`, and switched off (`CHANGED_FILE_SELECTION_ENABLED = False`).
+Measured in the generator (Maven, 7,330 tests): 53% of 413 units select no test and fall back
+to the full suite (#3304), and one gate spent 5.2 h on verification against 4.3 h of agent
+work (#3562). Narrowing to declared tests alone is not safe: all five failed attempts in that
+gate were caught by a test outside the unit's declared set, each predictable from the changed
+path (#3304's comment, #3562's table).
+
+This feature adds the two missing selection sources, each optional, each unioned with today's
+`produces:` selection, and keeps every fallback to the gate's full command.
+
+## Decisions (2026-11-28)
+
+Decisions 1 and 2 were chosen by the operator in the drafting interview. For the rest the
+operator said "go with your recommendations"; each is the drafter's recommendation, recorded
+here as an assumption for review.
+
+1. **A unit-level `runs_tests:` field of test file paths** (operator: option A). A list of
+   paths, rendered exactly as `produces:` entries are (the gate's `test_roots`, `format`,
+   `item_template`, `separator`). No globs, no runner selectors: a typo'd path is detectable,
+   a typo'd selector is not (`dotnet test --filter` passes on no match). Not subject to any
+   deliverable check (`produces_not_in_diff`, `deliverable_missing`, `no_deliverable_files`):
+   it names tests the unit runs, not files it changes. Named `runs_tests` over `tests:`, which
+   reads as "the tests this unit writes" (those stay in `produces:`).
+2. **A per-gate `changed_path_map` where an unmapped changed path forces the full command**
+   (operator: option A, no switch). Under the gate's `narrow_selection`:
+   `changed_path_map: {<pathspec>: [<test path or pathspec>, ...]}` and `always: [<test path>]`.
+   Three refinements keep the fallback from firing on every attempt (LEARNINGS
+   `[FEAT-LOOP-2026-0109/G2-CLOSE-INTERMEDIATE]`): a changed path under `test_roots` selects
+   itself; paths inside the feature's own folder are never "changed" for selection; a map entry
+   with an empty list means "known, adds no tests". The definition of done carries a
+   firing-rate clause, not only a correctness one.
+3. *(assumed)* **Pathspec semantics are `inputs:`'s.** Map keys and map values are git
+   pathspecs, matched the way FEAT-LOOP-2026-0253's `inputs:` are (`git ls-files ... -- <spec>`
+   semantics), so one glob dialect exists in `verification.yml`. A map *value* that is a
+   pathspec is expanded against the working tree to the test files it matches, then rendered;
+   this is how a family (`**/CSharp*ExecutionTest.java`) is declared without runner syntax. A
+   value matching no file is a CONFIGURATION ERROR naming the gate and the entry.
+4. *(assumed)* **The coverage-derived half is untouched.** `select_tests_for_changed_files`,
+   `CHANGED_FILE_SELECTION_ENABLED` and the coverage map stay as they are (off). The declared
+   map is a separate source consulted whenever a gate declares it. Retiring the coverage half
+   is a later decision, with evidence from projects that adopt the declared map.
+5. *(assumed)* **The attempt records the branch it took** (LEARNINGS
+   `[FEAT-LOOP-2026-0109/G3]`). Each `gate_result` event, for a gate declaring
+   `narrow_command`, carries a `selection` object: `narrowed` (bool), the items each source
+   contributed (`produces`, `runs_tests`, `changed_path_map`, `always`), and `unmapped` (the
+   changed paths that forced the fallback). The payload is open in
+   `driver-event.schema.json`, which needs no change. The close counts narrowed vs fallback
+   attempts with one command over `events.jsonl`.
+6. *(assumed)* **The session can run exactly the driver's selection.** `specfuse run
+   --show-narrow <WU-ID>` prints, for each gate in the unit's narrow tier, the command the
+   driver would run on the current working tree, and writes nothing. The verification skill
+   and the dispatch prompt tell sessions to run what it prints, so "you, then the driver" run
+   the same tests.
+7. *(assumed)* **One gate**: five substantive units and a terminal `close`
+   (`docs/methodology.md` §6). No new module: everything lands in `specfuse/loop/loop.py` and
+   `specfuse/loop/lint_plan.py`, so no judge-path registry entry is needed.
+8. *(assumed)* **Autonomy `auto`.** A fresh judge writes the terminal verdict from evidence
+   only. `loop.py` and the `verification.yml` examples are judge surfaces, so the terminal
+   judge-editing stop fires before the close: acknowledge it with your own reason and
+   `/unblock-wu`.
+
+**Out of scope:** retiring or enabling the coverage-derived half; reusing the narrow selection
+in `baseline_attribution` (#3562's last bullet); a per-unit build scope (building one test
+project, not the solution); an `unmapped_path: ignore` switch; adding a map to this
+repository's own `.specfuse/verification.yml`; any change to the broad tier, the baseline
+probe or the gate cache.
+
+## Existing-mechanism search (mandatory — see `.specfuse/rules/planning-discipline.md` §1)
+
+- **Grep command run:** `grep -n "select_narrow_test_modules\|resolve_narrow_test_selection\|CHANGED_FILE_SELECTION_ENABLED\|narrow_fallback_note\|resolve_narrow_selection_config\|gate_cache_key" specfuse/loop/loop.py`;
+  `grep -n "oracles\|extra_gates\|prep" specfuse/loop/lint_plan.py`.
+- **Verdict:** extend. `resolve_narrow_test_selection` already unions a declared half with a
+  changed-file half and falls back to the full command on an unresolvable one; this feature
+  adds two sources to the same union. `resolve_narrow_selection_config` and its
+  CONFIGURATION ERROR path validate the new keys. `narrow_fallback_note` (#3292) carries the
+  unmapped paths. `gate_cache_key`'s `git ls-files` pathspec listing is the glob dialect
+  reused. `oracles:` (FEAT-2026-0057) is a pre-dispatch capture set, not a test selection;
+  the new field must not be confused with it.
+- **If reusing:** the absent-key defaults reproduce today's resolved command byte for byte
+  (LEARNINGS `[FEAT-LOOP-2026-0110/G1]`), stated as a table in `GATE-01.md`.
+
+## Escalation-predicate satisfiability (mandatory for any severity flip — §2)
+
+n/a — no check changes severity.
+
+## Task graph
+
+```yaml
+gates:
+  - gate: 1
+    file: GATE-01.md
+    work_units:
+      - id: FEAT-LOOP-2026-0254/T01
+        file: WU-01-runs-tests-skeleton.md
+        depends_on: []
+      - id: FEAT-LOOP-2026-0254/T02
+        file: WU-02-runs-tests-checks.md
+        depends_on: [FEAT-LOOP-2026-0254/T01]
+      - id: FEAT-LOOP-2026-0254/T03
+        file: WU-03-changed-path-map.md
+        depends_on: [FEAT-LOOP-2026-0254/T01]
+      - id: FEAT-LOOP-2026-0254/T04
+        file: WU-04-selection-record-and-preview.md
+        depends_on: [FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03]
+      - id: FEAT-LOOP-2026-0254/T05
+        file: WU-05-docs.md
+        depends_on: [FEAT-LOOP-2026-0254/T04]
+      # --- closing sequence: single terminal close (single-gate feature) ---
+      - id: FEAT-LOOP-2026-0254/G1-CLOSE
+        file: WU-90-gate-1-close.md
+        depends_on: [FEAT-LOOP-2026-0254/T01, FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03, FEAT-LOOP-2026-0254/T04, FEAT-LOOP-2026-0254/T05]
+```
+
+## Post-merge checklist
+
+- In the generator (the Maven project behind #3304 and #3562; its maintainers offered to test a
+  branch), declare `runs_tests:` on the units of one feature and a `changed_path_map` built
+  from #3562's table. Over that feature, record the share of attempts whose `gate_result`
+  `selection.narrowed` is true, the per-attempt `verify_seconds` against the 11–29 min full
+  runs, and whether any broad run went red on work the narrow tier passed. Count only the
+  narrowed attempts when reading a zero (LEARNINGS `[FEAT-LOOP-2026-0109/G2-CLOSE-INTERMEDIATE]`).
+- In a C# project following internal-ideas' `loop-lean-verification-compiled-projects.md`,
+  confirm `dotnet test --filter` accepts the rendered selection and that `--show-narrow`
+  prints the command the driver ran.
+
+## Notes
+
+- LEARNINGS `[FEAT-LOOP-2026-0110/G1]`: grep the sentence being made obsolete ("the entries of
+  your `produces:` list under ..."), not the new key, to list doc surfaces; `plugins/` is
+  canonical for skills, `.specfuse/` for templates and examples (`scripts/sync-scaffold.sh`).
+- LEARNINGS `[FEAT-LOOP-2026-0104/G1]`: T01–T04 edit `verify()`'s selection path, which every
+  `loop.run()` test reaches; each names the extra test modules for its own Verification rather
+  than "the full suite" (LEARNINGS `[FEAT-LOOP-2026-0111/G1-CLOSE]`).
+- LEARNINGS `[FEAT-LOOP-2026-0224/G1-CLOSE]`: a unit editing a seeded artifact greps `tests/`
+  for its filename and lists every test asserting its bytes.
+- `produces:` lists only `.py` files under `tests/` (#3539).
+- The definition of done is stated as checkable facts. A unit that finds a clause ambiguous
+  blocks and names it.
