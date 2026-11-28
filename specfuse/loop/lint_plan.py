@@ -509,7 +509,8 @@ def wu_frontmatter_errors(wfm: dict, wfile: str) -> list[str]:
     The report guessed the miss was a class rather than one case. Sweeping
     `load_wu`'s eight invariants against a folder that lints clean found five
     with no counterpart: this pairing, plus the type checks on
-    `iterate_on_failure`, `extra_gates`, `prep` and `oracles`. The other three
+    `iterate_on_failure`, `extra_gates`, `prep` and `oracles` (`runs_tests`,
+    added later, shares that check). The other three
     (`effort`, `produces`, `produces_driver_helper`) already exit non-zero, but
     only incidentally — a scalar there fails YAML parsing before `load_wu`'s own
     check is reached, so they are left to that rather than double-reported.
@@ -534,7 +535,7 @@ def wu_frontmatter_errors(wfm: dict, wfile: str) -> list[str]:
             f"got {type(raw_iterate).__name__!r}"
         )
 
-    for key in ("extra_gates", "prep", "oracles"):
+    for key in ("extra_gates", "prep", "oracles", "runs_tests"):
         raw = wfm.get(key)
         if raw is None:
             continue

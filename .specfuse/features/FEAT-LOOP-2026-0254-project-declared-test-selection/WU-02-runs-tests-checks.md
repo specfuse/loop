@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.00
 produces:
   - specfuse/loop/loop.py
@@ -10,6 +10,15 @@ produces:
   - tests/test_declared_test_selection.py
 produces_driver_helper:
   - verify
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-28T23:18:41.120736+00:00
+duration_seconds: 313.023
+cost_usd: 0.562295
+input_tokens: 26
+output_tokens: 10474
 ---
 
 # T02 — `runs_tests:` is checked, and never treated as a deliverable

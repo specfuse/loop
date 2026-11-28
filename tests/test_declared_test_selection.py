@@ -24,6 +24,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from specfuse.loop import lint_plan
 from tests._loop_loader import load_loop
 
 loop = load_loop()
@@ -72,6 +73,13 @@ def _unit(root, produces=(), runs_tests=()):
     lines += ["---", "", "# T01", "", "body", ""]
     (root / "WU-01.md").write_text("\n".join(lines), encoding="utf-8")
     return loop.load_wu(root, {"id": "FEAT-X-2026-0001/T01", "file": "WU-01.md"})
+
+
+def _touch(root, *paths):
+    for rel in paths:
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("# test\n", encoding="utf-8")
 
 
 class _RepoCase(unittest.TestCase):
@@ -157,6 +165,12 @@ class TestDefaultsUnchanged(_RepoCase):
 class TestRunsTests(_RepoCase):
     """Clause 2, apart from its deliverable-check sentence."""
 
+    def setUp(self):
+        super().setUp()
+        _touch(self.root, "tests/test_a.py", "tests/test_shared.py",
+               "src/test/java/com/acme/BarTest.java",
+               "src/test/java/com/acme/FooTest.java")
+
     def test_produces_and_runs_tests_are_both_selected_once_and_sorted(self):
         wu = _unit(
             self.root,
@@ -201,9 +215,92 @@ class TestRunsTests(_RepoCase):
         self.assertEqual(wu.runs_tests, ["tests/test_a.py"])
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0254/T02")
 class TestRunsTestsDeliverableChecks(_RepoCase):
     """Clause 2's deliverable-check sentence."""
+
+    def setUp(self):
+        super().setUp()
+        _touch(self.root, "src/app.py", "tests/test_a.py")
+        self._git("add", "-A")
+        self._git("commit", "-q", "--no-verify", "-m", "base")
+        self.head = self._git("rev-parse", "HEAD")
+        (self.root / "src/app.py").write_text("changed\n", encoding="utf-8")
+
+    def _git(self, *args):
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+             "-c", "commit.gpgsign=false", *args],
+            capture_output=True, text=True, check=True).stdout.strip()
+
+    def _refusal(self, wu):
+        # The unit file `_unit` writes is untracked before the attempt.
+        return loop.early_produces_refusal(
+            wu, self.head, {wu.file.name}, None, {})
+
+    def test_unchanged_runs_tests_path_raises_no_deliverable_refusal(self):
+        wu = _unit(self.root, produces=["src/app.py"],
+                   runs_tests=["tests/test_a.py"])
+        self.assertIsNone(self._refusal(wu))
+
+    def test_the_same_path_in_produces_is_refused(self):
+        wu = _unit(self.root, produces=["src/app.py", "tests/test_a.py"])
+        refusal = self._refusal(wu)
+        self.assertEqual(refusal["outcome"], "produces_not_in_diff")
+        self.assertEqual(refusal["remaining"], ["tests/test_a.py"])
+
+    def test_missing_runs_tests_path_is_a_config_error_not_a_deliverable(self):
+        wu = _unit(self.root, produces=["src/app.py"],
+                   runs_tests=["tests/test_missing.py"])
+        self.assertIsNone(self._refusal(wu))
+        ok, report = loop.verify(wu, self.feature_dir,
+                                 cfg={"code": [_gate()]})
+        self.assertFalse(ok)
+        self.assertIn("CONFIGURATION ERROR", report)
+
+
+class TestRunsTestsConfigErrors(_RepoCase):
+    """Clause 6, the `runs_tests:` half."""
+
+    def test_missing_path_is_refused_before_any_gate_runs(self):
+        _touch(self.root, "tests/test_a.py")
+        wu = _unit(self.root, produces=["tests/test_a.py"],
+                   runs_tests=["tests/test_missing.py"])
+        other = {"name": "first", "command": f"{_RUNNER} OTHER"}
+        ok, report = loop.verify(wu, self.feature_dir,
+                                 cfg={"code": [other, _gate()]})
+        self.assertFalse(ok)
+        self.assertTrue(report.startswith("CONFIGURATION ERROR: "), report)
+        for named in ("WU-01.md", "'tests'", "tests/test_missing.py"):
+            self.assertIn(named, report)
+        self.assertFalse((self.root / "runner-args.json").exists())
+
+    def test_missing_path_under_configured_roots_is_refused(self):
+        wu = _unit(self.root,
+                   runs_tests=["src/test/java/com/acme/GoneTest.java"])
+        ok, report = loop.verify(wu, self.feature_dir,
+                                 cfg={"code": [_gate(selection=_MAVEN)]})
+        self.assertFalse(ok)
+        self.assertIn("src/test/java/com/acme/GoneTest.java", report)
+        self.assertFalse((self.root / "runner-args.json").exists())
+
+    def test_gate_without_narrow_command_does_not_check_paths(self):
+        wu = _unit(self.root, runs_tests=["tests/test_missing.py"])
+        gate = {"name": "lint", "command": f"{_RUNNER} FULL"}
+        args, _report, _stderr = self._verify(wu, gate)
+        self.assertEqual(args, ["FULL"])
+
+    def test_non_list_runs_tests_fails_lint_and_parse(self):
+        path = self.root / "WU-03.md"
+        path.write_text(
+            "---\ntype: implementation\nstatus: pending\nmodel: sonnet\n"
+            "runs_tests: 3\n---\n\n# T03\n", encoding="utf-8")
+        frontmatter, _body = lint_plan.read_frontmatter(path)
+        errors = lint_plan.wu_frontmatter_errors(frontmatter, path.name)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("WU-03.md", errors[0])
+        self.assertIn("`runs_tests`", errors[0])
+        with self.assertRaisesRegex(ValueError, "runs_tests"):
+            loop.load_wu(self.root, {"id": "X/T03", "file": "WU-03.md"})
 
 
 @unittest.skip("owned by FEAT-LOOP-2026-0254/T03")
@@ -221,10 +318,9 @@ class TestSelectionRecorded(_RepoCase):
     """Clause 5."""
 
 
-# `runs_tests:` half: T02. Map and `always` half: T03.
-@unittest.skip("owned by FEAT-LOOP-2026-0254/T02 and FEAT-LOOP-2026-0254/T03")
+@unittest.skip("owned by FEAT-LOOP-2026-0254/T03")
 class TestConfigErrors(_RepoCase):
-    """Clause 6."""
+    """Clause 6, the map and `always` half."""
 
 
 @unittest.skip("owned by FEAT-LOOP-2026-0254/T04")

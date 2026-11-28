@@ -7807,6 +7807,29 @@ def _paths_under_test_roots(paths: "list[str]", config: dict) -> "list[str]":
     ]
 
 
+def missing_runs_tests_error(gates: "list[dict]", wu: WorkUnit) -> "str | None":
+    """The CONFIGURATION ERROR for the first `runs_tests:` path under a
+    narrowing gate's `test_roots` that does not exist on disk
+    (FEAT-LOOP-2026-0254/T02), or None.
+
+    Only gates declaring `narrow_command` select tests, so only theirs are
+    checked. Raises ValueError as `resolve_narrow_selection_config` does.
+    """
+    for gate in gates:
+        if not gate.get("narrow_command"):
+            continue
+        config = resolve_narrow_selection_config(gate)
+        for path in _paths_under_test_roots(wu.runs_tests, config):
+            if not Path(path).exists():
+                return (
+                    f"CONFIGURATION ERROR: {wu.file} declares `runs_tests: "
+                    f"{path}`, selected by gate {gate['name']!r}, but that "
+                    f"path does not exist. This is not a work-unit failure — "
+                    f"fix {wu.file.name} and re-run."
+                )
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # FEAT-2026-0109/T05 — "tests touching changed files": a measured map, not a
 # guessed one. `GATE-02-REVIEW.md` § "Tests touching changed files" records
@@ -8308,6 +8331,9 @@ def verify(wu: WorkUnit, feature_dir: Path,
         if any(g.get("narrow_command") for g in narrow_gate_set) else {}
     )
     try:
+        runs_tests_error = missing_runs_tests_error(narrow_gate_set, wu)
+        if runs_tests_error:
+            return False, runs_tests_error
         gate_set = [
             {**gate, "command": resolve_narrow_command(gate, wu, changed_lines_by_path)}
             for gate in narrow_gate_set
