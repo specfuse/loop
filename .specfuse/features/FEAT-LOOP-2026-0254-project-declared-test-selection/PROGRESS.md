@@ -4,3 +4,5 @@
   - note: `TestConfigErrors` now covers only the map and `always` half and is still skipped for T03. The `runs_tests:` cases are in `TestRunsTestsConfigErrors`. `missing_runs_tests_error` checks only gates declaring `narrow_command`. T01's `TestRunsTests` now creates the files it names.
 - **FEAT-LOOP-2026-0254/T03**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0254/T04**: Each attempt's gate_result now records selection for gates declaring narrow_command, the fallback note names unmapped paths, and `specfuse run --show-narrow <WU-ID>` previews the driver's commands. Narrow-tier gates pass; shipped YAML parser cannot express path-like changed_path_map keys (see notes).
+- **FEAT-LOOP-2026-0254/T05**: T05 docs and dispatch prompt are written and their checks pass, but the full `tests` command this unit falls back to has two failures in selection code T05 may not edit.
+  - note: A fix unit needs to clear test_caller_check_ratchet and test_pin_marker_spawn_sites in specfuse/loop/loop.py, then T05 can be re-armed.

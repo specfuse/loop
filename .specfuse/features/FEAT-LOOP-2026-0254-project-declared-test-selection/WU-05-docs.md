@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0254/T05
 type: implementation
-status: pending
+status: blocked_human
 attempts: 0
 planned_cost_usd: 2.00
 produces:
@@ -14,6 +14,10 @@ produces:
   - specfuse/loop/loop.py
 produces_driver_helper:
   - PROMPT_PREAMBLE
+duration_seconds: 777.072
+cost_usd: 0.76635
+input_tokens: 36
+output_tokens: 15544
 ---
 
 # T05 — document `runs_tests:`, `changed_path_map`, `always` and `--show-narrow`
