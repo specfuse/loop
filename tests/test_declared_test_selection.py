@@ -23,6 +23,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from specfuse.loop import lint_plan
 from tests._loop_loader import load_loop
@@ -496,9 +497,66 @@ class TestFiringRateReplay(_ChangedTreeCase):
                 self.assertEqual(self._replay(changed, mapping), ["FULL"])
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0254/T04")
-class TestSelectionRecorded(_RepoCase):
+class TestSelectionRecorded(_ChangedTreeCase):
     """Clause 5."""
+
+    SELECTION = {
+        "changed_path_map": {"src/app.py": ["tests/test_app.py"]},
+        "always": ["tests/test_smoke.py"],
+    }
+
+    def setUp(self):
+        super().setUp()
+        _touch(self.root, "src/app.py", "tests/test_own.py",
+               "tests/test_run.py", "tests/test_app.py", "tests/test_smoke.py")
+        _commit(self.root)
+
+    def _record(self, changed, gate):
+        """One attempt's `gate_result` payload, report and stderr."""
+        self._reset()
+        self._change(*changed)
+        wu = _unit(self.feature_dir, produces=["tests/test_own.py"],
+                   runs_tests=["tests/test_run.py"])
+        _args, report, stderr = self._verify(wu, gate)
+        [event] = loop.build_attempt_gate_events(wu, 1)
+        return event["payload"], report, stderr
+
+    def test_a_narrowed_attempt_records_each_sources_items(self):
+        payload, _report, _stderr = self._record(
+            ["src/app.py"], _gate(selection=self.SELECTION))
+        self.assertEqual(payload["selection"], {
+            "narrowed": True,
+            "produces": ["tests.test_own"],
+            "runs_tests": ["tests.test_run"],
+            "changed_path_map": ["tests.test_app"],
+            "always": ["tests.test_smoke"],
+            "unmapped": [],
+        })
+
+    def test_an_unmapped_change_records_the_paths_sorted_and_names_them(self):
+        payload, report, stderr = self._record(
+            ["src/zeta.py", "src/alpha.py", "src/app.py"],
+            _gate(selection=self.SELECTION))
+        self.assertIs(payload["selection"]["narrowed"], False)
+        self.assertEqual(payload["selection"]["unmapped"],
+                         ["src/alpha.py", "src/zeta.py"])
+        for text in (report, stderr):
+            self.assertIn("src/alpha.py, src/zeta.py", text)
+        self.assertNotIn("more;", report)
+        self.assertNotRegex(report, loop._FAILURE_KEYWORD_RE)
+
+    def test_the_note_names_ten_unmapped_paths_and_counts_the_rest(self):
+        paths = [f"src/new_{n:02}.py" for n in range(12)]
+        payload, report, _stderr = self._record(
+            paths, _gate(selection=self.SELECTION))
+        self.assertEqual(payload["selection"]["unmapped"], paths)
+        self.assertIn(f"{', '.join(paths[:10])} and 2 more", report)
+        self.assertNotIn(paths[10], report)
+
+    def test_a_gate_without_narrow_command_records_no_selection(self):
+        gate = {"name": "lint", "command": _FULL_COMMAND}
+        payload, _report, _stderr = self._record(["src/app.py"], gate)
+        self.assertNotIn("selection", payload)
 
 
 class TestConfigErrors(_RepoCase):
@@ -536,9 +594,97 @@ class TestConfigErrors(_RepoCase):
                 self.assertFalse((self.root / "runner-args.json").exists())
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0254/T04")
-class TestShowNarrow(_RepoCase):
+class TestShowNarrow(_ChangedTreeCase):
     """Clause 7."""
+
+    FEATURE_ID = "FEAT-ACME-2026-0001"
+
+    def setUp(self):
+        super().setUp()
+        self.specfuse = self.root / ".specfuse"
+        self.feature_dir = self.specfuse / "features" / f"{self.FEATURE_ID}-x"
+        self.feature_dir.mkdir(parents=True)
+        (self.feature_dir / "PLAN.md").write_text(
+            f"---\nfeature_id: {self.FEATURE_ID}\nstatus: active\n---\n\n"
+            "```yaml\ngates:\n  - gate: 1\n    file: GATE-01.md\n"
+            "    work_units:\n"
+            f"      - id: {self.FEATURE_ID}/T01\n        file: WU-01.md\n"
+            "```\n", encoding="utf-8")
+        _unit(self.feature_dir, runs_tests=["tests/test_own.py"])
+        narrow = f"{_RUNNER} {{selected_test_modules}}"
+        (self.specfuse / "verification.yml").write_text(
+            "code:\n"
+            "  - name: lint\n"
+            f"    command: \"{_RUNNER} LINT\"\n"
+            "  - name: tests\n"
+            f"    command: \"{_FULL_COMMAND}\"\n"
+            f"    narrow_command: \"{narrow}\"\n"
+            "    narrow_selection:\n"
+            "      changed_path_map:\n"
+            "        src:\n"
+            "          - tests/test_app.py\n", encoding="utf-8")
+        _touch(self.root, "src/app.py", "lib/other.py", "tests/test_own.py",
+               "tests/test_app.py")
+        _commit(self.root)
+        for name, value in (
+                ("SPECFUSE_DIR", self.specfuse),
+                ("FEATURES_DIR", self.specfuse / "features"),
+                ("VERIFICATION_PATH", self.specfuse / "verification.yml"),
+                ("REPO_ROOT", self.root)):
+            patcher = mock.patch.object(loop, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _snapshot(self):
+        """Every byte `--show-narrow` must leave alone."""
+        status = subprocess.run(
+            ["git", "--no-optional-locks", "status", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout
+        files = {
+            str(p.relative_to(self.root)): p.read_bytes()
+            for p in self.specfuse.rglob("*") if p.is_file()
+        }
+        return status, files, (self.root / ".git" / "index").read_bytes()
+
+    def _show(self):
+        out = io.StringIO()
+        argv = ["specfuse", "--show-narrow", f"{self.FEATURE_ID}/T01"]
+        with mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(loop.main(), 0)
+        return out.getvalue()
+
+    def _assert_preview_matches_verify(self, changed, expected):
+        self._change(changed)
+        # Stat-dirty but unchanged: what makes `git diff` rewrite the index.
+        os.utime(self.root / "tests/test_app.py", (1, 1))
+        work = self.feature_dir / "work"
+        work.mkdir(exist_ok=True)
+        (work / "STATUS.json").write_text("{}\n", encoding="utf-8")
+        before = self._snapshot()
+        printed = self._show()
+        self.assertEqual(self._snapshot(), before)
+        self.assertFalse((self.specfuse / ".loop.lock").exists())
+        self.assertFalse((self.root / "runner-args.json").exists())
+        self.assertNotIn("GIT_INDEX_FILE", os.environ)
+
+        wu = loop.load_wu(
+            self.feature_dir,
+            {"id": f"{self.FEATURE_ID}/T01", "file": "WU-01.md"})
+        ok, report = loop.verify(wu, self.feature_dir)
+        self.assertTrue(ok, report)
+        ran = json.loads(
+            (self.root / "runner-args.json").read_text(encoding="utf-8"))
+        self.assertEqual(ran, expected)
+        self.assertEqual(printed, f"tests: {_RUNNER} {' '.join(ran)}\n")
+
+    def test_preview_of_a_narrowed_tree(self):
+        self._assert_preview_matches_verify(
+            "src/app.py", ["tests.test_app", "tests.test_own"])
+
+    def test_preview_of_a_fallback_tree(self):
+        self._assert_preview_matches_verify("lib/other.py", ["FULL"])
 
 
 if __name__ == "__main__":

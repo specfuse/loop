@@ -3,3 +3,4 @@
 - **FEAT-LOOP-2026-0254/T02**: `specfuse lint` now rejects a non-string, non-list `runs_tests:`, and `verify()` refuses a missing `runs_tests:` path under a narrowing gate's `test_roots` as a CONFIGURATION ERROR before any gate runs; tests confirm the deliverable checks ignore the field.
   - note: `TestConfigErrors` now covers only the map and `always` half and is still skipped for T03. The `runs_tests:` cases are in `TestRunsTestsConfigErrors`. `missing_runs_tests_error` checks only gates declaring `narrow_command`. T01's `TestRunsTests` now creates the files it names.
 - **FEAT-LOOP-2026-0254/T03**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0254/T04**: Each attempt's gate_result now records selection for gates declaring narrow_command, the fallback note names unmapped paths, and `specfuse run --show-narrow <WU-ID>` previews the driver's commands. Narrow-tier gates pass; shipped YAML parser cannot express path-like changed_path_map keys (see notes).

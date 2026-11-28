@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.50
 produces:
   - specfuse/loop/loop.py
@@ -11,6 +11,15 @@ produces_driver_helper:
   - build_attempt_gate_events
   - narrow_fallback_note
   - main
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-28T23:28:15.964676+00:00
+duration_seconds: 262.446
+cost_usd: 0.805689
+input_tokens: 30
+output_tokens: 21196
 ---
 
 # T04 — each attempt records its selection, and a session can preview it

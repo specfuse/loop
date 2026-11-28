@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import datetime as dt
 import fnmatch
 import functools
@@ -8137,12 +8138,13 @@ def _expand_declared_tests(gate_name: str, config: dict) -> "dict[str, list[str]
 def _select_tests_for_changed_paths(
     changed_paths: "list[str]", config: dict,
     expanded: "dict[str, list[str]]",
-) -> "list[str] | None":
+) -> "tuple[list[str] | None, list[str]]":
     """The test files *changed_paths* call for: a changed test selects itself,
     and every `changed_path_map` key a path matches contributes its entries.
     None -- run the full command -- when some path is neither a selectable test
     nor matched by any key (an `[]` entry counts as a match), or when git
-    cannot match a key.
+    cannot match a key. The second value is those unmatched paths, sorted
+    (empty when git was what failed).
     """
     selected: "set[str]" = set()
     known: "set[str]" = set()
@@ -8155,16 +8157,17 @@ def _select_tests_for_changed_paths(
     for key, specs in config["changed_path_map"].items():
         listed = _list_pathspec(key)
         if listed is None:
-            return None
+            return None, []
         matched = listed.intersection(changed_paths)
         if not matched:
             continue
         known |= matched
         for spec in specs:
             selected.update(expanded[spec])
-    if set(changed_paths) - known:
-        return None
-    return sorted(selected)
+    unmapped = sorted(set(changed_paths) - known)
+    if unmapped:
+        return None, unmapped
+    return sorted(selected), []
 
 
 def attempt_changed_paths(feature_dir: Path) -> "list[str] | None":
@@ -8210,13 +8213,47 @@ def attempt_changed_paths(feature_dir: Path) -> "list[str] | None":
 CHANGED_FILE_SELECTION_ENABLED = False
 
 
-def resolve_narrow_test_selection(
+@dataclass
+class NarrowSelection:
+    """One gate's per-attempt selection with its parts
+    (FEAT-LOOP-2026-0254/T04), resolved once so the command, the fallback note
+    and the `gate_result` event all read the same result.
+
+    The four source lists hold the rendered items each source contributed,
+    which may overlap. `modules` is their union (plus the coverage half's, when
+    enabled), or None when the gate must run its full command. `unmapped` is
+    the changed paths that forced that, sorted.
+    """
+    modules: "list[str] | None" = None
+    produces: "list[str]" = field(default_factory=list)
+    runs_tests: "list[str]" = field(default_factory=list)
+    changed_path_map: "list[str]" = field(default_factory=list)
+    always: "list[str]" = field(default_factory=list)
+    unmapped: "list[str]" = field(default_factory=list)
+
+    @property
+    def narrowed(self) -> bool:
+        return bool(self.modules)
+
+    def as_payload(self) -> dict:
+        """The `selection` object of a `gate_result` event."""
+        return {
+            "narrowed": self.narrowed,
+            "produces": list(self.produces),
+            "runs_tests": list(self.runs_tests),
+            "changed_path_map": list(self.changed_path_map),
+            "always": list(self.always),
+            "unmapped": list(self.unmapped),
+        }
+
+
+def resolve_narrow_selection(
     wu: WorkUnit,
     changed_lines_by_path: "dict[str, list[int] | None] | None" = None,
     map_path: "Path | None" = None,
     gate: "dict | None" = None,
     changed_paths: "list[str] | None" = None,
-) -> "list[str] | None":
+) -> NarrowSelection:
     """The full per-attempt test selection (FEAT-2026-0109/T05): the union of
     the unit's own declared test paths (T04's `select_narrow_test_modules`,
     joined by its `runs_tests:` paths, FEAT-LOOP-2026-0254/T01)
@@ -8234,37 +8271,58 @@ def resolve_narrow_test_selection(
     `always` joins a selection that narrows and never makes an empty one
     narrow.
 
-    Returns None exactly when the caller must fall back to the gate's full
+    `modules` is None exactly when the caller must fall back to the gate's full
     command: nothing resolved at all, or the changed-file half was
     unresolvable while there was something for it to resolve.
     """
     config = resolve_narrow_selection_config(gate)
-    declared = select_narrow_test_modules(wu, config) or []
+    parts = NarrowSelection(
+        produces=select_narrow_test_modules(wu, config) or [],
+        runs_tests=render_selected_tests(
+            _paths_under_test_roots(wu.runs_tests, config), config),
+    )
+    declared = parts.produces
     if wu.runs_tests:
         # Same filter and rendering as `produces:`. Only this branch sorts
         # and dedupes: without `runs_tests:` the selection stays as it was.
-        declared = sorted(set(declared) | set(render_selected_tests(
-            _paths_under_test_roots(wu.runs_tests, config), config)))
+        declared = sorted(set(declared) | set(parts.runs_tests))
     expanded = _expand_declared_tests((gate or {}).get("name", "<unknown>"), config)
     if "changed_path_map" in config:
         if changed_paths is None:
-            return None
-        mapped = _select_tests_for_changed_paths(changed_paths, config, expanded)
+            return parts
+        mapped, parts.unmapped = _select_tests_for_changed_paths(
+            changed_paths, config, expanded)
         if mapped is None:
-            return None
-        declared = sorted(
-            set(declared) | set(render_selected_tests(mapped, config)))
+            return parts
+        parts.changed_path_map = render_selected_tests(mapped, config)
+        declared = sorted(set(declared) | set(parts.changed_path_map))
     # Coverage half off: not a silent narrowing, since an empty selection
     # still returns None and the caller runs the gate's full command.
     if CHANGED_FILE_SELECTION_ENABLED and changed_lines_by_path:
         changed = select_tests_for_changed_files(changed_lines_by_path, map_path)
         if changed is None:
-            return None
+            return parts
         declared = sorted(set(declared) | set(changed))
     if declared and config.get("always"):
-        declared = sorted(set(declared) | set(render_selected_tests(
-            [p for spec in config["always"] for p in expanded[spec]], config)))
-    return declared or None
+        parts.always = render_selected_tests(
+            [p for spec in config["always"] for p in expanded[spec]], config)
+        declared = sorted(set(declared) | set(parts.always))
+    parts.modules = declared or None
+    return parts
+
+
+def resolve_narrow_test_selection(
+    wu: WorkUnit,
+    changed_lines_by_path: "dict[str, list[int] | None] | None" = None,
+    map_path: "Path | None" = None,
+    gate: "dict | None" = None,
+    changed_paths: "list[str] | None" = None,
+) -> "list[str] | None":
+    """`resolve_narrow_selection`'s modules alone: None means run the gate's
+    full command.
+    """
+    return resolve_narrow_selection(
+        wu, changed_lines_by_path, map_path, gate, changed_paths).modules
 
 
 def _diff_hunk_new_lines(diff_output: str) -> list[int]:
@@ -8346,6 +8404,7 @@ def resolve_narrow_command(
     gate: dict, wu: WorkUnit,
     changed_lines_by_path: "dict[str, list[int] | None] | None" = None,
     changed_paths: "list[str] | None" = None,
+    selection: "NarrowSelection | None" = None,
 ) -> str:
     """The command to run for *gate* in the per-attempt (narrow) tier
     (FEAT-2026-0109/T04, changed-file half added by T05).
@@ -8359,23 +8418,31 @@ def resolve_narrow_command(
     (`resolve_narrow_test_selection`) — omitted or empty, this is byte-
     identical to T04's declared-tests-only behaviour. An empty or
     unresolvable final selection falls back to the gate's full `command` —
-    fail safe, never open.
+    fail safe, never open. *selection*, when the caller already resolved it,
+    is used instead of resolving again.
     """
     narrow_command = gate.get("narrow_command")
     if not narrow_command:
         return gate["command"]
-    modules = resolve_narrow_test_selection(
-        wu, changed_lines_by_path, gate=gate, changed_paths=changed_paths)
+    if selection is None:
+        selection = resolve_narrow_selection(
+            wu, changed_lines_by_path, gate=gate, changed_paths=changed_paths)
+    modules = selection.modules
     if not modules:
         return gate["command"]
     config = resolve_narrow_selection_config(gate)
     return narrow_command.replace("{selected_test_modules}", config["separator"].join(modules))
 
 
+#: How many unmapped paths `narrow_fallback_note` names before counting the rest.
+UNMAPPED_PATHS_NAMED = 10
+
+
 def narrow_fallback_note(
     gate: dict, wu: WorkUnit,
     changed_lines_by_path: "dict[str, list[int] | None] | None" = None,
     changed_paths: "list[str] | None" = None,
+    selection: "NarrowSelection | None" = None,
 ) -> "str | None":
     """Why *gate*'s declared `narrow_command` did not fire this attempt
     (#3292), or None when it did — or when the gate declares none.
@@ -8392,9 +8459,23 @@ def narrow_fallback_note(
     """
     if not gate.get("narrow_command"):
         return None
-    if resolve_narrow_test_selection(
-            wu, changed_lines_by_path, gate=gate, changed_paths=changed_paths):
+    if selection is None:
+        selection = resolve_narrow_selection(
+            wu, changed_lines_by_path, gate=gate, changed_paths=changed_paths)
+    if selection.narrowed:
         return None
+    if selection.unmapped:
+        named = ", ".join(selection.unmapped[:UNMAPPED_PATHS_NAMED])
+        rest = len(selection.unmapped) - UNMAPPED_PATHS_NAMED
+        if rest > 0:
+            named += f" and {rest} more"
+        return (
+            f"narrow_command declared on gate {gate['name']!r} did not fire this "
+            f"attempt: no narrow_selection.changed_path_map key matches the "
+            f"changed path(s) {named}; ran the full command instead. Add a key "
+            f"for each on that gate in .specfuse/verification.yml (an empty "
+            f"list means it adds no tests)."
+        )
     config = resolve_narrow_selection_config(gate)
     offered = ", ".join(wu.produces) if wu.produces else "(no produces: at all)"
     return (
@@ -8405,6 +8486,160 @@ def narrow_fallback_note(
         f"Set `narrow_selection.test_roots` (and `format`) on that gate in "
         f".specfuse/verification.yml if this repo's tests live elsewhere."
     )
+
+
+def _attempt_gate_set(wu: WorkUnit, cfg: dict) -> "tuple[list[dict], str | None]":
+    """*wu*'s ordered gate set before tiering, or its CONFIGURATION ERROR."""
+    set_name = GATES_FOR_TYPE.get(wu.type, "code")
+    gate_set = cfg.get(set_name) or []
+    if not gate_set:
+        return [], (
+            f"CONFIGURATION ERROR: no '{set_name}' gates configured in "
+            f".specfuse/verification.yml for work-unit type '{wu.type}'. "
+            f"This is not a work-unit failure — fix verification.yml and re-run."
+        )
+    # Union any author-declared extra_gates sets onto the type-selected set,
+    # deduping by gate name so a set shared between the type default and an extra
+    # entry is not run twice (issue #62). An extra_gates name absent from
+    # verification.yml is a CONFIGURATION ERROR — same class as an empty type set,
+    # never a silent pass.
+    gate_set = list(gate_set)
+    seen_names = {g["name"] for g in gate_set}
+    for extra_name in wu.extra_gates:
+        if extra_name == set_name:
+            continue  # already the type-selected set
+        extra_set = cfg.get(extra_name)
+        if not extra_set:
+            return [], (
+                f"CONFIGURATION ERROR: work unit declares `extra_gates: "
+                f"[{extra_name}]` but no '{extra_name}' gates are configured in "
+                f".specfuse/verification.yml. This is not a work-unit failure — "
+                f"fix verification.yml (or the WU's extra_gates) and re-run."
+            )
+        for gate in extra_set:
+            if gate["name"] in seen_names:
+                continue
+            seen_names.add(gate["name"])
+            gate_set.append(gate)
+    try:
+        gate_set = order_gate_set(gate_set, cfg)
+    except ValueError as exc:
+        return [], (
+            f"CONFIGURATION ERROR: {exc} in .specfuse/verification.yml. "
+            f"This is not a work-unit failure — fix verification.yml and re-run."
+        )
+    return gate_set, None
+
+
+def _resolve_attempt_narrow_gates(
+    wu: WorkUnit, feature_dir: Path, gate_set: "list[dict]",
+) -> "tuple[list[dict], dict[str, NarrowSelection], list[str], str | None]":
+    """Resolve narrow-tier *gate_set* against the working tree: (gates with the
+    command to run, selection by name of each gate declaring `narrow_command`,
+    fallback notes, CONFIGURATION ERROR or None). `verify` and
+    `show_narrow` both call this, so a preview is the driver's own answer.
+    """
+    # `changed_lines_by_path` (FEAT-2026-0109/T05) is this attempt's own
+    # diff against HEAD, scoped to the coverage source root — resolved once
+    # here rather than per gate, since every narrow_command gate shares it,
+    # and only when some gate actually declares narrow_command: shelling
+    # git for a gate set that has nothing to do with the result is both
+    # wasted work and, in tests that assert zero subprocess calls before a
+    # config-error return (`test_bash_routing.py`'s
+    # TestNoBashFoundFailsLoud), an observable side effect this feature owes
+    # no one.
+    narrows = any(g.get("narrow_command") for g in gate_set)
+    changed_lines_by_path = attempt_changed_source_lines() if narrows else {}
+    # Listed before any gate runs, so a gate's own output is never "changed".
+    changed_paths = attempt_changed_paths(feature_dir) if narrows else []
+    resolved: "list[dict]" = []
+    selections: "dict[str, NarrowSelection]" = {}
+    notes: "list[str]" = []
+    try:
+        runs_tests_error = missing_runs_tests_error(gate_set, wu)
+        if runs_tests_error:
+            return [], {}, [], runs_tests_error
+        for gate in gate_set:
+            selection = None
+            if gate.get("narrow_command"):
+                selection = selections[gate["name"]] = resolve_narrow_selection(
+                    wu, changed_lines_by_path, gate=gate,
+                    changed_paths=changed_paths)
+                note = narrow_fallback_note(gate, wu, selection=selection)
+                if note:
+                    notes.append(note)
+            resolved.append({**gate, "command": resolve_narrow_command(
+                gate, wu, selection=selection)})
+    except ValueError as exc:
+        return [], {}, [], (
+            f"CONFIGURATION ERROR: {exc} in .specfuse/verification.yml. "
+            f"This is not a work-unit failure — fix verification.yml and re-run."
+        )
+    return resolved, selections, notes, None
+
+
+def show_narrow(wu_id: str, feature_arg: "str | None" = None) -> int:
+    """`specfuse run --show-narrow <WU-ID>` (FEAT-LOOP-2026-0254/T04): print
+    `<gate>: <command>` for each narrow-tier gate of the unit declaring
+    `narrow_command`, resolved against the current working tree.
+
+    Takes no run lock and writes nothing. `git diff` refreshes the index as a
+    side effect, so git is pointed at a throwaway copy of it.
+    """
+    if feature_arg is None and "/" in wu_id:
+        feature_dir = _resolve_feature_dir(wu_id.split("/", 1)[0])
+    else:
+        feature_dir = find_feature(feature_arg)
+    _fm, gates = load_graph(feature_dir)
+    ref = next(
+        (ref for gate in gates for ref in gate.refs
+         if wu_id in (ref["id"], ref["id"].rsplit("/", 1)[-1])), None)
+    if ref is None:
+        print(f"ERROR: no work unit {wu_id!r} in {feature_dir.name}'s PLAN.md "
+              f"graph", file=sys.stderr)
+        return 1
+    wu = load_wu(feature_dir, ref)
+    cfg = load_verification()
+    gate_set, config_error = _attempt_gate_set(wu, cfg)
+    if not config_error:
+        with _scratch_git_index():
+            resolved, selections, notes, config_error = (
+                _resolve_attempt_narrow_gates(
+                    wu, feature_dir, resolve_gate_tiers(gate_set, "narrow")))
+    if config_error:
+        print(config_error, file=sys.stderr)
+        return 1
+    for gate in resolved:
+        if gate["name"] in selections:
+            print(f"{gate['name']}: {gate['command']}")
+    for note in notes:
+        print(f"NOTE: {note}", file=sys.stderr)
+    return 0
+
+
+@contextlib.contextmanager
+def _scratch_git_index():
+    """Point `GIT_INDEX_FILE` at a temporary copy of the index for the block,
+    so git commands inside it cannot rewrite the real one.
+    """
+    previous = os.environ.get("GIT_INDEX_FILE")
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch = Path(tmp) / "index"
+        found = subprocess.run(
+            ["git", "rev-parse", "--git-path", "index"],
+            capture_output=True, text=True, check=False,
+        ).stdout.strip()
+        if found and Path(found).exists():
+            # copy2 keeps the mtime git's racy-index check relies on.
+            shutil.copy2(found, scratch)
+        os.environ["GIT_INDEX_FILE"] = str(scratch)
+        try:
+            yield
+        finally:
+            if previous is None:
+                del os.environ["GIT_INDEX_FILE"]
+            else:
+                os.environ["GIT_INDEX_FILE"] = previous
 
 
 def verify(wu: WorkUnit, feature_dir: Path,
@@ -8442,86 +8677,23 @@ def verify(wu: WorkUnit, feature_dir: Path,
     """
     if cfg is None:
         cfg = load_verification()
-    set_name = GATES_FOR_TYPE.get(wu.type, "code")
-    gate_set = cfg.get(set_name) or []
-    if not gate_set:
-        return False, (
-            f"CONFIGURATION ERROR: no '{set_name}' gates configured in "
-            f".specfuse/verification.yml for work-unit type '{wu.type}'. "
-            f"This is not a work-unit failure — fix verification.yml and re-run."
-        )
-    # Union any author-declared extra_gates sets onto the type-selected set,
-    # deduping by gate name so a set shared between the type default and an extra
-    # entry is not run twice (issue #62). An extra_gates name absent from
-    # verification.yml is a CONFIGURATION ERROR — same class as an empty type set,
-    # never a silent pass.
-    gate_set = list(gate_set)
-    seen_names = {g["name"] for g in gate_set}
-    for extra_name in wu.extra_gates:
-        if extra_name == set_name:
-            continue  # already the type-selected set
-        extra_set = cfg.get(extra_name)
-        if not extra_set:
-            return False, (
-                f"CONFIGURATION ERROR: work unit declares `extra_gates: "
-                f"[{extra_name}]` but no '{extra_name}' gates are configured in "
-                f".specfuse/verification.yml. This is not a work-unit failure — "
-                f"fix verification.yml (or the WU's extra_gates) and re-run."
-            )
-        for gate in extra_set:
-            if gate["name"] in seen_names:
-                continue
-            seen_names.add(gate["name"])
-            gate_set.append(gate)
-    try:
-        gate_set = order_gate_set(gate_set, cfg)
-    except ValueError as exc:
-        return False, (
-            f"CONFIGURATION ERROR: {exc} in .specfuse/verification.yml. "
-            f"This is not a work-unit failure — fix verification.yml and re-run."
-        )
+    gate_set, config_error = _attempt_gate_set(wu, cfg)
+    if config_error:
+        return False, config_error
     # Per-attempt tier (FEAT-2026-0109/T04). Narrowing happens after
     # order_gate_set (so a `needs:` edge still resolves against the full,
     # unfiltered set) and before the feature_oracle append (so the oracle
     # stays untiered). Dropping a `needs` target here is safe: the target is
     # only ever a `tier: broad` gate a `tier: broad` dependent also lost.
-    # `changed_lines_by_path` (FEAT-2026-0109/T05) is this attempt's own
-    # diff against HEAD, scoped to the coverage source root — resolved once
-    # here rather than per gate, since every narrow_command gate shares it,
-    # and only when some gate actually declares narrow_command: shelling
-    # git for a gate set that has nothing to do with the result is both
-    # wasted work and, in tests that assert zero subprocess calls before a
-    # config-error return (`test_bash_routing.py`'s
-    # TestNoBashFoundFailsLoud), an observable side effect this feature owes
-    # no one.
     narrow_gate_set = resolve_gate_tiers(gate_set, "narrow")
     # A dependent may use what its dependency built, which a cached result did
     # not build. Read from the unfiltered set, so a broad-tier dependent counts.
     never_cached = {"feature_oracle"}.union(
         *(gate.get("needs") or [] for gate in gate_set))
-    narrows = any(g.get("narrow_command") for g in narrow_gate_set)
-    changed_lines_by_path = attempt_changed_source_lines() if narrows else {}
-    # Listed before any gate runs, so a gate's own output is never "changed".
-    changed_paths = attempt_changed_paths(feature_dir) if narrows else []
-    try:
-        runs_tests_error = missing_runs_tests_error(narrow_gate_set, wu)
-        if runs_tests_error:
-            return False, runs_tests_error
-        gate_set = [
-            {**gate, "command": resolve_narrow_command(
-                gate, wu, changed_lines_by_path, changed_paths)}
-            for gate in narrow_gate_set
-        ]
-        fallback_notes = [
-            note for gate in narrow_gate_set
-            if (note := narrow_fallback_note(
-                gate, wu, changed_lines_by_path, changed_paths))
-        ]
-    except ValueError as exc:
-        return False, (
-            f"CONFIGURATION ERROR: {exc} in .specfuse/verification.yml. "
-            f"This is not a work-unit failure — fix verification.yml and re-run."
-        )
+    gate_set, selections, fallback_notes, config_error = (
+        _resolve_attempt_narrow_gates(wu, feature_dir, narrow_gate_set))
+    if config_error:
+        return False, config_error
     if gate_file is not None:
         oracle_command = read_gate_feature_oracle(Path(gate_file))
         if oracle_command is not None:
@@ -8572,7 +8744,11 @@ def verify(wu: WorkUnit, feature_dir: Path,
                     "duration_seconds": g.get("duration_seconds", 0),
                 }
                 break
-    wu.last_gate_results = list(gate_results)
+    wu.last_gate_results = [
+        {**g, "selection": selections[g["name"]].as_payload()}
+        if g["name"] in selections else g
+        for g in gate_results
+    ]
     ok_all = all(g["ok"] for g in gate_results)
     for note in fallback_notes:
         print(f"  {note}", file=sys.stderr)
@@ -9190,6 +9366,8 @@ def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
         }
         if gr.get("cached"):
             payload["cached"] = True
+        if gr.get("selection"):
+            payload["selection"] = gr["selection"]
         events.append(build_event("gate_result", wu.wu_id, payload))
     return events
 
@@ -15584,6 +15762,11 @@ def main() -> int:
                     help="Follow a running driver's progress from a second "
                     "terminal, for --feature or the single active feature. "
                     "Reads the status file only; runs and writes nothing.")
+    ap.add_argument("--show-narrow", metavar="WU_ID",
+                    help="Print the command each narrow-tier gate declaring "
+                    "narrow_command would run for this work unit on the current "
+                    "working tree, then exit. Takes no run lock and writes "
+                    "nothing.")
     ap.add_argument("--dry-run", action="store_true",
                     help="Walk the current gate without dispatching or writing.")
     ap.add_argument("--hold", action="store_true",
@@ -15623,6 +15806,10 @@ def main() -> int:
     args = ap.parse_args()
     if not FEATURES_DIR.exists():
         sys.exit(f"No {FEATURES_DIR}. Run from your repo root.")
+
+    # Before the build pin and auto_sync too, for the watcher's reason below.
+    if args.show_narrow:
+        return show_narrow(args.show_narrow, args.feature)
 
     # Before the build pin and auto_sync: both write, and the watcher must not.
     if args.watch:
