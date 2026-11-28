@@ -938,6 +938,10 @@ class WorkUnit:
     # `produces` names files and IS machine-enforced by FEAT-2026-0022/T02's
     # presence gate (each path must exist and be non-empty at completion).
     produces: list[str] = field(default_factory=list)
+    # OPTIONAL test paths this unit runs but need not change
+    # (FEAT-LOOP-2026-0254/T01). Joins `produces:` in the per-attempt test
+    # selection; see `resolve_narrow_test_selection`.
+    runs_tests: list[str] = field(default_factory=list)
     # OPTIONAL extra verification gate sets, unioned onto the WU-type-selected set
     # by verify(). Names index into verification.yml the same way the type sets do
     # (e.g. `extra_gates: [live-verify]`). A name absent from verification.yml is a
@@ -1495,6 +1499,18 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
             f"{path}: `oracles` must be a string or list of strings, "
             f"got {type(raw_oracles).__name__!r}"
         )
+    raw_runs_tests = fm.get("runs_tests")
+    if raw_runs_tests is None:
+        runs_tests: list[str] = []
+    elif isinstance(raw_runs_tests, str):
+        runs_tests = [raw_runs_tests]
+    elif isinstance(raw_runs_tests, list):
+        runs_tests = [str(p) for p in raw_runs_tests]
+    else:
+        raise ValueError(
+            f"{path}: `runs_tests` must be a string or list of strings, "
+            f"got {type(raw_runs_tests).__name__!r}"
+        )
     raw_iterate = fm.get("iterate_on_failure")
     if raw_iterate is None:
         iterate_on_failure = False
@@ -1532,6 +1548,7 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
         extra_gates=extra_gates,
         prep=prep,
         oracles=oracles,
+        runs_tests=runs_tests,
         max_attempts=max_attempts,
         iterate_on_failure=iterate_on_failure,
         evidence=str(fm.get("evidence", "") or "").strip(),
@@ -7775,14 +7792,19 @@ def select_narrow_test_modules(
     an empty run.
     """
     config = config or DEFAULT_NARROW_SELECTION_CONFIG
+    modules = render_selected_tests(
+        _paths_under_test_roots(wu.produces, config), config)
+    return modules or None
+
+
+def _paths_under_test_roots(paths: "list[str]", config: dict) -> "list[str]":
+    """The entries of *paths* that live under *config*'s `test_roots`."""
     roots = config["test_roots"]
-    matched = [
-        p for p in wu.produces
+    return [
+        p for p in paths
         if any(p.startswith(root) or p.startswith(root.replace("/", "\\"))
                for root in roots)
     ]
-    modules = render_selected_tests(matched, config)
-    return modules or None
 
 
 # --------------------------------------------------------------------------- #
@@ -8019,7 +8041,8 @@ def resolve_narrow_test_selection(
     gate: "dict | None" = None,
 ) -> "list[str] | None":
     """The full per-attempt test selection (FEAT-2026-0109/T05): the union of
-    the unit's own declared test paths (T04's `select_narrow_test_modules`)
+    the unit's own declared test paths (T04's `select_narrow_test_modules`,
+    joined by its `runs_tests:` paths, FEAT-LOOP-2026-0254/T01)
     and whatever `select_tests_for_changed_files` resolves for
     *changed_lines_by_path*. "The map may add, never subtract"
     (`GATE-02.md`) — but an unresolvable changed-file half is not silently
@@ -8034,6 +8057,11 @@ def resolve_narrow_test_selection(
     """
     config = resolve_narrow_selection_config(gate)
     declared = select_narrow_test_modules(wu, config) or []
+    if wu.runs_tests:
+        # Same filter and rendering as `produces:`. Only this branch sorts
+        # and dedupes: without `runs_tests:` the selection stays as it was.
+        declared = sorted(set(declared) | set(render_selected_tests(
+            _paths_under_test_roots(wu.runs_tests, config), config)))
     if not CHANGED_FILE_SELECTION_ENABLED:
         # Declared-tests only. Not a silent narrowing: an empty `declared`
         # still returns None, so the caller runs the gate's full command.

@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.50
 produces:
   - specfuse/loop/loop.py
@@ -10,6 +10,15 @@ produces:
 produces_driver_helper:
   - resolve_narrow_test_selection
   - load_wu
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-28T23:17:16.773715+00:00
+duration_seconds: 83.49
+cost_usd: 0.513319
+input_tokens: 20
+output_tokens: 9515
 ---
 
 # T01 — walking skeleton: a unit's `runs_tests:` joins the per-attempt selection
