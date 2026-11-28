@@ -303,14 +303,197 @@ class TestRunsTestsConfigErrors(_RepoCase):
             loop.load_wu(self.root, {"id": "X/T03", "file": "WU-03.md"})
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0254/T03")
-class TestChangedPathMap(_RepoCase):
+def _commit(root):
+    """Commit the tree, so only what a test writes next counts as changed."""
+    (root / ".gitignore").write_text("runner-args.json\n", encoding="utf-8")
+    for args in (["add", "-A"], ["commit", "-q", "--no-verify", "-m", "base"]):
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+             "-c", "commit.gpgsign=false", *args],
+            capture_output=True, check=True)
+
+
+class _ChangedTreeCase(_RepoCase):
+
+    def _change(self, *paths):
+        for rel in paths:
+            target = self.root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("changed\n", encoding="utf-8")
+
+    def _reset(self):
+        """Restore the committed tree."""
+        for args in (["checkout", "-q", "--", "."], ["clean", "-qfd"]):
+            subprocess.run(["git", *args], capture_output=True, check=True)
+        self.feature_dir.mkdir(exist_ok=True)
+
+    def _attempt(self, changed, gate, runs_tests=()):
+        """The runner's arguments for one attempt that changed *changed*."""
+        self._reset()
+        self._change(*changed)
+        wu = _unit(self.feature_dir, runs_tests=runs_tests)
+        return self._verify(wu, gate)[0]
+
+
+class TestChangedPathMap(_ChangedTreeCase):
     """Clause 3."""
 
+    OWN = ("tests/test_own.py",)
+    MAP = {
+        "changed_path_map": {
+            "src/app.py": ["tests/test_app.py"],
+            "src/family/**": ["tests/test_fam_*.py"],
+            "docs/**": [],
+        },
+    }
 
-@unittest.skip("owned by FEAT-LOOP-2026-0254/T03")
-class TestFiringRateReplay(_RepoCase):
-    """Clause 4."""
+    def setUp(self):
+        super().setUp()
+        _touch(self.root, "src/app.py", "src/other.py", "src/family/a.py",
+               "docs/readme.md", "tests/test_own.py", "tests/test_app.py",
+               "tests/test_changed.py", "tests/test_fam_one.py",
+               "tests/test_fam_two.py", "tests/test_smoke.py")
+        _commit(self.root)
+
+    def _args(self, changed, selection=None):
+        return self._attempt(
+            changed, _gate(selection=selection or self.MAP), self.OWN)
+
+    def _assert_narrows_then_falls_back(self, changed, expected, selection=None):
+        self.assertEqual(self._args(changed, selection), expected)
+        self.assertEqual(
+            self._args([*changed, "src/other.py"], selection), ["FULL"])
+
+    def test_mapped_source_change_selects_its_tests(self):
+        self._assert_narrows_then_falls_back(
+            ["src/app.py"], ["tests.test_app", "tests.test_own"])
+
+    def test_changed_test_file_selects_itself(self):
+        self._assert_narrows_then_falls_back(
+            ["tests/test_changed.py"],
+            ["tests.test_changed", "tests.test_own"])
+
+    def test_untracked_test_file_selects_itself(self):
+        self._assert_narrows_then_falls_back(
+            ["tests/test_new.py"], ["tests.test_new", "tests.test_own"])
+
+    def test_empty_entry_adds_nothing_and_narrows(self):
+        self._assert_narrows_then_falls_back(
+            ["docs/readme.md"], ["tests.test_own"])
+
+    def test_feature_folder_change_adds_nothing_and_narrows(self):
+        self._assert_narrows_then_falls_back(
+            ["feature/notes.md"], ["tests.test_own"])
+
+    def test_pathspec_entry_expands_to_matching_test_files(self):
+        self._assert_narrows_then_falls_back(
+            ["src/family/a.py"],
+            ["tests.test_fam_one", "tests.test_fam_two", "tests.test_own"])
+
+    def test_always_joins_a_narrowing_selection_only(self):
+        self._assert_narrows_then_falls_back(
+            ["docs/readme.md"], ["tests.test_own", "tests.test_smoke"],
+            {**self.MAP, "always": ["tests/test_smoke.py"]})
+
+    def test_always_does_not_make_an_empty_selection_narrow(self):
+        gate = _gate(selection={**self.MAP, "always": ["tests/test_smoke.py"]})
+        self.assertEqual(self._attempt(["docs/readme.md"], gate), ["FULL"])
+
+    def test_a_deleted_source_file_still_matches_its_key(self):
+        self._reset()
+        (self.root / "src/app.py").unlink()
+        wu = _unit(self.feature_dir)
+        args = self._verify(wu, _gate(selection=self.MAP))[0]
+        self.assertEqual(args, ["tests.test_app"])
+
+    def test_a_deleted_test_file_with_no_key_falls_back(self):
+        self._reset()
+        (self.root / "tests/test_changed.py").unlink()
+        wu = _unit(self.feature_dir, runs_tests=self.OWN)
+        args = self._verify(wu, _gate(selection=self.MAP))[0]
+        self.assertEqual(args, ["FULL"])
+
+    def test_non_test_under_test_roots_with_no_key_falls_back(self):
+        self.assertEqual(self._args(["tests/fixture.json"]), ["FULL"])
+
+    def test_unlistable_changed_paths_fall_back(self):
+        # No HEAD to diff against is not "nothing changed".
+        subprocess.run(["git", "update-ref", "-d", "HEAD"], check=True)
+        wu = _unit(self.feature_dir, runs_tests=self.OWN)
+        args = self._verify(wu, _gate(selection=self.MAP))[0]
+        self.assertEqual(args, ["FULL"])
+
+
+class TestFiringRateReplay(_ChangedTreeCase):
+    """Clause 4: the five failed attempts #3562 reports (tabulated in its
+    comment on #3304), under #3562's changed-path map in pathspec form, plus a
+    docs-only attempt. Each unit runs one test of its own.
+    """
+
+    ROOT = "src/test/java/"
+    JAVA = ROOT + "com/acme/"
+    TEMPLATES = "src/main/resources/specfuse-generator/csharp/"
+    CSHARP_KEY = TEMPLATES + "**"
+    MAP = {
+        CSHARP_KEY: [ROOT + "**/CSharp*Test.java",
+                     ROOT + "**/CSharp*ExecutionTest.java"],
+        "src/main/java/**/models/async/**": [
+            ROOT + "**/*Event*Test.java",
+            ROOT + "**/Async*Test.java"],
+        "src/test/java/**": [ROOT + "**/*ContractTest.java"],
+        "docs/**": [],
+    }
+    OWN = (JAVA + "OwnUnitTest.java",)
+    EVENT_MESSAGE = "src/main/java/com/acme/models/async/EventMessage.java"
+    NEW_CLASS = JAVA + "NewThingTest.java"
+    CORE = TEMPLATES + "MessageDecisionCore.mustache"
+    #: (attempt, changed paths, tests the selection must include). The issue
+    #: names no path for T04's artifact class; only its templates are replayed.
+    ROWS = (
+        ("T04#1", [TEMPLATES + "EventRuntime.mustache"],
+         ["CSharpTypeNameCollisionsTest"]),
+        ("T06#1", [CORE], ["CSharpEnvelopeExecutionTest"]),
+        ("T06#2", [CORE], ["CSharpEnvelopeEventIdRequiredRegressionTest"]),
+        ("T07#1", [EVENT_MESSAGE, TEMPLATES + "EventMessage.mustache",
+                   TEMPLATES + "EventEnvelope.mustache"],
+         ["EventWireNullabilityRoundTripTest"]),
+        # The new class must run too, not only the contract test over it.
+        ("T09#1", [NEW_CLASS], ["TestParallelismContractTest", "NewThingTest"]),
+        ("docs-only", ["docs/guide.md"], []),
+    )
+
+    def setUp(self):
+        super().setUp()
+        _touch(self.root, *self.OWN, *(
+            f"{self.JAVA}{name}.java" for name in (
+                "CSharpTypeNameCollisionsTest", "CSharpEnvelopeExecutionTest",
+                "CSharpEnvelopeEventIdRequiredRegressionTest",
+                "EventWireNullabilityRoundTripTest",
+                "TestParallelismContractTest", "AsyncChannelTest",
+                "UnrelatedTest")))
+        _touch(self.root, self.CORE, self.EVENT_MESSAGE, "docs/guide.md")
+        _commit(self.root)
+
+    def _replay(self, changed, mapping):
+        # The loop writes into the feature folder during every attempt.
+        gate = _gate(selection={**_MAVEN, "changed_path_map": mapping})
+        return self._attempt(
+            [*changed, "feature/events.jsonl"], gate, self.OWN)
+
+    def test_every_attempt_narrows_and_selects_the_test_that_caught_it(self):
+        for label, changed, caught_by in self.ROWS:
+            with self.subTest(label):
+                args = self._replay(changed, self.MAP)
+                self.assertNotEqual(args, ["FULL"])
+                selected = args[0].split(",")
+                self.assertLessEqual({"OwnUnitTest", *caught_by}, set(selected))
+                self.assertNotIn("UnrelatedTest", selected)
+
+    def test_with_one_key_removed_its_row_falls_back(self):
+        mapping = {k: v for k, v in self.MAP.items() if k != self.CSHARP_KEY}
+        for label, changed, _caught_by in self.ROWS[:4]:
+            with self.subTest(label):
+                self.assertEqual(self._replay(changed, mapping), ["FULL"])
 
 
 @unittest.skip("owned by FEAT-LOOP-2026-0254/T04")
@@ -318,9 +501,39 @@ class TestSelectionRecorded(_RepoCase):
     """Clause 5."""
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0254/T03")
 class TestConfigErrors(_RepoCase):
     """Clause 6, the map and `always` half."""
+
+    CASES = (
+        ("non-mapping map", {"changed_path_map": ["src/**"]}, "src/**"),
+        ("non-list value", {"changed_path_map": {"src/**": "tests/test_a.py"}},
+         "src/**"),
+        ("non-string key", {"changed_path_map": {3: []}}, "3"),
+        ("non-list always", {"always": "tests/test_a.py"}, "tests/test_a.py"),
+        ("map entry matching nothing",
+         {"changed_path_map": {"src/**": ["tests/test_gone*.py"]}},
+         "tests/test_gone*.py"),
+        ("map entry matching only a non-test",
+         {"changed_path_map": {"src/**": ["runner.py"]}}, "runner.py"),
+        ("always entry matching nothing",
+         {"always": ["tests/test_gone.py"]}, "tests/test_gone.py"),
+    )
+
+    def test_each_is_refused_before_any_gate_runs(self):
+        _touch(self.root, "tests/test_a.py")
+        wu = _unit(self.root, produces=["tests/test_a.py"])
+        other = {"name": "first", "command": f"{_RUNNER} OTHER"}
+        for label, selection, entry in self.CASES:
+            with self.subTest(label):
+                ok, report = loop.verify(
+                    wu, self.feature_dir,
+                    cfg={"code": [other, _gate(selection=selection)]})
+                self.assertFalse(ok)
+                self.assertTrue(
+                    report.startswith("CONFIGURATION ERROR: "), report)
+                for named in (".specfuse/verification.yml", "'tests'", entry):
+                    self.assertIn(named, report)
+                self.assertFalse((self.root / "runner-args.json").exists())
 
 
 @unittest.skip("owned by FEAT-LOOP-2026-0254/T04")

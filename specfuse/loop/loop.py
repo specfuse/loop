@@ -7724,6 +7724,10 @@ def resolve_narrow_selection_config(gate: "dict | None") -> dict:
     effect. `verify()`, the only caller in the resolution chain that has
     `.specfuse/verification.yml` in scope, turns this into the
     "CONFIGURATION ERROR" shape shared with `order_gate_set`.
+
+    `changed_path_map` and `always` (FEAT-LOOP-2026-0254/T03) have no default:
+    the result carries each only when the gate declares it. A wrong type
+    raises ValueError the same way.
     """
     cfg = (gate or {}).get("narrow_selection") or {}
     fmt = cfg.get("format", DEFAULT_NARROW_SELECTION_CONFIG["format"])
@@ -7733,12 +7737,48 @@ def resolve_narrow_selection_config(gate: "dict | None") -> dict:
             f"gate {gate_name!r} declares `narrow_selection.format: {fmt!r}` "
             f"which is not one of {sorted(NARROW_SELECTION_FORMATS)}"
         )
+    declared_sources = _read_declared_sources(cfg, (gate or {}).get("name", "<unknown>"))
     return {
+        **declared_sources,
         "test_roots": cfg.get("test_roots", DEFAULT_NARROW_SELECTION_CONFIG["test_roots"]),
         "format": fmt,
         "item_template": cfg.get("item_template", DEFAULT_NARROW_SELECTION_CONFIG["item_template"]),
         "separator": cfg.get("separator", DEFAULT_NARROW_SELECTION_CONFIG["separator"]),
     }
+
+
+def _is_pathspec_list(value: object) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(item, str) and item for item in value)
+
+
+def _read_declared_sources(cfg: dict, gate_name: str) -> dict:
+    """The type-checked `changed_path_map` and `always` keys *cfg* declares."""
+    declared: dict = {}
+    if "changed_path_map" in cfg:
+        mapping = cfg["changed_path_map"]
+        if not isinstance(mapping, dict):
+            raise ValueError(
+                f"gate {gate_name!r} declares `narrow_selection."
+                f"changed_path_map: {mapping!r}` which is not a mapping of "
+                f"pathspecs to lists of test pathspecs"
+            )
+        for key, value in mapping.items():
+            if not (isinstance(key, str) and key and _is_pathspec_list(value)):
+                raise ValueError(
+                    f"gate {gate_name!r} declares a `narrow_selection."
+                    f"changed_path_map` entry {key!r}: {value!r} which is not "
+                    f"a non-empty string mapped to a list of non-empty strings"
+                )
+        declared["changed_path_map"] = mapping
+    if "always" in cfg:
+        if not _is_pathspec_list(cfg["always"]):
+            raise ValueError(
+                f"gate {gate_name!r} declares `narrow_selection.always: "
+                f"{cfg['always']!r}` which is not a list of non-empty strings"
+            )
+        declared["always"] = cfg["always"]
+    return declared
 
 
 def render_selected_tests(paths: "list[str]", config: dict) -> "list[str]":
@@ -8039,6 +8079,119 @@ def select_tests_for_changed_files(
     return sorted(modules)
 
 
+def _list_pathspec(spec: str) -> "set[str] | None":
+    """The tracked or untracked, non-ignored paths git pathspec *spec* matches
+    -- the listing `gate_cache_key` applies to `inputs:`, so `verification.yml`
+    has one glob dialect. None when git cannot answer.
+    """
+    try:
+        listed = subprocess.run(
+            ["git", "ls-files", "-z", "--cached", "--others",
+             "--exclude-standard", "--", spec],
+            capture_output=True, check=True,
+        ).stdout
+    except Exception:  # noqa: BLE001 - the caller fails safe on None
+        return None
+    return {os.fsdecode(raw) for raw in listed.split(b"\0") if raw}
+
+
+def _is_selectable_test(path: str, config: dict) -> bool:
+    """Whether *path* can be handed to the runner: a file on disk, under
+    *config*'s `test_roots`, that its `format` renders.
+    """
+    return bool(
+        _paths_under_test_roots([path], config)
+        and os.path.isfile(path)
+        and render_selected_tests([path], config))
+
+
+def _expand_declared_tests(gate_name: str, config: dict) -> "dict[str, list[str]]":
+    """Each test pathspec in *config*'s `changed_path_map` values and `always`,
+    expanded to the test files it matches (FEAT-LOOP-2026-0254/T03).
+
+    Every entry is expanded, whether or not this attempt uses it: one matching
+    no test file raises ValueError, so a typo cannot sit unnoticed until the
+    attempt that needed it.
+    """
+    entries = [
+        (f"changed_path_map[{key!r}]", spec)
+        for key, specs in config.get("changed_path_map", {}).items()
+        for spec in specs
+    ]
+    entries += [("always", spec) for spec in config.get("always", [])]
+    expanded: "dict[str, list[str]]" = {}
+    for where, spec in entries:
+        matches = sorted(
+            path for path in _list_pathspec(spec) or ()
+            if _is_selectable_test(path, config))
+        if not matches:
+            raise ValueError(
+                f"gate {gate_name!r} declares `narrow_selection.{where}` entry "
+                f"{spec!r} which matches no test file under test_roots "
+                f"{config['test_roots']}"
+            )
+        expanded[spec] = matches
+    return expanded
+
+
+def _select_tests_for_changed_paths(
+    changed_paths: "list[str]", config: dict,
+    expanded: "dict[str, list[str]]",
+) -> "list[str] | None":
+    """The test files *changed_paths* call for: a changed test selects itself,
+    and every `changed_path_map` key a path matches contributes its entries.
+    None -- run the full command -- when some path is neither a selectable test
+    nor matched by any key (an `[]` entry counts as a match), or when git
+    cannot match a key.
+    """
+    selected: "set[str]" = set()
+    known: "set[str]" = set()
+    for path in changed_paths:
+        # Under `test_roots` selects itself. A deleted file or a non-test the
+        # `format` cannot render does not, and needs a key like any other path.
+        if _is_selectable_test(path, config):
+            selected.add(path)
+            known.add(path)
+    for key, specs in config["changed_path_map"].items():
+        listed = _list_pathspec(key)
+        if listed is None:
+            return None
+        matched = listed.intersection(changed_paths)
+        if not matched:
+            continue
+        known |= matched
+        for spec in specs:
+            selected.update(expanded[spec])
+    if set(changed_paths) - known:
+        return None
+    return sorted(selected)
+
+
+def attempt_changed_paths(feature_dir: Path) -> "list[str] | None":
+    """This attempt's changed paths (FEAT-LOOP-2026-0254/T03): tracked changes
+    against HEAD plus untracked, non-ignored files, minus everything under
+    *feature_dir*, which the loop itself writes on every attempt.
+
+    None when git cannot answer. That is not "nothing changed": a gate with a
+    `changed_path_map` must then run its full command.
+    """
+    paths: "set[str]" = set()
+    try:
+        # `--no-renames`: a rename must report the path it removed too.
+        for argv in (
+            ["git", "diff", "--name-only", "--no-renames", "-z", "HEAD"],
+            ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+        ):
+            listed = subprocess.run(argv, capture_output=True, check=True).stdout
+            paths.update(
+                os.fsdecode(raw) for raw in listed.split(b"\0") if raw)
+        feature_prefix = Path(os.path.relpath(
+            Path(feature_dir).resolve(), Path.cwd().resolve())).as_posix() + "/"
+    except Exception:  # noqa: BLE001 - see docstring
+        return None
+    return sorted(p for p in paths if not p.startswith(feature_prefix))
+
+
 #: Whether the changed-file half of the per-attempt selection participates
 #: (FEAT-2026-0109/T05). **Default OFF, on measured evidence.** Gate 2's close
 #: measured the half forcing a full-command fallback on 2 of 3 tiered attempts,
@@ -8062,6 +8215,7 @@ def resolve_narrow_test_selection(
     changed_lines_by_path: "dict[str, list[int] | None] | None" = None,
     map_path: "Path | None" = None,
     gate: "dict | None" = None,
+    changed_paths: "list[str] | None" = None,
 ) -> "list[str] | None":
     """The full per-attempt test selection (FEAT-2026-0109/T05): the union of
     the unit's own declared test paths (T04's `select_narrow_test_modules`,
@@ -8074,6 +8228,12 @@ def resolve_narrow_test_selection(
     the case the fail-safe design exists to catch, not one to run narrower
     for.
 
+    A gate's `changed_path_map` (FEAT-LOOP-2026-0254/T03) adds the tests
+    *changed_paths* call for, whatever `CHANGED_FILE_SELECTION_ENABLED` says;
+    a path it does not know, or *changed_paths* of None, forces the fallback.
+    `always` joins a selection that narrows and never makes an empty one
+    narrow.
+
     Returns None exactly when the caller must fall back to the gate's full
     command: nothing resolved at all, or the changed-file half was
     unresolvable while there was something for it to resolve.
@@ -8085,17 +8245,26 @@ def resolve_narrow_test_selection(
         # and dedupes: without `runs_tests:` the selection stays as it was.
         declared = sorted(set(declared) | set(render_selected_tests(
             _paths_under_test_roots(wu.runs_tests, config), config)))
-    if not CHANGED_FILE_SELECTION_ENABLED:
-        # Declared-tests only. Not a silent narrowing: an empty `declared`
-        # still returns None, so the caller runs the gate's full command.
-        return declared or None
-    if not changed_lines_by_path:
-        return declared or None
-    changed = select_tests_for_changed_files(changed_lines_by_path, map_path)
-    if changed is None:
-        return None
-    union = sorted(set(declared) | set(changed))
-    return union or None
+    expanded = _expand_declared_tests((gate or {}).get("name", "<unknown>"), config)
+    if "changed_path_map" in config:
+        if changed_paths is None:
+            return None
+        mapped = _select_tests_for_changed_paths(changed_paths, config, expanded)
+        if mapped is None:
+            return None
+        declared = sorted(
+            set(declared) | set(render_selected_tests(mapped, config)))
+    # Coverage half off: not a silent narrowing, since an empty selection
+    # still returns None and the caller runs the gate's full command.
+    if CHANGED_FILE_SELECTION_ENABLED and changed_lines_by_path:
+        changed = select_tests_for_changed_files(changed_lines_by_path, map_path)
+        if changed is None:
+            return None
+        declared = sorted(set(declared) | set(changed))
+    if declared and config.get("always"):
+        declared = sorted(set(declared) | set(render_selected_tests(
+            [p for spec in config["always"] for p in expanded[spec]], config)))
+    return declared or None
 
 
 def _diff_hunk_new_lines(diff_output: str) -> list[int]:
@@ -8176,6 +8345,7 @@ def attempt_changed_source_lines(
 def resolve_narrow_command(
     gate: dict, wu: WorkUnit,
     changed_lines_by_path: "dict[str, list[int] | None] | None" = None,
+    changed_paths: "list[str] | None" = None,
 ) -> str:
     """The command to run for *gate* in the per-attempt (narrow) tier
     (FEAT-2026-0109/T04, changed-file half added by T05).
@@ -8194,7 +8364,8 @@ def resolve_narrow_command(
     narrow_command = gate.get("narrow_command")
     if not narrow_command:
         return gate["command"]
-    modules = resolve_narrow_test_selection(wu, changed_lines_by_path, gate=gate)
+    modules = resolve_narrow_test_selection(
+        wu, changed_lines_by_path, gate=gate, changed_paths=changed_paths)
     if not modules:
         return gate["command"]
     config = resolve_narrow_selection_config(gate)
@@ -8204,6 +8375,7 @@ def resolve_narrow_command(
 def narrow_fallback_note(
     gate: dict, wu: WorkUnit,
     changed_lines_by_path: "dict[str, list[int] | None] | None" = None,
+    changed_paths: "list[str] | None" = None,
 ) -> "str | None":
     """Why *gate*'s declared `narrow_command` did not fire this attempt
     (#3292), or None when it did — or when the gate declares none.
@@ -8220,7 +8392,8 @@ def narrow_fallback_note(
     """
     if not gate.get("narrow_command"):
         return None
-    if resolve_narrow_test_selection(wu, changed_lines_by_path, gate=gate):
+    if resolve_narrow_test_selection(
+            wu, changed_lines_by_path, gate=gate, changed_paths=changed_paths):
         return None
     config = resolve_narrow_selection_config(gate)
     offered = ", ".join(wu.produces) if wu.produces else "(no produces: at all)"
@@ -8326,21 +8499,23 @@ def verify(wu: WorkUnit, feature_dir: Path,
     # not build. Read from the unfiltered set, so a broad-tier dependent counts.
     never_cached = {"feature_oracle"}.union(
         *(gate.get("needs") or [] for gate in gate_set))
-    changed_lines_by_path = (
-        attempt_changed_source_lines()
-        if any(g.get("narrow_command") for g in narrow_gate_set) else {}
-    )
+    narrows = any(g.get("narrow_command") for g in narrow_gate_set)
+    changed_lines_by_path = attempt_changed_source_lines() if narrows else {}
+    # Listed before any gate runs, so a gate's own output is never "changed".
+    changed_paths = attempt_changed_paths(feature_dir) if narrows else []
     try:
         runs_tests_error = missing_runs_tests_error(narrow_gate_set, wu)
         if runs_tests_error:
             return False, runs_tests_error
         gate_set = [
-            {**gate, "command": resolve_narrow_command(gate, wu, changed_lines_by_path)}
+            {**gate, "command": resolve_narrow_command(
+                gate, wu, changed_lines_by_path, changed_paths)}
             for gate in narrow_gate_set
         ]
         fallback_notes = [
             note for gate in narrow_gate_set
-            if (note := narrow_fallback_note(gate, wu, changed_lines_by_path))
+            if (note := narrow_fallback_note(
+                gate, wu, changed_lines_by_path, changed_paths))
         ]
     except ValueError as exc:
         return False, (

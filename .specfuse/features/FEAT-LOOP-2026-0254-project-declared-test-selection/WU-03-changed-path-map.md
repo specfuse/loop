@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/loop.py
@@ -10,6 +10,15 @@ produces:
 produces_driver_helper:
   - resolve_narrow_test_selection
   - resolve_narrow_selection_config
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-28T23:23:55.597490+00:00
+duration_seconds: 259.912
+cost_usd: 0.638604
+input_tokens: 22
+output_tokens: 22232
 ---
 
 # T03 — a per-gate `changed_path_map` and `always` add the tests changed paths break
