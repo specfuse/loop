@@ -11441,10 +11441,13 @@ def capture_gate_diff(
     if len(stat_text) > max_chars:
         # A stat wider than the whole cap (thousands of files) is the one
         # case it cannot stay whole; it takes the cap and the body goes.
-        stat_text = truncate_failure_note(stat_text, max_lines=10**9,
-                                          max_chars=max_chars)
+        return truncate_failure_note(stat_text, max_lines=10**9,
+                                     max_chars=max_chars)[:max_chars]
     budget = max(0, max_chars - len(stat_text) - 2)
     body_capped = truncate_failure_note(body_text, max_chars=budget) if budget else ""
+    if len(body_capped) > budget:
+        # Budget too small for even the elision marker (#3639): no body.
+        body_capped = ""
     parts = [p for p in (stat_text, body_capped) if p]
     return "\n\n".join(parts)
 
