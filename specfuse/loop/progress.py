@@ -26,6 +26,9 @@ only reads the status file: it takes no run lock and writes nothing.
 `notify_stop` runs once, after `run()` has ended: it works out why the run
 stopped from the events that run appended, and tells the operator.
 
+Inside a Herdr terminal the run also reports its state to Herdr (`herdr`):
+working while it runs, blocked or done when it stops.
+
 Reports only; no merge, arm or close verdict reads anything written here.
 """
 
@@ -45,7 +48,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import agent_policy, notify
+from . import agent_policy, herdr, notify
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +167,7 @@ def begin_run(
     _run = _Run(feature, Path(feature_dir), Path(events_path),
                 build_event, flush_events)
     _restart_clock(_run)
+    herdr.report(herdr.WORKING)
 
 
 def end_run(stop_reason: "str | None" = None) -> None:
@@ -252,6 +256,7 @@ def agent_session_started() -> None:
     _clear_gates(_run)
     _run.agent_clock = time.monotonic()
     _rewrite_status()
+    herdr.report(herdr.WORKING)
     _append_event("agent_session_started", {"attempt": _run.attempt})
     _say("agent session started")
 
@@ -275,6 +280,7 @@ def gate_started(name: str) -> None:
         _run.gate = name
         _rewrite_status()
         _append_event("gate_started", {"attempt": _run.attempt, "gate": name})
+        herdr.report(herdr.WORKING)
         _say(f"gate {name} started")
 
 
@@ -454,7 +460,11 @@ def notify_stop(*, raised: bool, feature_arg: "str | None" = None) -> None:
             message += f" (last unit {unit})"
     except Exception as exc:  # noqa: BLE001
         logger.warning("stop notification not built: %s", type(exc).__name__)
+        # Herdr would otherwise keep showing `working` for a stopped run.
+        herdr.report_stop("error")
         return
+    # Local and instant: before the webhook, which may take its whole timeout.
+    herdr.report_stop(reason)
     try:
         notify.post_notification(message)
     except Exception as exc:  # noqa: BLE001

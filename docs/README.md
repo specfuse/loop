@@ -46,6 +46,8 @@ so an initialized project is self-documenting.
   driver at this version puts in any Specfuse project, the mid-life baseline
   hazard affecting every feature predating this one, and the numbered
   procedure for moving one feature's `PLAN.md` to `autonomy_default: auto`.
+- [`concepts/running-under-herdr.md`](concepts/running-under-herdr.md) — what
+  the driver reports to the Herdr terminal multiplexer, and a layout for it.
 - [`concepts/monitoring-to-fix.md`](concepts/monitoring-to-fix.md) — from a
   failure in a deployed component to a merged fix: what `specfuse monitor run`
   files, how the `diagnose` and `autofix` dials take a finding further, what

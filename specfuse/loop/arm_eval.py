@@ -154,6 +154,8 @@ NON_JUDGE_MODULES = {
     "gh_backend.py": "GitHub side effects for a decision already taken",
     "gh_features.py": "reads GitHub feature issues; supplies input, judges none",
     "heartbeat.py": "liveness reporting",
+    "herdr.py": "reports the run's state to the terminal multiplexer; "
+        "changes no verdict",
     "labels.py": "label registry and provisioning; a projection of a verdict",
     "learnings_distil.py": "operator surface that ranks LEARNINGS "
         "entries against the distillate budget and applies a human's "
