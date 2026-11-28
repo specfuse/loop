@@ -60,3 +60,9 @@ def scrub_git_env(environ=None):
 
 # Run at import — before any test module loads.
 scrub_git_env()
+
+# The driver reports its state to Herdr when it runs in a Herdr terminal
+# (specfuse/loop/herdr.py). A suite run from one must not write OSC sequences to
+# the developer's terminal or mark a live driver's pane as stopped; tests that
+# exercise the reporting pass their own environment or patch this back.
+os.environ["SPECFUSE_HERDR"] = "0"

@@ -67,6 +67,7 @@ from . import _filelock
 from . import _miniyaml
 from . import _wu_sections
 from . import criteria_state
+from . import herdr as _herdr
 from . import progress as _progress
 from . import ids as _ids
 from . import scaffold as _scaffold
@@ -15353,6 +15354,10 @@ def main() -> int:
                     "Reads the status file only; runs and writes nothing.")
     ap.add_argument("--dry-run", action="store_true",
                     help="Walk the current gate without dispatching or writing.")
+    ap.add_argument("--hold", action="store_true",
+                    help="In a Herdr terminal, stay in the foreground after the "
+                    "run stops, so Herdr keeps showing it as needing you, until "
+                    "Enter. Same as SPECFUSE_HERDR_HOLD=1. Not for scripts.")
     ap.add_argument("--force-full-close", metavar="FEATURE_ID",
                     help="Bypass predicate consultation and run the existing close "
                     "path for the named feature. Must match the feature being processed.")
@@ -15428,6 +15433,8 @@ def main() -> int:
     finally:
         if not args.dry_run:
             _progress.notify_stop(raised=raised, feature_arg=args.feature)
+            if _herdr.hold_requested(args.hold):
+                _herdr.hold()
 
 
 if __name__ == "__main__":

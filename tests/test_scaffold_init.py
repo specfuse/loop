@@ -50,6 +50,7 @@ _EXPECTED_TREE = {
     "docs/concepts/monitoring-to-fix.md",
     "docs/concepts/monitoring-schema.md",
     "docs/concepts/monitoring-runners.md",
+    "docs/concepts/running-under-herdr.md",
     "docs/lifecycles.md",
     "docs/flows.html",
     "docs/glossary.md",

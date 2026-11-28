@@ -26,6 +26,10 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+### Added
+
+- Inside a Herdr terminal (`HC_TERMINAL_ID` set) the driver reports its state to Herdr with OSC 7501 on `/dev/tty`, never stdout: `working` while it runs, `done` when the feature is complete, `blocked` at any other stop. Nested processes stay quiet; `SPECFUSE_HERDR=0`/`1` forces it off/on; `--dry-run` and `--watch` report nothing. `--hold` (or `SPECFUSE_HERDR_HOLD=1`) keeps a stopped driver in the foreground, still shown in Herdr, until Enter. See `docs/concepts/running-under-herdr.md` (#3638)
+
 ## [0.34.0+umbrella.0.17.0] - 2026-11-27
 
 ### Fixed
