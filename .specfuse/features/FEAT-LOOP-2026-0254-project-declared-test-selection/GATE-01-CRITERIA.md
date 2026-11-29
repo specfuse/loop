@@ -231,71 +231,107 @@
 ### T05#4
 
 - **criterion:** Grep `tests/` for `verification.yml.example`, `methodology.md` and `verification/SKILL.md`;
-- **state:** `unverified`
+- **oracle:** 29 modules under tests/ naming the three files: 335 tests, 2 sandbox TLS failures in installed-wheel tests; those 2 re-run unsandboxed, exit 0
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, docs/methodology.md, specfuse/loop/data/docs/methodology.md, specfuse/loop/loop.py
 
 ### T06#1
 
 - **criterion:** `_RepoCase._verify` in `tests/test_declared_test_selection.py` writes the gate under test to
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_declared_test_selection -v -b (38 tests, exit 0); no cfg= in the module; red-before reconstructed on the pre-T06 pinned build with the old mapping shape (MiniYAMLError)
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T06#2
 
 - **criterion:** `TestChangedPathMap` and `TestFiringRateReplay` use the entry shape. The replay's map is
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_declared_test_selection -v -b (class TestFiringRateReplay, real verification.yml)
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T06#3
 
 - **criterion:** `TestConfigErrors` covers, from a real file: a mapping in place of the list, an entry
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_declared_test_selection -v -b (class TestConfigErrors, real verification.yml)
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T06#4
 
 - **criterion:** `specfuse/loop/_miniyaml.py` is unchanged:
-- **state:** `unverified`
+- **oracle:** substitute for the git diff (git barred here): cmp of _miniyaml.py against the pre-feature pinned build, exit 0
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T06#5
 
 - **criterion:** `python3 -m unittest tests.test_declared_test_selection tests.test_narrow_fallback_warning tests.test_run_gate_result_wiring tests.test_changed_file_test_selection tests.test_caller_check_ratchet tests.test_pin_marker_spawn_sites -b` passes.
-- **state:** `unverified`
+- **oracle:** the six modules the criterion names: 57 tests, exit 0
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T07#1
 
 - **criterion:** A new test in `tests/test_declared_test_selection.py` (in `TestRunsTestsConfigErrors`, or a
-- **state:** `unverified`
+- **oracle:** class TestRunsTestsConfigErrors, exit 0 in the oracle run; on the pre-T07 pinned build FAILED (failures=3)
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
 
 ### T07#2
 
 - **criterion:** For the same three files, the `specfuse lint` message names `runs_tests` and says a list
-- **state:** `unverified`
+- **oracle:** direct probe of lint_plan.wu_frontmatter_errors and loop.load_wu on six values; TestRunsTestsConfigErrors
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
 
 ### T07#3
 
 - **criterion:** `python3 -m unittest tests.test_declared_test_selection tests.test_lint_covers_load_wu_invariants tests.test_lint_plan_errors tests.test_oracle_set_declared -b` passes.
-- **state:** `unverified`
+- **oracle:** the four modules the criterion names: 66 tests, exit 0
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
 
 ### T08#1
 
 - **criterion:** The example's `changed_path_map` documentation and its Maven example use the entry shape
-- **state:** `unverified`
+- **oracle:** grep -rn changed_path_map docs plugins .specfuse/*.example .specfuse/rules .specfuse/templates; every shape description shows the entry list
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, tests/test_declared_test_selection.py
 
 ### T08#2
 
 - **criterion:** A new test, `TestShippedExampleLoads` in `tests/test_declared_test_selection.py`, reads
-- **state:** `unverified`
+- **oracle:** TestShippedExampleLoads, exit 0; against the pre-T08 example from the pinned build, MiniYAMLError
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, tests/test_declared_test_selection.py
 
 ### T08#3
 
 - **criterion:** `scripts/sync-scaffold.sh` reports the mirrors synced, and
-- **state:** `unverified`
+- **oracle:** sync-scaffold.sh on a temp copy: already in sync (43 files checked), exit 0; tests.test_scaffold_data_in_sync plus the oracle module: 42 tests, exit 0
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, tests/test_declared_test_selection.py

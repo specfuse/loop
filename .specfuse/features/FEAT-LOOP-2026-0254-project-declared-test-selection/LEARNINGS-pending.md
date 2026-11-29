@@ -30,3 +30,10 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   keys. T04 passed, T05 then documented those keys, and the broad run was clean. Passing
   gates do not carry a sentence of prose forward. A unit that finds its feature cannot work
   as specified ends `blocked`.
+- [FEAT-LOOP-2026-0254/G1-CLOSE] **Every sentence of a follow-up's re-run condition needs a
+  criterion in the repair units, or an explicit amendment.** #3652's condition said an unreadable
+  key must end in a CONFIGURATION ERROR. Decision 2a changed the map's shape and amended other
+  wording, but not that sentence, and no T06–T08 criterion carried it. T06 tested the old
+  mapping shape with a plain-name key only, which the parser can read; the realistic path-keyed
+  one still raised `MiniYAMLError`. All three units passed and the re-close recorded `not_met`.
+  A negative case for a retired config shape uses the shape people would really write.

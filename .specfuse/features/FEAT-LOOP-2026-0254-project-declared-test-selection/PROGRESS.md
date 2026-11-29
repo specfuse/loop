@@ -17,3 +17,5 @@
   - note: There is no tests/test_lint_plan.py; the lint tests are tests/test_lint_plan_*.py and tests/test_lint_covers_load_wu_invariants.py. The frontmatter reader rejects the flow spelling [{a: b}] before any key is type-checked.
 - **FEAT-LOOP-2026-0254/T07**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0254/T08**: Shipped `changed_path_map` docs and Maven example now use the entry shape; `TestShippedExampleLoads` loads the uncommented example.
+- **FEAT-LOOP-2026-0254/G1-CLOSE**: Re-close written with advisory verdict not_met; the entry-shaped map and the runs_tests item check work, but a path-keyed changed_path_map mapping still raises a bare MiniYAMLError from verify() and --show-narrow instead of a CONFIGURATION ERROR (clause 6, one sentence of #3652's re-run condition).
+  - note: A repair unit should report the parse error as a CONFIGURATION ERROR in verify() and show_narrow() without editing _miniyaml.py, pin it with a real path-keyed mapping, then drop the Known limit sentence from the changed_path_map fragment.
