@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 verdict: not_met
@@ -18,7 +18,7 @@ judge_edit_acknowledged:
     - .specfuse/templates/WU.template.md
     - specfuse/loop/data/templates/WU.template.md
   reason: "Willing to try it with the next feature run"
-re_arm_count: 1
+re_arm_count: 2
 re_arm_history:
   -
     timestamp: 2026-11-29T01:45:50+00:00
@@ -27,6 +27,13 @@ re_arm_history:
     prior_cost_usd: 0.0
     prior_duration_seconds: 0.0
     reason: "Willing to try it with the next feature run"
+  -
+    timestamp: 2026-11-29T02:40:19+00:00
+    prior_status: done
+    prior_attempts: 1
+    prior_cost_usd: 1.566663
+    prior_duration_seconds: 417.358
+    reason: "Operator chose option 1 (changed_path_map becomes a list of paths/tests entries): T06-T08 discharge #3652 and #3653, then the close runs again."
 cumulative_cost_usd: 0.0
 cumulative_duration_seconds: 0.0
 cumulative_input_tokens: 0
@@ -73,6 +80,11 @@ and each attempt records which selection it ran.
    (`test_caller_check_ratchet`) or a new `subprocess` call (`test_pin_marker_spawn_sites`)
    trips them too, and only the full suite runs them.
 7. `specfuse lint --closing` exits 0 before this unit reports `complete`.
+
+**Re-close (attempt after `not_met`).** T06–T08 were added to discharge `FOLLOW-UPS.md`'s two
+entries under decision 2a. For each entry, run its re-run condition as amended by decision 2a
+(the entry shape replaces "a quoted path or glob key"; `_miniyaml.py` stays unchanged) and
+record the exit code; drop the changelog fragment's "Known limit" sentence once #3652's passes.
 
 **Do not touch.** Source files under `specfuse/` and `scripts/`. Permitted closing surfaces:
 `RETROSPECTIVE.md`, `LEARNINGS-pending.md`, `changelog.d/`, `.specfuse/roadmap.md`.
