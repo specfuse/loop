@@ -9,3 +9,5 @@
 - **FEAT-LOOP-2026-0254/T04H**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0254/T05**: Documented `runs_tests:`, `changed_path_map`, `always` and `--show-narrow` in the verification example, verification skill, methodology §2.1 and dispatch prompt, updated the old `produces:`-only wording in result-contract.md and WU.template.md, and synced the mirrors.
   - note: The installed pipx `specfuse` rejects `--show-narrow` (`unrecognized arguments`) until a release carries it; in this checkout use `python3 -m specfuse.loop.loop --show-narrow <WU-ID>`.
+- **FEAT-LOOP-2026-0254/G1-CLOSE**: Terminal close written with advisory verdict not_met, because a real verification.yml cannot load path-keyed changed_path_map entries (definition-of-done clauses 3 and 4) and a runs_tests list with non-string items still passes the unit parse (clause 6).
+  - note: Fix _miniyaml key handling for changed_path_map and test it through load_verification() on a real file before anyone runs the post-merge checklist.
