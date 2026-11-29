@@ -73,3 +73,29 @@ raising `MiniYAMLError`, a test pins it, `_miniyaml.py` stays unchanged and
 `changed_path_map` changelog fragment. An operator who judges the existing `is malformed`
 refusal sufficient can instead amend this sentence and clause 6. That is a change to the
 definition of done, which this close cannot make.
+
+### Definition of done 8 (no prose surface still states that the selection is `produces:` only)
+
+This is not true on this tree. `.specfuse/verification.yml` lines 49-54, the repository's live gate config, was not updated. It still says `{selected_test_modules}` is replaced with the unit's declared test paths, meaning "its `produces:` entries under tests/". It also says that "An empty selection (no `produces:` path under tests/) falls back to the full `command`".
+
+The second statement is now false. I probed a unit with empty `produces:` and one `runs_tests:` path, on a gate with no `narrow_selection`. It narrowed to `echo tests.test_a` and did not fall back.
+
+The shipped example has a leftover of the same rule at line 101-103, in both `.specfuse/verification.yml.example` and `specfuse/loop/data/verification.yml.example`: "produces: entries under one of these roots are what gets selected; entries elsewhere are ignored". A paragraph just above it describes the union, so the file now contradicts itself.
+
+The fix is to reword both comments to cover `runs_tests:` and the gate's other sources, then re-sync the mirror.
+
+- command: `grep -n -A1 "declared test paths (its\|no \`produces:\` path under" .specfuse/verification.yml`
+- exit: 0
+- command: `grep -n "are what gets selected" .specfuse/verification.yml.example specfuse/loop/data/verification.yml.example`
+- exit: 0
+- command: `python3 -I $TMPDIR/probe.py` (empty `produces:`, `runs_tests: [tests/test_a.py]`; printed `['tests.test_a'] echo tests.test_a`)
+- exit: 0
+
+### Definition of done 9 (every existing test passes unchanged, apart from edits forced by new report text)
+
+The literal wording is not met. The existing test in `tests/test_changed_file_test_selection.py` was edited to call `loop.resolve_narrow_selection(...).modules`. The reason was that T04H removed the pre-existing function `resolve_narrow_test_selection`, as WU-04H criterion 3 directed and as PLAN.md's mechanism search shows the function already existed. New report text did not force this edit, and that is the only exception clause 9 allows.
+
+The assertion I read still expects the same values, so I saw no weakening, and the module passes. To resolve this, either amend clause 9 to allow this edit and name it in the close, or restore the old call path. I did not open RETROSPECTIVE.md, so I make no claim about whether the close names the edit there.
+
+- command: `grep -n "loop.resolve_narrow_selection(" tests/test_changed_file_test_selection.py`
+- exit: 0
