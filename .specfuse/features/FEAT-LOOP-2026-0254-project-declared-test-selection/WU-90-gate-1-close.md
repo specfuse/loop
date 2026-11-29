@@ -1,10 +1,31 @@
 ---
 id: FEAT-LOOP-2026-0254/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
+judge_edit_acknowledged:
+  paths:
+    - .specfuse/verification.yml.example
+    - produces_driver_helper
+    - specfuse/loop/data/verification.yml.example
+    - specfuse/loop/lint_plan.py
+    - specfuse/loop/loop.py
+    - .specfuse/rules/result-contract.md
+    - specfuse/loop/data/rules/result-contract.md
+    - .specfuse/templates/WU.template.md
+    - specfuse/loop/data/templates/WU.template.md
+  reason: "Willing to try it with the next feature run"
+re_arm_count: 1
+re_arm_history:
+  -
+    timestamp: 2026-11-29T01:45:50+00:00
+    prior_status: blocked_human
+    prior_attempts: 0
+    prior_cost_usd: 0.0
+    prior_duration_seconds: 0.0
+    reason: "Willing to try it with the next feature run"
 ---
 
 # G1-CLOSE — terminal close
