@@ -11,6 +11,9 @@ produces:
 model: sonnet
 effort: medium
 gate_set: code
+runs_tests:
+  - tests/test_declared_test_selection.py
+  - tests/test_scaffold_data_in_sync.py
 ---
 
 # T10 — no comment still says the narrow selection is `produces:` only
@@ -58,7 +61,10 @@ falsifiable check and match on HEAD.
 **Do not touch.** Any non-comment line of the live gate config (AC1's diff check). Selection code
 (T01–T09). The skill and `docs/methodology.md` (T05, T08).
 
-**Verification.** The narrow tier for `implementation`, plus AC3's and AC4's commands.
+**Verification.** The narrow tier for `implementation`, plus AC3's and AC4's commands. `runs_tests:`
+narrows the `tests` gate to AC4's two modules; never run the full `command` or any `tier: broad`
+gate yourself, and run every check in the foreground: a session that ends while waiting on a
+background command reports nothing (attempt 1 did exactly this after its checks had passed).
 
 **Escalation triggers.** If AC4's loader call fails, or the `code` gate list has no `tests` entry,
 block and quote the error; do not restructure the file.
