@@ -15,3 +15,4 @@
   - note: T08 must also rewrite changelog.d/FEAT-LOOP-2026-0254-a-gate-s-narrow-selection-changed-path-m.md (still describes keys and the "plain-name keys" known limit), besides both verification.yml.example files, both verification SKILL.md copies and both methodology.md copies.
 - **FEAT-LOOP-2026-0254/T07**: loop.load_wu and specfuse lint now reject a non-string runs_tests list item and name it, but AC3's command exits 1 because it names a test module that does not exist.
   - note: There is no tests/test_lint_plan.py; the lint tests are tests/test_lint_plan_*.py and tests/test_lint_covers_load_wu_invariants.py. The frontmatter reader rejects the flow spelling [{a: b}] before any key is type-checked.
+- **FEAT-LOOP-2026-0254/T07**: attempt 1 outcome=passed

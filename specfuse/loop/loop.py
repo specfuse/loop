@@ -1506,7 +1506,13 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
     elif isinstance(raw_runs_tests, str):
         runs_tests = [raw_runs_tests]
     elif isinstance(raw_runs_tests, list):
-        runs_tests = [str(p) for p in raw_runs_tests]
+        for item in raw_runs_tests:
+            if not isinstance(item, str):
+                raise ValueError(  # noqa: TRY004 -- as the other parse errors
+                    f"{path}: `runs_tests` must be a string or list of "
+                    f"strings: list item {item!r} is not a string"
+                )
+        runs_tests = list(raw_runs_tests)
     else:
         raise ValueError(
             f"{path}: `runs_tests` must be a string or list of strings, "

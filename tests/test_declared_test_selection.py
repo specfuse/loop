@@ -349,6 +349,51 @@ class TestRunsTestsConfigErrors(_RepoCase):
         with self.assertRaisesRegex(ValueError, "runs_tests"):
             loop.load_wu(self.root, {"id": "X/T03", "file": "WU-03.md"})
 
+    def test_non_string_runs_tests_item_fails_lint_and_parse(self):
+        cases = {
+            "int": ("runs_tests: [3]\n", "3"),
+            "bool": ("runs_tests: [true]\n", "True"),
+            "mapping": ("runs_tests:\n  - a: b\n", "{'a': 'b'}"),
+        }
+        for name, (extra, item) in cases.items():
+            with self.subTest(name):
+                path = self.root / "WU-03.md"
+                path.write_text(
+                    "---\ntype: implementation\nstatus: pending\n"
+                    f"model: sonnet\n{extra}---\n\n# T03\n",
+                    encoding="utf-8")
+                expected = f"list item {item} is not a string"
+                with self.assertRaises(ValueError) as caught:
+                    loop.load_wu(
+                        self.root, {"id": "X/T03", "file": "WU-03.md"})
+                self.assertIn("`runs_tests`", str(caught.exception))
+                self.assertIn(expected, str(caught.exception))
+                frontmatter, _body = lint_plan.read_frontmatter(path)
+                errors = lint_plan.wu_frontmatter_errors(frontmatter, path.name)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("`runs_tests`", errors[0])
+                self.assertIn(expected, errors[0])
+                self.assertNotIn("got 'list'", errors[0])
+
+    def test_string_and_string_list_runs_tests_lint_and_parse_clean(self):
+        for value, parsed in (
+            ("tests/test_a.py", ["tests/test_a.py"]),
+            ("[tests/test_a.py, tests/test_b.py]",
+             ["tests/test_a.py", "tests/test_b.py"]),
+        ):
+            with self.subTest(value):
+                path = self.root / "WU-03.md"
+                path.write_text(
+                    "---\ntype: implementation\nstatus: pending\n"
+                    f"model: sonnet\nruns_tests: {value}\n---\n\n# T03\n",
+                    encoding="utf-8")
+                wu = loop.load_wu(
+                    self.root, {"id": "X/T03", "file": "WU-03.md"})
+                self.assertEqual(wu.runs_tests, parsed)
+                frontmatter, _body = lint_plan.read_frontmatter(path)
+                self.assertEqual(
+                    lint_plan.wu_frontmatter_errors(frontmatter, path.name), [])
+
 
 def _commit(root):
     """Commit the tree, so only what a test writes next counts as changed."""

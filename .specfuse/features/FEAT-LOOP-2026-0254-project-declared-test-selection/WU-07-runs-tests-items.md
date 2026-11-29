@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T07
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 0.75
 produces:
   - specfuse/loop/loop.py
@@ -13,10 +13,10 @@ produces_driver_helper:
 model: sonnet
 effort: medium
 gate_set: code
-duration_seconds: 0.0
-cost_usd: 0.0
-input_tokens: 0
-output_tokens: 0
+duration_seconds: 144.799
+cost_usd: 0.240273
+input_tokens: 16
+output_tokens: 4518
 re_arm_count: 1
 re_arm_history:
   -
@@ -32,6 +32,8 @@ cumulative_input_tokens: 22
 cumulative_output_tokens: 8046
 cumulative_attempts: 0
 folded_through_re_arm: 1
+driver_version: 0.34.0
+started_at: 2026-11-29T02:52:52.474081+00:00
 ---
 
 # T07 — a `runs_tests:` item that is not a string fails the unit's parse

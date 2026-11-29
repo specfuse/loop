@@ -543,9 +543,13 @@ def wu_frontmatter_errors(wfm: dict, wfile: str) -> list[str]:
             continue
         if isinstance(raw, list) and all(isinstance(x, str) for x in raw):
             continue
+        if key == "runs_tests" and isinstance(raw, list):
+            item = next(x for x in raw if not isinstance(x, str))
+            problem = f": list item {item!r} is not a string"
+        else:
+            problem = f", got {type(raw).__name__!r}"
         errs.append(
-            f"{wfile}: `{key}` must be a string or list of strings, "
-            f"got {type(raw).__name__!r}"
+            f"{wfile}: `{key}` must be a string or list of strings{problem}"
         )
 
     return errs
