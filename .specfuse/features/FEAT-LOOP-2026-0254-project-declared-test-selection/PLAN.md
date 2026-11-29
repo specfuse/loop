@@ -117,13 +117,17 @@ gates:
       - id: FEAT-LOOP-2026-0254/T04
         file: WU-04-selection-record-and-preview.md
         depends_on: [FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03]
+      # T04H: inserted after T05 blocked on two suite-wide registry checks T03/T04 broke.
+      - id: FEAT-LOOP-2026-0254/T04H
+        file: WU-04H-registry-checks.md
+        depends_on: [FEAT-LOOP-2026-0254/T04]
       - id: FEAT-LOOP-2026-0254/T05
         file: WU-05-docs.md
-        depends_on: [FEAT-LOOP-2026-0254/T04]
+        depends_on: [FEAT-LOOP-2026-0254/T04H]
       # --- closing sequence: single terminal close (single-gate feature) ---
       - id: FEAT-LOOP-2026-0254/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0254/T01, FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03, FEAT-LOOP-2026-0254/T04, FEAT-LOOP-2026-0254/T05]
+        depends_on: [FEAT-LOOP-2026-0254/T01, FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03, FEAT-LOOP-2026-0254/T04, FEAT-LOOP-2026-0254/T04H, FEAT-LOOP-2026-0254/T05]
 ```
 
 ## Post-merge checklist
@@ -149,5 +153,9 @@ gates:
 - LEARNINGS `[FEAT-LOOP-2026-0224/G1-CLOSE]`: a unit editing a seeded artifact greps `tests/`
   for its filename and lists every test asserting its bytes.
 - `produces:` lists only `.py` files under `tests/` (#3539).
+- T04H was inserted after the first run: T05 blocked because `test_caller_check_ratchet`
+  and `test_pin_marker_spawn_sites` failed on T03/T04 code. Decision 7 read LEARNINGS
+  `[FEAT-LOOP-2026-0247/G1-CLOSE]` as "new modules only"; a new public function or a new
+  `subprocess` call trips the same suite-wide checks.
 - The definition of done is stated as checkable facts. A unit that finds a clause ambiguous
   blocks and names it.

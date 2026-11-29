@@ -31,7 +31,11 @@ and each attempt records which selection it ran.
    real non-Python project (fixtures and stub runners only), real `mvn`/`gradle`/`dotnet`
    acceptance of the rendered selection, and whether sessions actually run `--show-narrow`.
    Each points at `PLAN.md`'s post-merge checklist or a follow-up.
-6. `specfuse lint --closing` exits 0 before this unit reports `complete`.
+6. `LEARNINGS-pending.md` records why T04H was needed: the walking skeleton's criteria named
+   the suite-wide registry checks only for a new module, but a new public function
+   (`test_caller_check_ratchet`) or a new `subprocess` call (`test_pin_marker_spawn_sites`)
+   trips them too, and only the full suite runs them.
+7. `specfuse lint --closing` exits 0 before this unit reports `complete`.
 
 **Do not touch.** Source files under `specfuse/` and `scripts/`. Permitted closing surfaces:
 `RETROSPECTIVE.md`, `LEARNINGS-pending.md`, `changelog.d/`, `.specfuse/roadmap.md`.

@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0254/T05
 type: implementation
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 2.00
 produces:
@@ -18,6 +18,15 @@ duration_seconds: 777.072
 cost_usd: 0.76635
 input_tokens: 36
 output_tokens: 15544
+re_arm_count: 1
+re_arm_history:
+  -
+    timestamp: 2026-11-29T01:02:34+00:00
+    prior_status: blocked_human
+    prior_attempts: 0
+    prior_cost_usd: 0.76635
+    prior_duration_seconds: 777.072
+    reason: "Operator picked option 1: hygiene unit T04H fixes the caller-ratchet and spawn-env failures first; T05 re-runs unchanged after it."
 ---
 
 # T05 — document `runs_tests:`, `changed_path_map`, `always` and `--show-narrow`
