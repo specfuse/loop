@@ -49,16 +49,16 @@ re_arm_history:
     prior_cost_usd: 1.838767
     prior_duration_seconds: 235.799
     reason: "Third close not_met on clauses 8 (#3654) and 9 (#3655). Operator said 'go with your recommendations': clause 9 amended (decision 9a), T10 rewords the produces-only prose, .specfuse/verification.yml added to the acknowledged paths under the operator's existing reason, then the close runs again."
-cumulative_cost_usd: 3.022441
-cumulative_duration_seconds: 878.718
-cumulative_input_tokens: 96
-cumulative_output_tokens: 79328
-cumulative_attempts: 2
-cost_usd: 1.838767
-duration_seconds: 235.799
-input_tokens: 60
-output_tokens: 45367
-folded_through_re_arm: 3
+cumulative_cost_usd: 4.861208
+cumulative_duration_seconds: 1114.517
+cumulative_input_tokens: 156
+cumulative_output_tokens: 124695
+cumulative_attempts: 3
+cost_usd: 0.0
+duration_seconds: 0.0
+input_tokens: 0
+output_tokens: 0
+folded_through_re_arm: 4
 model: sonnet
 effort: high
 gate_set: plannext
