@@ -11,3 +11,5 @@
   - note: The installed pipx `specfuse` rejects `--show-narrow` (`unrecognized arguments`) until a release carries it; in this checkout use `python3 -m specfuse.loop.loop --show-narrow <WU-ID>`.
 - **FEAT-LOOP-2026-0254/G1-CLOSE**: Terminal close written with advisory verdict not_met, because a real verification.yml cannot load path-keyed changed_path_map entries (definition-of-done clauses 3 and 4) and a runs_tests list with non-string items still passes the unit parse (clause 6).
   - note: Fix _miniyaml key handling for changed_path_map and test it through load_verification() on a real file before anyone runs the post-merge checklist.
+- **FEAT-LOOP-2026-0254/T06**: changed_path_map is now a list of {paths, tests} entries, validated with indexed CONFIGURATION ERRORs, and the declared-selection tests load every verify() config from a real .specfuse/verification.yml.
+  - note: T08 must also rewrite changelog.d/FEAT-LOOP-2026-0254-a-gate-s-narrow-selection-changed-path-m.md (still describes keys and the "plain-name keys" known limit), besides both verification.yml.example files, both verification SKILL.md copies and both methodology.md copies.

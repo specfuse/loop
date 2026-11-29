@@ -63,6 +63,36 @@ def _gate(narrow_args="{selected_test_modules}", selection=None):
     return gate
 
 
+def _yaml_lines(value, indent):
+    """*value* as block YAML. Keys are written bare and strings quoted, so the
+    loop's own parser decides what a real file can hold.
+    """
+    pad = " " * indent
+    if isinstance(value, dict):
+        lines = []
+        for key, item in value.items():
+            if _is_block(item):
+                lines.append(f"{pad}{key}:")
+                lines.extend(_yaml_lines(item, indent + 2))
+            else:
+                lines.append(f"{pad}{key}: {json.dumps(item)}")
+        return lines
+    lines = []
+    for item in value:
+        first, *rest = _yaml_lines(item, indent + 2)
+        lines += [f"{pad}- {first.lstrip()}", *rest]
+    return lines
+
+
+def _is_block(value):
+    """A non-empty mapping, or a list holding mappings. Anything else fits on
+    its key's line as JSON.
+    """
+    if isinstance(value, dict):
+        return bool(value)
+    return isinstance(value, list) and any(isinstance(v, dict) for v in value)
+
+
 def _unit(root, produces=(), runs_tests=()):
     """A unit loaded through `load_wu`, so frontmatter parsing is covered."""
     lines = ["---", "id: FEAT-X-2026-0001/T01", "type: implementation",
@@ -90,6 +120,14 @@ class _RepoCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        # `_run` rewrites it per gate; it is never one of an attempt's changes.
+        (self.root / ".git" / "info").mkdir(exist_ok=True)
+        (self.root / ".git" / "info" / "exclude").write_text(
+            ".specfuse/verification.yml\n", encoding="utf-8")
+        self.config_path = self.root / ".specfuse" / "verification.yml"
+        patcher = mock.patch.object(loop, "VERIFICATION_PATH", self.config_path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         (self.root / "runner.py").write_text(_STUB_RUNNER, encoding="utf-8")
         self.feature_dir = self.root / "feature"
         self.feature_dir.mkdir()
@@ -97,13 +135,24 @@ class _RepoCase(unittest.TestCase):
         os.chdir(self.root)
         self.addCleanup(os.chdir, previous)
 
+    def _write_config(self, *gates):
+        self.config_path.parent.mkdir(exist_ok=True)
+        self.config_path.write_text(
+            "\n".join(_yaml_lines({"code": list(gates)}, 0)) + "\n",
+            encoding="utf-8")
+
+    def _run(self, wu, *gates):
+        """Write *gates* to the repo's `verification.yml`, then `verify()`."""
+        self._write_config(*gates)
+        return loop.verify(wu, self.feature_dir)
+
     def _verify(self, wu, gate):
         """Run one attempt's verification; return (runner args, report, stderr)."""
         recorded = self.root / "runner-args.json"
         recorded.unlink(missing_ok=True)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            ok, report = loop.verify(wu, self.feature_dir, cfg={"code": [gate]})
+            ok, report = self._run(wu, gate)
         self.assertTrue(ok, report)
         return (json.loads(recorded.read_text(encoding="utf-8")),
                 report, err.getvalue())
@@ -253,8 +302,7 @@ class TestRunsTestsDeliverableChecks(_RepoCase):
         wu = _unit(self.root, produces=["src/app.py"],
                    runs_tests=["tests/test_missing.py"])
         self.assertIsNone(self._refusal(wu))
-        ok, report = loop.verify(wu, self.feature_dir,
-                                 cfg={"code": [_gate()]})
+        ok, report = self._run(wu, _gate())
         self.assertFalse(ok)
         self.assertIn("CONFIGURATION ERROR", report)
 
@@ -267,8 +315,7 @@ class TestRunsTestsConfigErrors(_RepoCase):
         wu = _unit(self.root, produces=["tests/test_a.py"],
                    runs_tests=["tests/test_missing.py"])
         other = {"name": "first", "command": f"{_RUNNER} OTHER"}
-        ok, report = loop.verify(wu, self.feature_dir,
-                                 cfg={"code": [other, _gate()]})
+        ok, report = self._run(wu, other, _gate())
         self.assertFalse(ok)
         self.assertTrue(report.startswith("CONFIGURATION ERROR: "), report)
         for named in ("WU-01.md", "'tests'", "tests/test_missing.py"):
@@ -278,8 +325,7 @@ class TestRunsTestsConfigErrors(_RepoCase):
     def test_missing_path_under_configured_roots_is_refused(self):
         wu = _unit(self.root,
                    runs_tests=["src/test/java/com/acme/GoneTest.java"])
-        ok, report = loop.verify(wu, self.feature_dir,
-                                 cfg={"code": [_gate(selection=_MAVEN)]})
+        ok, report = self._run(wu, _gate(selection=_MAVEN))
         self.assertFalse(ok)
         self.assertIn("src/test/java/com/acme/GoneTest.java", report)
         self.assertFalse((self.root / "runner-args.json").exists())
@@ -341,11 +387,11 @@ class TestChangedPathMap(_ChangedTreeCase):
 
     OWN = ("tests/test_own.py",)
     MAP = {
-        "changed_path_map": {
-            "src/app.py": ["tests/test_app.py"],
-            "src/family/**": ["tests/test_fam_*.py"],
-            "docs/**": [],
-        },
+        "changed_path_map": [
+            {"paths": ["src/app.py"], "tests": ["tests/test_app.py"]},
+            {"paths": ["src/family/**"], "tests": ["tests/test_fam_*.py"]},
+            {"paths": ["docs/**"], "tests": []},
+        ],
     }
 
     def setUp(self):
@@ -400,21 +446,21 @@ class TestChangedPathMap(_ChangedTreeCase):
         gate = _gate(selection={**self.MAP, "always": ["tests/test_smoke.py"]})
         self.assertEqual(self._attempt(["docs/readme.md"], gate), ["FULL"])
 
-    def test_a_deleted_source_file_still_matches_its_key(self):
+    def test_a_deleted_source_file_still_matches_its_entry(self):
         self._reset()
         (self.root / "src/app.py").unlink()
         wu = _unit(self.feature_dir)
         args = self._verify(wu, _gate(selection=self.MAP))[0]
         self.assertEqual(args, ["tests.test_app"])
 
-    def test_a_deleted_test_file_with_no_key_falls_back(self):
+    def test_a_deleted_test_file_with_no_entry_falls_back(self):
         self._reset()
         (self.root / "tests/test_changed.py").unlink()
         wu = _unit(self.feature_dir, runs_tests=self.OWN)
         args = self._verify(wu, _gate(selection=self.MAP))[0]
         self.assertEqual(args, ["FULL"])
 
-    def test_non_test_under_test_roots_with_no_key_falls_back(self):
+    def test_non_test_under_test_roots_with_no_entry_falls_back(self):
         self.assertEqual(self._args(["tests/fixture.json"]), ["FULL"])
 
     def test_unlistable_changed_paths_fall_back(self):
@@ -434,16 +480,18 @@ class TestFiringRateReplay(_ChangedTreeCase):
     ROOT = "src/test/java/"
     JAVA = ROOT + "com/acme/"
     TEMPLATES = "src/main/resources/specfuse-generator/csharp/"
-    CSHARP_KEY = TEMPLATES + "**"
-    MAP = {
-        CSHARP_KEY: [ROOT + "**/CSharp*Test.java",
-                     ROOT + "**/CSharp*ExecutionTest.java"],
-        "src/main/java/**/models/async/**": [
-            ROOT + "**/*Event*Test.java",
-            ROOT + "**/Async*Test.java"],
-        "src/test/java/**": [ROOT + "**/*ContractTest.java"],
-        "docs/**": [],
-    }
+    CSHARP_PATHS = [TEMPLATES + "**"]
+    MAP = [
+        {"paths": CSHARP_PATHS,
+         "tests": [ROOT + "**/CSharp*Test.java",
+                   ROOT + "**/CSharp*ExecutionTest.java"]},
+        {"paths": ["src/main/java/**/models/async/**"],
+         "tests": [ROOT + "**/*Event*Test.java",
+                   ROOT + "**/Async*Test.java"]},
+        {"paths": ["src/test/java/**"],
+         "tests": [ROOT + "**/*ContractTest.java"]},
+        {"paths": ["docs/**"], "tests": []},
+    ]
     OWN = (JAVA + "OwnUnitTest.java",)
     EVENT_MESSAGE = "src/main/java/com/acme/models/async/EventMessage.java"
     NEW_CLASS = JAVA + "NewThingTest.java"
@@ -490,8 +538,9 @@ class TestFiringRateReplay(_ChangedTreeCase):
                 self.assertLessEqual({"OwnUnitTest", *caught_by}, set(selected))
                 self.assertNotIn("UnrelatedTest", selected)
 
-    def test_with_one_key_removed_its_row_falls_back(self):
-        mapping = {k: v for k, v in self.MAP.items() if k != self.CSHARP_KEY}
+    def test_with_one_entry_removed_its_row_falls_back(self):
+        mapping = [e for e in self.MAP if e["paths"] != self.CSHARP_PATHS]
+        self.assertEqual(len(mapping), len(self.MAP) - 1)
         for label, changed, _caught_by in self.ROWS[:4]:
             with self.subTest(label):
                 self.assertEqual(self._replay(changed, mapping), ["FULL"])
@@ -501,7 +550,8 @@ class TestSelectionRecorded(_ChangedTreeCase):
     """Clause 5."""
 
     SELECTION = {
-        "changed_path_map": {"src/app.py": ["tests/test_app.py"]},
+        "changed_path_map": [
+            {"paths": ["src/app.py"], "tests": ["tests/test_app.py"]}],
         "always": ["tests/test_smoke.py"],
     }
 
@@ -562,34 +612,53 @@ class TestSelectionRecorded(_ChangedTreeCase):
 class TestConfigErrors(_RepoCase):
     """Clause 6, the map and `always` half."""
 
+    GOOD = {"paths": ["docs/**"], "tests": []}
     CASES = (
-        ("non-mapping map", {"changed_path_map": ["src/**"]}, "src/**"),
-        ("non-list value", {"changed_path_map": {"src/**": "tests/test_a.py"}},
-         "src/**"),
-        ("non-string key", {"changed_path_map": {3: []}}, "3"),
-        ("non-list always", {"always": "tests/test_a.py"}, "tests/test_a.py"),
-        ("map entry matching nothing",
-         {"changed_path_map": {"src/**": ["tests/test_gone*.py"]}},
-         "tests/test_gone*.py"),
-        ("map entry matching only a non-test",
-         {"changed_path_map": {"src/**": ["runner.py"]}}, "runner.py"),
+        ("mapping in place of the list", {"changed_path_map": {"docs": []}},
+         ("entry 0", "- paths: [", "tests: []")),
+        ("entry missing paths",
+         {"changed_path_map": [GOOD, {"tests": []}]}, ("entry 1", "`paths`")),
+        ("entry with an unknown key",
+         {"changed_path_map": [GOOD, {**GOOD, "extra": "x"}]},
+         ("entry 1", "extra")),
+        ("empty paths list",
+         {"changed_path_map": [GOOD, {"paths": [], "tests": []}]},
+         ("entry 1", "`paths`")),
+        ("non-list tests",
+         {"changed_path_map": [
+             GOOD, {"paths": ["src/**"], "tests": "tests/test_a.py"}]},
+         ("entry 1", "`tests`")),
+        ("empty string in paths",
+         {"changed_path_map": [{"paths": [""], "tests": []}]},
+         ("entry 0", "`paths`")),
+        ("entry that is not a mapping", {"changed_path_map": ["src"]},
+         ("entry 0", "src")),
+        ("non-list always", {"always": "tests/test_a.py"},
+         ("tests/test_a.py",)),
+        ("map test matching nothing",
+         {"changed_path_map": [
+             {"paths": ["src/**"], "tests": ["tests/test_gone*.py"]}]},
+         ("changed_path_map[0]", "tests/test_gone*.py")),
+        ("map test matching only a non-test",
+         {"changed_path_map": [
+             {"paths": ["src/**"], "tests": ["runner.py"]}]},
+         ("changed_path_map[0]", "runner.py")),
         ("always entry matching nothing",
-         {"always": ["tests/test_gone.py"]}, "tests/test_gone.py"),
+         {"always": ["tests/test_gone.py"]}, ("tests/test_gone.py",)),
     )
 
     def test_each_is_refused_before_any_gate_runs(self):
         _touch(self.root, "tests/test_a.py")
         wu = _unit(self.root, produces=["tests/test_a.py"])
         other = {"name": "first", "command": f"{_RUNNER} OTHER"}
-        for label, selection, entry in self.CASES:
+        for label, selection, expected in self.CASES:
             with self.subTest(label):
-                ok, report = loop.verify(
-                    wu, self.feature_dir,
-                    cfg={"code": [other, _gate(selection=selection)]})
+                ok, report = self._run(wu, other, _gate(selection=selection))
                 self.assertFalse(ok)
                 self.assertTrue(
                     report.startswith("CONFIGURATION ERROR: "), report)
-                for named in (".specfuse/verification.yml", "'tests'", entry):
+                for named in (".specfuse/verification.yml", "'tests'",
+                              *expected):
                     self.assertIn(named, report)
                 self.assertFalse((self.root / "runner-args.json").exists())
 
@@ -611,29 +680,22 @@ class TestShowNarrow(_ChangedTreeCase):
             f"      - id: {self.FEATURE_ID}/T01\n        file: WU-01.md\n"
             "```\n", encoding="utf-8")
         _unit(self.feature_dir, runs_tests=["tests/test_own.py"])
-        narrow = f"{_RUNNER} {{selected_test_modules}}"
-        (self.specfuse / "verification.yml").write_text(
-            "code:\n"
-            "  - name: lint\n"
-            f"    command: \"{_RUNNER} LINT\"\n"
-            "  - name: tests\n"
-            f"    command: \"{_FULL_COMMAND}\"\n"
-            f"    narrow_command: \"{narrow}\"\n"
-            "    narrow_selection:\n"
-            "      changed_path_map:\n"
-            "        src:\n"
-            "          - tests/test_app.py\n", encoding="utf-8")
         _touch(self.root, "src/app.py", "lib/other.py", "tests/test_own.py",
                "tests/test_app.py")
         _commit(self.root)
         for name, value in (
                 ("SPECFUSE_DIR", self.specfuse),
                 ("FEATURES_DIR", self.specfuse / "features"),
-                ("VERIFICATION_PATH", self.specfuse / "verification.yml"),
                 ("REPO_ROOT", self.root)):
             patcher = mock.patch.object(loop, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    GATES = (
+        {"name": "lint", "command": f"{_RUNNER} LINT"},
+        _gate(selection={"changed_path_map": [
+            {"paths": ["src"], "tests": ["tests/test_app.py"]}]}),
+    )
 
     def _snapshot(self):
         """Every byte `--show-narrow` must leave alone."""
@@ -657,6 +719,8 @@ class TestShowNarrow(_ChangedTreeCase):
 
     def _assert_preview_matches_verify(self, changed, expected):
         self._change(changed)
+        # The preview reads the file `_run` writes, so write it first.
+        self._write_config(*self.GATES)
         # Stat-dirty but unchanged: what makes `git diff` rewrite the index.
         os.utime(self.root / "tests/test_app.py", (1, 1))
         work = self.feature_dir / "work"
@@ -672,7 +736,7 @@ class TestShowNarrow(_ChangedTreeCase):
         wu = loop.load_wu(
             self.feature_dir,
             {"id": f"{self.FEATURE_ID}/T01", "file": "WU-01.md"})
-        ok, report = loop.verify(wu, self.feature_dir)
+        ok, report = self._run(wu, *self.GATES)
         self.assertTrue(ok, report)
         ran = json.loads(
             (self.root / "runner-args.json").read_text(encoding="utf-8"))

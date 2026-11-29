@@ -7754,25 +7754,51 @@ def _is_pathspec_list(value: object) -> bool:
         isinstance(item, str) and item for item in value)
 
 
+#: The list shape `changed_path_map` takes, as error messages show it.
+_CHANGED_PATH_MAP_SHAPE = (
+    'changed_path_map:\n'
+    '  - paths: ["docs/**", "*.md"]\n'
+    '    tests: []'
+)
+
+
+def _read_changed_path_map(entries: object, gate_name: str) -> "list[dict]":
+    """*entries* checked as a list of `{paths, tests}` mappings (#3652). A list,
+    because `_miniyaml` accepts only plain names as mapping keys, so a map keyed
+    by pathspec cannot be written in a real `verification.yml`.
+    """
+    where = f"gate {gate_name!r} declares `narrow_selection.changed_path_map`"
+    # ValueError even for a wrong type: callers turn it into CONFIGURATION ERROR.
+    if isinstance(entries, dict):
+        first = next(iter(entries), None)
+        raise ValueError(  # noqa: TRY004
+            f"{where} as a mapping; it must be a list. Rewrite it from entry 0 "
+            f"(key {first!r}) in this shape:\n{_CHANGED_PATH_MAP_SHAPE}"
+        )
+    if not isinstance(entries, list):
+        raise ValueError(  # noqa: TRY004
+            f"{where}: {entries!r} which is not a list of this shape:\n"
+            f"{_CHANGED_PATH_MAP_SHAPE}"
+        )
+    for index, entry in enumerate(entries):
+        if not (isinstance(entry, dict) and set(entry) == {"paths", "tests"}):
+            problem = "is not a mapping with exactly the keys `paths` and `tests`"
+        elif not (_is_pathspec_list(entry["paths"]) and entry["paths"]):
+            problem = "has a `paths` that is not a non-empty list of non-empty strings"
+        elif not _is_pathspec_list(entry["tests"]):
+            problem = "has a `tests` that is not a list of non-empty strings"
+        else:
+            continue
+        raise ValueError(f"{where} entry {index}: {entry!r} which {problem}")
+    return entries
+
+
 def _read_declared_sources(cfg: dict, gate_name: str) -> dict:
     """The type-checked `changed_path_map` and `always` keys *cfg* declares."""
     declared: dict = {}
     if "changed_path_map" in cfg:
-        mapping = cfg["changed_path_map"]
-        if not isinstance(mapping, dict):
-            raise ValueError(
-                f"gate {gate_name!r} declares `narrow_selection."
-                f"changed_path_map: {mapping!r}` which is not a mapping of "
-                f"pathspecs to lists of test pathspecs"
-            )
-        for key, value in mapping.items():
-            if not (isinstance(key, str) and key and _is_pathspec_list(value)):
-                raise ValueError(
-                    f"gate {gate_name!r} declares a `narrow_selection."
-                    f"changed_path_map` entry {key!r}: {value!r} which is not "
-                    f"a non-empty string mapped to a list of non-empty strings"
-                )
-        declared["changed_path_map"] = mapping
+        declared["changed_path_map"] = _read_changed_path_map(
+            cfg["changed_path_map"], gate_name)
     if "always" in cfg:
         if not _is_pathspec_list(cfg["always"]):
             raise ValueError(
@@ -8108,7 +8134,7 @@ def _is_selectable_test(path: str, config: dict) -> bool:
 
 
 def _expand_declared_tests(gate_name: str, config: dict) -> "dict[str, list[str]]":
-    """Each test pathspec in *config*'s `changed_path_map` values and `always`,
+    """Each test pathspec in *config*'s `changed_path_map` `tests` and `always`,
     expanded to the test files it matches (FEAT-LOOP-2026-0254/T03).
 
     Every entry is expanded, whether or not this attempt uses it: one matching
@@ -8116,9 +8142,9 @@ def _expand_declared_tests(gate_name: str, config: dict) -> "dict[str, list[str]
     attempt that needed it.
     """
     entries = [
-        (f"changed_path_map[{key!r}]", spec)
-        for key, specs in config.get("changed_path_map", {}).items()
-        for spec in specs
+        (f"changed_path_map[{index}].tests", spec)
+        for index, entry in enumerate(config.get("changed_path_map", []))
+        for spec in entry["tests"]
     ]
     entries += [("always", spec) for spec in config.get("always", [])]
     expanded: "dict[str, list[str]]" = {}
@@ -8141,29 +8167,31 @@ def _select_tests_for_changed_paths(
     expanded: "dict[str, list[str]]",
 ) -> "tuple[list[str] | None, list[str]]":
     """The test files *changed_paths* call for: a changed test selects itself,
-    and every `changed_path_map` key a path matches contributes its entries.
-    None -- run the full command -- when some path is neither a selectable test
-    nor matched by any key (an `[]` entry counts as a match), or when git
-    cannot match a key. The second value is those unmatched paths, sorted
+    and every `changed_path_map` entry with a `paths` pathspec a path matches
+    contributes its `tests`. None -- run the full command -- when some path is
+    neither a selectable test nor matched by any entry (`tests: []` counts as a
+    match), or when git cannot match a pathspec. The second value is those unmatched paths, sorted
     (empty when git was what failed).
     """
     selected: "set[str]" = set()
     known: "set[str]" = set()
     for path in changed_paths:
         # Under `test_roots` selects itself. A deleted file or a non-test the
-        # `format` cannot render does not, and needs a key like any other path.
+        # `format` cannot render does not, and needs an entry like any other path.
         if _is_selectable_test(path, config):
             selected.add(path)
             known.add(path)
-    for key, specs in config["changed_path_map"].items():
-        listed = _list_pathspec(key)
-        if listed is None:
-            return None, []
-        matched = listed.intersection(changed_paths)
+    for entry in config["changed_path_map"]:
+        matched: "set[str]" = set()
+        for pathspec in entry["paths"]:
+            listed = _list_pathspec(pathspec)
+            if listed is None:
+                return None, []
+            matched |= listed.intersection(changed_paths)
         if not matched:
             continue
         known |= matched
-        for spec in specs:
+        for spec in entry["tests"]:
             selected.update(expanded[spec])
     unmapped = sorted(set(changed_paths) - known)
     if unmapped:
@@ -8459,10 +8487,10 @@ def narrow_fallback_note(
             named += f" and {rest} more"
         return (
             f"narrow_command declared on gate {gate['name']!r} did not fire this "
-            f"attempt: no narrow_selection.changed_path_map key matches the "
-            f"changed path(s) {named}; ran the full command instead. Add a key "
-            f"for each on that gate in .specfuse/verification.yml (an empty "
-            f"list means it adds no tests)."
+            f"attempt: no narrow_selection.changed_path_map entry's `paths` "
+            f"match the changed path(s) {named}; ran the full command instead. "
+            f"Add an entry covering each on that gate in "
+            f".specfuse/verification.yml (`tests: []` means it adds no tests)."
         )
     config = resolve_narrow_selection_config(gate)
     offered = ", ".join(wu.produces) if wu.produces else "(no produces: at all)"

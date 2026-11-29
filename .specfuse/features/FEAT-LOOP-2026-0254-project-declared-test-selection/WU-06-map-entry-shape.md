@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T06
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.00
 produces:
   - specfuse/loop/loop.py
@@ -14,6 +14,12 @@ produces_driver_helper:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-29T02:44:29.602075+00:00
+duration_seconds: 250.478
+cost_usd: 0.561796
+input_tokens: 22
+output_tokens: 13269
 ---
 
 # T06 — `changed_path_map` is a list of `paths`/`tests` entries a real `verification.yml` can hold
