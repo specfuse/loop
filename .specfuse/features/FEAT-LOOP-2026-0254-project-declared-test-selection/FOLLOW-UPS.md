@@ -76,6 +76,8 @@ definition of done, which this close cannot make.
 
 ### Definition of done 8 (no prose surface still states that the selection is `produces:` only)
 
+**Tracked as #3654.**
+
 This is not true on this tree. `.specfuse/verification.yml` lines 49-54, the repository's live gate config, was not updated. It still says `{selected_test_modules}` is replaced with the unit's declared test paths, meaning "its `produces:` entries under tests/". It also says that "An empty selection (no `produces:` path under tests/) falls back to the full `command`".
 
 The second statement is now false. I probed a unit with empty `produces:` and one `runs_tests:` path, on a gate with no `narrow_selection`. It narrowed to `echo tests.test_a` and did not fall back.
@@ -92,6 +94,8 @@ The fix is to reword both comments to cover `runs_tests:` and the gate's other s
 - exit: 0
 
 ### Definition of done 9 (every existing test passes unchanged, apart from edits forced by new report text)
+
+**Tracked as #3655.**
 
 The literal wording is not met. The existing test in `tests/test_changed_file_test_selection.py` was edited to call `loop.resolve_narrow_selection(...).modules`. The reason was that T04H removed the pre-existing function `resolve_narrow_test_selection`, as WU-04H criterion 3 directed and as PLAN.md's mechanism search shows the function already existed. New report text did not force this edit, and that is the only exception clause 9 allows.
 
