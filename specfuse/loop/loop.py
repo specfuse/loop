@@ -5800,12 +5800,13 @@ only when your unit body names it. Do NOT run any git command — the driver own
 and bookkeeping. Edit files only. Verification is tiered: before you report, run \
 only the per-attempt (narrow) tier yourself — your unit type's gate set in \
 .specfuse/verification.yml minus every gate declaring `tier: broad`, with the \
-`tests` gate run through its `narrow_command` over the test modules in your \
-`produces:` list. Do NOT run the full test suite, coverage, or any `tier: broad` \
+`tests` gate run through its `narrow_command`. Its test selection is `produces:` \
+∪ `runs_tests:` ∪ the gate's `changed_path_map` ∪ `always`: run \
+`specfuse run --show-narrow <WU-ID>` and execute what it prints. Do NOT run the full test suite, coverage, or any `tier: broad` \
 gate: the driver re-runs the narrow tier as this attempt's exit oracle and runs \
 the full set once per gate. Only when the `tests` gate declares no \
-`narrow_command`, or your `produces:` names none of that gate's configured test \
-roots (`narrow_selection.test_roots`, default `tests/`), run the full `tests` \
+`narrow_command`, or the selection falls back to the full command (it prints \
+that command with a NOTE), run the full `tests` \
 command — exactly once, at the end. End your turn with the RESULT block defined in \
 .specfuse/rules/result-contract.md; report honestly.
 """

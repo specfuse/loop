@@ -37,8 +37,8 @@ cycle; this file is normative on how the loop surface reports step 4.
    not the property you wanted — and run the unit's own verification commands,
    in declared order, with full output. On the loop that set is the
    **per-attempt (narrow) tier**: the unit type's gates minus any declaring
-   `tier: broad`, with `tests` through its `narrow_command` over the unit's
-   `produces:` test modules. The full suite, coverage and every `tier: broad`
+   `tier: broad`, with `tests` through its `narrow_command` as
+   `specfuse run --show-narrow <WU-ID>` prints it. The full suite, coverage and every `tier: broad`
    gate are the driver's, once per gate — running them in-session buys
    nothing. "I assume the tests still pass" is not verification. A
    behavioural claim needs a run, not a source reading; a rule-or-severity

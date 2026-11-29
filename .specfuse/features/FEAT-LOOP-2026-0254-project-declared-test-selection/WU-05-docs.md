@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T05
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.00
 produces:
   - .specfuse/verification.yml.example
@@ -14,10 +14,10 @@ produces:
   - specfuse/loop/loop.py
 produces_driver_helper:
   - PROMPT_PREAMBLE
-duration_seconds: 0.0
-cost_usd: 0.0
-input_tokens: 0
-output_tokens: 0
+duration_seconds: 1609.323
+cost_usd: 0.587488
+input_tokens: 26
+output_tokens: 10910
 re_arm_count: 1
 re_arm_history:
   -
@@ -33,6 +33,11 @@ cumulative_input_tokens: 36
 cumulative_output_tokens: 15544
 cumulative_attempts: 0
 folded_through_re_arm: 1
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-29T01:05:20.243232+00:00
 ---
 
 # T05 — document `runs_tests:`, `changed_path_map`, `always` and `--show-narrow`

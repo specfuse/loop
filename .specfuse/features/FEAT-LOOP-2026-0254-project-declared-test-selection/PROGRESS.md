@@ -7,3 +7,5 @@
 - **FEAT-LOOP-2026-0254/T05**: T05 docs and dispatch prompt are written and their checks pass, but the full `tests` command this unit falls back to has two failures in selection code T05 may not edit.
   - note: A fix unit needs to clear test_caller_check_ratchet and test_pin_marker_spawn_sites in specfuse/loop/loop.py, then T05 can be re-armed.
 - **FEAT-LOOP-2026-0254/T04H**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0254/T05**: Documented `runs_tests:`, `changed_path_map`, `always` and `--show-narrow` in the verification example, verification skill, methodology §2.1 and dispatch prompt, updated the old `produces:`-only wording in result-contract.md and WU.template.md, and synced the mirrors.
+  - note: The installed pipx `specfuse` rejects `--show-narrow` (`unrecognized arguments`) until a release carries it; in this checkout use `python3 -m specfuse.loop.loop --show-narrow <WU-ID>`.
