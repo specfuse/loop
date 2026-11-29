@@ -37,3 +37,9 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   mapping shape with a plain-name key only, which the parser can read; the realistic path-keyed
   one still raised `MiniYAMLError`. All three units passed and the re-close recorded `not_met`.
   A negative case for a retired config shape uses the shape people would really write.
+- [FEAT-LOOP-2026-0254/G1-CLOSE] **A follow-up's re-run condition carries the failed
+  criterion's whole list, or says which part it drops.** The second close saw that a parse
+  failure named neither the gate nor the entry, then wrote a re-run condition asking only for a
+  CONFIGURATION ERROR naming the file. T09 met that condition, and the third close had to state
+  which reading of clause 6 it used for the gate name.
+
