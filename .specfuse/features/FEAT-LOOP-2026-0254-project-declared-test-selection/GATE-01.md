@@ -3,6 +3,11 @@ gate: 1
 status: open
 feature_oracle: "python3 -m unittest tests.test_declared_test_selection -v -b"
 cost_budget_usd: 21.00
+broad_run:
+  tree: 12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:2e29b2f7e073a0cbe290f01d3b397e1cdd10c81c:30d6ade681366104abf386382866c9069c21bdf6:3d60ef96fb667d2524acf7a606d205fec42b1100:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:48ace0ac1d837e01410aab6eeabf97147ce20d1d:4acc6dfc5e8cece358c167d876515eba4a39a500:826f057519956f39badfc1ac656468bc1e15783e:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:84a63645d0efdfd47c83aaef3efe487756ac60f3:8913cebc6fe0d69a9834eded8523c2455c85e6ce:93fcfb63521a02b780b7962e3794e641dec64513:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:caffe2d63ceacde448842a91bc7a12c206a67523:d9d07b1874a8b38a4518f2d79c3e874f24d74e87:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:fa2f4f88657587b6e3b560977858810846b1d366
+  ran_at: 2026-11-29T01:41:36.014256+00:00
+  ok: true
+  failing: []
 ---
 
 # Gate 1 — a project declares the tests a unit runs and the tests its changed paths break
