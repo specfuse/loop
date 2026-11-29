@@ -16,3 +16,4 @@
 - **FEAT-LOOP-2026-0254/T07**: loop.load_wu and specfuse lint now reject a non-string runs_tests list item and name it, but AC3's command exits 1 because it names a test module that does not exist.
   - note: There is no tests/test_lint_plan.py; the lint tests are tests/test_lint_plan_*.py and tests/test_lint_covers_load_wu_invariants.py. The frontmatter reader rejects the flow spelling [{a: b}] before any key is type-checked.
 - **FEAT-LOOP-2026-0254/T07**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0254/T08**: Shipped `changed_path_map` docs and Maven example now use the entry shape; `TestShippedExampleLoads` loads the uncommented example.

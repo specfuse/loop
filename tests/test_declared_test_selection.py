@@ -796,5 +796,46 @@ class TestShowNarrow(_ChangedTreeCase):
         self._assert_preview_matches_verify("lib/other.py", ["FULL"])
 
 
+class TestShippedExampleLoads(unittest.TestCase):
+    """Clause 8: the shipped `changed_path_map` example loads once uncommented."""
+
+    _EXAMPLE = (Path(__file__).resolve().parents[1]
+                / ".specfuse" / "verification.yml.example")
+
+    def _commented_gate_block(self):
+        """The one run of comment lines that opens with `- name:` and holds a
+        `changed_path_map`, with the comment marker removed.
+        """
+        blocks, current = [], None
+        for line in self._EXAMPLE.read_text(encoding="utf-8").splitlines():
+            if not line.startswith("#"):
+                current = None
+            elif line.startswith("#   - name:"):
+                current = [line[2:]]
+                blocks.append(current)
+            elif current is not None:
+                current.append(line[2:])
+        found = [b for b in blocks
+                 if any(x.lstrip().startswith("changed_path_map:") for x in b)]
+        self.assertEqual(len(found), 1)
+        return found[0]
+
+    def test_uncommented_example_loads_with_a_list_of_entries(self):
+        block = self._commented_gate_block()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".specfuse" / "verification.yml"
+            path.parent.mkdir()
+            path.write_text("\n".join(["code:", *block, ""]), encoding="utf-8")
+            with mock.patch.object(loop, "VERIFICATION_PATH", path):
+                config = loop.load_verification()
+        (gate,) = config["code"]
+        entries = gate["narrow_selection"]["changed_path_map"]
+        self.assertIsInstance(entries, list)
+        for entry in entries:
+            self.assertEqual(set(entry), {"paths", "tests"})
+        self.assertIn({"paths": ["docs/**"], "tests": []}, entries)
+        loop.resolve_narrow_selection_config(gate)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -57,9 +57,10 @@ Do not assemble the selection by hand. Run `specfuse run --show-narrow <WU-ID>`
 and execute the commands it prints: it resolves against the current working tree,
 so run it after your edits. It takes no run lock and writes nothing.
 
-- `changed_path_map` adds the tests your changed paths call for. A changed test
-  under `test_roots` selects itself; a key with an empty list adds nothing; any
-  other changed path matching no key makes the gate run its full `command`.
+- `changed_path_map`, a list of `{paths, tests}` entries, adds the tests your
+  changed paths call for. A changed test under `test_roots` selects itself; an
+  entry with `tests: []` adds nothing; any other changed path matching no
+  entry's `paths` makes the gate run its full `command`.
 - `always` joins a selection that narrows; it never makes an empty one narrow.
 
 So in-session you run, for this repository, `tests` as the printed command, then `lint` and the

@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T08
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 1.25
 produces:
   - .specfuse/verification.yml.example
@@ -13,6 +13,12 @@ produces:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-29T02:55:20.398154+00:00
+duration_seconds: 115.879
+cost_usd: 0.289861
+input_tokens: 20
+output_tokens: 5860
 ---
 
 # T08 — the shipped example uses the entry shape, and a test loads it
