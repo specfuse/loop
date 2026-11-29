@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T10
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 0.75
 produces:
   - .specfuse/verification.yml
@@ -14,6 +14,12 @@ gate_set: code
 runs_tests:
   - tests/test_declared_test_selection.py
   - tests/test_scaffold_data_in_sync.py
+driver_version: 0.34.0
+started_at: 2026-11-29T23:24:02.674232+00:00
+duration_seconds: 98.325
+cost_usd: 0.163746
+input_tokens: 12
+output_tokens: 2836
 ---
 
 # T10 — no comment still says the narrow selection is `produces:` only

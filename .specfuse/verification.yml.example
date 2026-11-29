@@ -98,9 +98,10 @@
 # `specfuse run --show-narrow <WU-ID>`. Four shape keys, each independently
 # defaulted (an absent `narrow_selection` block, or an absent key within one
 # that IS declared, resolves to the value shown):
-#   test_roots: ["tests/"]     # produces: entries under one of these roots
-#                               # are what gets selected; entries elsewhere are
-#                               # ignored by this gate's narrow tier.
+#   test_roots: ["tests/"]     # paths under these roots (from produces: and
+#                               # runs_tests:, and changed paths that select
+#                               # themselves) are what gets selected; others
+#                               # are not selected as tests.
 #   format: python_module      # how a selected path is turned into an item:
 #                               #   python_module — dotted module name
 #                               #     (src/foo/bar.py -> src.foo.bar)
