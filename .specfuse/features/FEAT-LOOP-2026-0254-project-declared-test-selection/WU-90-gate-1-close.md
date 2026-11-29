@@ -41,16 +41,16 @@ re_arm_history:
     prior_cost_usd: 1.455778
     prior_duration_seconds: 461.36
     reason: "Second close not_met on one sentence of #3652; T09 fixes it under the operator's 'keep going', then the close runs again. This attempt's judge cost was never written: the driver crashed on a full disk while folding it."
-cumulative_cost_usd: 1.566663
-cumulative_duration_seconds: 417.358
-cumulative_input_tokens: 50
-cumulative_output_tokens: 38440
-cumulative_attempts: 1
-cost_usd: 1.455778
-duration_seconds: 461.36
-input_tokens: 46
-output_tokens: 40888
-folded_through_re_arm: 2
+cumulative_cost_usd: 3.022441
+cumulative_duration_seconds: 878.718
+cumulative_input_tokens: 96
+cumulative_output_tokens: 79328
+cumulative_attempts: 2
+cost_usd: 0.0
+duration_seconds: 0.0
+input_tokens: 0
+output_tokens: 0
+folded_through_re_arm: 3
 model: sonnet
 effort: high
 gate_set: plannext
