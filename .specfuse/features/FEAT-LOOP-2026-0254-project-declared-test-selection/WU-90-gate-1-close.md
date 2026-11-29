@@ -46,10 +46,10 @@ cumulative_duration_seconds: 878.718
 cumulative_input_tokens: 96
 cumulative_output_tokens: 79328
 cumulative_attempts: 2
-cost_usd: 1.067581
+cost_usd: 1.838767
 duration_seconds: 235.799
-input_tokens: 34
-output_tokens: 30197
+input_tokens: 60
+output_tokens: 45367
 folded_through_re_arm: 3
 model: sonnet
 effort: high
