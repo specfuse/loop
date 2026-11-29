@@ -5,6 +5,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T01#2
@@ -14,6 +15,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T01#3
@@ -23,6 +25,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T01#4
@@ -32,6 +35,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T01#5
@@ -41,6 +45,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T02#1
@@ -50,6 +55,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
 
 ### T02#2
@@ -59,6 +65,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
 
 ### T02#3
@@ -68,6 +75,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
 
 ### T03#1
@@ -77,6 +85,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T03#2
@@ -86,6 +95,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T03#3
@@ -95,6 +105,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T03#4
@@ -104,6 +115,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T03#5
@@ -113,6 +125,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T04#1
@@ -122,6 +135,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T04#2
@@ -131,6 +145,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T04#3
@@ -140,6 +155,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T04H#1
@@ -149,7 +165,8 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
-- **covers:** specfuse/loop/loop.py, tests/test_changed_file_test_selection.py
+- **carried_from_attempt:** `1`
+- **covers:** specfuse/loop/loop.py, tests/test_changed_file_test_selection.py, tests/test_caller_check_ratchet.py
 
 ### T04H#2
 
@@ -158,6 +175,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_changed_file_test_selection.py
 
 ### T04H#3
@@ -167,6 +185,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_changed_file_test_selection.py
 
 ### T04H#4
@@ -176,6 +195,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_changed_file_test_selection.py
 
 ### T05#1
@@ -185,6 +205,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, docs/methodology.md, specfuse/loop/data/docs/methodology.md, specfuse/loop/loop.py
 
 ### T05#2
@@ -194,6 +215,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, docs/methodology.md, specfuse/loop/data/docs/methodology.md, specfuse/loop/loop.py
 
 ### T05#3
@@ -203,13 +225,77 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, docs/methodology.md, specfuse/loop/data/docs/methodology.md, specfuse/loop/loop.py
 
 ### T05#4
 
 - **criterion:** Grep `tests/` for `verification.yml.example`, `methodology.md` and `verification/SKILL.md`;
-- **oracle:** the grep-matched test modules: 297 tests, 295 pass sandboxed; the 2 wheel-build tests pass re-run with network
-- **kind:** `broad`
-- **state:** `pass`
-- **attempt:** `1`
+- **state:** `unverified`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, docs/methodology.md, specfuse/loop/data/docs/methodology.md, specfuse/loop/loop.py
+
+### T06#1
+
+- **criterion:** `_RepoCase._verify` in `tests/test_declared_test_selection.py` writes the gate under test to
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T06#2
+
+- **criterion:** `TestChangedPathMap` and `TestFiringRateReplay` use the entry shape. The replay's map is
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T06#3
+
+- **criterion:** `TestConfigErrors` covers, from a real file: a mapping in place of the list, an entry
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T06#4
+
+- **criterion:** `specfuse/loop/_miniyaml.py` is unchanged:
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T06#5
+
+- **criterion:** `python3 -m unittest tests.test_declared_test_selection tests.test_narrow_fallback_warning tests.test_run_gate_result_wiring tests.test_changed_file_test_selection tests.test_caller_check_ratchet tests.test_pin_marker_spawn_sites -b` passes.
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T07#1
+
+- **criterion:** A new test in `tests/test_declared_test_selection.py` (in `TestRunsTestsConfigErrors`, or a
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
+
+### T07#2
+
+- **criterion:** For the same three files, the `specfuse lint` message names `runs_tests` and says a list
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
+
+### T07#3
+
+- **criterion:** `python3 -m unittest tests.test_declared_test_selection tests.test_lint_covers_load_wu_invariants tests.test_lint_plan_errors tests.test_oracle_set_declared -b` passes.
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
+
+### T08#1
+
+- **criterion:** The example's `changed_path_map` documentation and its Maven example use the entry shape
+- **state:** `unverified`
+- **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, tests/test_declared_test_selection.py
+
+### T08#2
+
+- **criterion:** A new test, `TestShippedExampleLoads` in `tests/test_declared_test_selection.py`, reads
+- **state:** `unverified`
+- **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, tests/test_declared_test_selection.py
+
+### T08#3
+
+- **criterion:** `scripts/sync-scaffold.sh` reports the mirrors synced, and
+- **state:** `unverified`
+- **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, tests/test_declared_test_selection.py
