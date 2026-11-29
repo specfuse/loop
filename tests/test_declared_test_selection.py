@@ -796,6 +796,88 @@ class TestShowNarrow(_ChangedTreeCase):
         self._assert_preview_matches_verify("lib/other.py", ["FULL"])
 
 
+class TestUnparsableMapIsAConfigError(_RepoCase):
+    """A file the parser rejects is reported, never raised."""
+
+    FEATURE_ID = "FEAT-ACME-2026-0001"
+    SHAPE = ("- paths: [", "tests: []")
+
+    def setUp(self):
+        super().setUp()
+        specfuse = self.root / ".specfuse"
+        self.feature_dir = specfuse / "features" / f"{self.FEATURE_ID}-x"
+        self.feature_dir.mkdir(parents=True)
+        (self.feature_dir / "PLAN.md").write_text(
+            f"---\nfeature_id: {self.FEATURE_ID}\nstatus: active\n---\n\n"
+            "```yaml\ngates:\n  - gate: 1\n    file: GATE-01.md\n"
+            "    work_units:\n"
+            f"      - id: {self.FEATURE_ID}/T01\n        file: WU-01.md\n"
+            "```\n", encoding="utf-8")
+        self.wu = _unit(self.feature_dir)
+        for name, value in (
+                ("SPECFUSE_DIR", specfuse),
+                ("FEATURES_DIR", specfuse / "features"),
+                ("REPO_ROOT", self.root)):
+            patcher = mock.patch.object(loop, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _write_text(self, *lines):
+        self.config_path.parent.mkdir(exist_ok=True)
+        self.config_path.write_text("\n".join([*lines, ""]), encoding="utf-8")
+
+    def _write_path_keyed_map(self):
+        self._write_text(
+            "code:",
+            "  - name: tests",
+            f"    command: {json.dumps(_FULL_COMMAND)}",
+            f"    narrow_command: {json.dumps(_FULL_COMMAND)}",
+            "    narrow_selection:",
+            "      changed_path_map:",
+            '        "docs/**": []')
+
+    def _assert_config_error(self, message, lineno):
+        self.assertTrue(message.startswith("CONFIGURATION ERROR"), message)
+        self.assertIn(".specfuse/verification.yml", message)
+        self.assertIn(f"line {lineno}:", message)
+
+    def test_verify_reports_it_and_runs_no_gate(self):
+        self._write_path_keyed_map()
+        ok, report = loop.verify(self.wu, self.feature_dir)
+        self.assertFalse(ok)
+        self._assert_config_error(report, 7)
+        for part in self.SHAPE:
+            self.assertIn(part, report)
+        self.assertFalse((self.root / "runner-args.json").exists())
+
+    def test_show_narrow_prints_it_to_stderr(self):
+        self._write_path_keyed_map()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = loop.show_narrow(f"{self.FEATURE_ID}/T01")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(out.getvalue(), "")
+        self._assert_config_error(err.getvalue(), 7)
+        for part in self.SHAPE:
+            self.assertIn(part, err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_shape_is_shown_only_under_the_map_key(self):
+        self._write_text(
+            "code:",
+            "  - name: tests",
+            "    narrow_selection:",
+            "      changed_path_map:",
+            "        - paths: []",
+            "          tests: []",
+            '    "bad": 1')
+        ok, report = loop.verify(self.wu, self.feature_dir)
+        self.assertFalse(ok)
+        self._assert_config_error(report, 7)
+        for part in self.SHAPE:
+            self.assertNotIn(part, report)
+
+
 class TestShippedExampleLoads(unittest.TestCase):
     """Clause 8: the shipped `changed_path_map` example loads once uncommented."""
 

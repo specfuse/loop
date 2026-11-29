@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T09
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 0.75
 produces:
   - specfuse/loop/loop.py
@@ -13,6 +13,12 @@ produces_driver_helper:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-29T05:35:35.457010+00:00
+duration_seconds: 93.998
+cost_usd: 0.461556
+input_tokens: 22
+output_tokens: 7337
 ---
 
 # T09 — a `verification.yml` the parser cannot read is a CONFIGURATION ERROR in `verify()` and `--show-narrow`

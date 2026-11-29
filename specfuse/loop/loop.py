@@ -6849,6 +6849,41 @@ def load_verification() -> dict:
     return _miniyaml.parse(VERIFICATION_PATH.read_text()) or {}
 
 
+def _rejected_under_changed_path_map(text: str, lineno: int) -> bool:
+    """Whether line *lineno* of *text* is, or sits under, a `changed_path_map:`
+    key. Reads indentation only: *text* is what the parser rejected.
+    """
+    lines = text.splitlines()[:lineno]
+    indent = None
+    for line in reversed(lines):
+        content = line.strip()
+        if not content or content.startswith("#"):
+            continue
+        depth = len(line) - len(line.lstrip())
+        if indent is None or depth < indent:
+            indent = depth
+            if content.removeprefix("- ").startswith("changed_path_map:"):
+                return True
+    return False
+
+
+def unparsable_verification_error(exc: "_miniyaml.MiniYAMLError") -> str:
+    """The CONFIGURATION ERROR for a `verification.yml` the parser rejects."""
+    message = (
+        f"CONFIGURATION ERROR: .specfuse/verification.yml is malformed — "
+        f"{exc}. This is not a work-unit failure — fix verification.yml and "
+        f"re-run."
+    )
+    found = re.match(r"line (\d+):", str(exc))
+    if found and _rejected_under_changed_path_map(
+            VERIFICATION_PATH.read_text(), int(found.group(1))):
+        message += (
+            f"\n`changed_path_map` is a list of entries:\n"
+            f"{_CHANGED_PATH_MAP_SHAPE}"
+        )
+    return message
+
+
 def resolve_claude_cmd(cmd: list[str]) -> list[str]:
     """Resolve a bare `claude` argv[0] to its executable path on Windows.
 
@@ -8621,7 +8656,11 @@ def show_narrow(wu_id: str, feature_arg: "str | None" = None) -> int:
               f"graph", file=sys.stderr)
         return 1
     wu = load_wu(feature_dir, ref)
-    cfg = load_verification()
+    try:
+        cfg = load_verification()
+    except _miniyaml.MiniYAMLError as exc:
+        print(unparsable_verification_error(exc), file=sys.stderr)
+        return 1
     gate_set, config_error = _attempt_gate_set(wu, cfg)
     if not config_error:
         with _scratch_git_index():
@@ -8698,7 +8737,10 @@ def verify(wu: WorkUnit, feature_dir: Path,
     `feature_oracle`, nor for a gate another gate `needs`.
     """
     if cfg is None:
-        cfg = load_verification()
+        try:
+            cfg = load_verification()
+        except _miniyaml.MiniYAMLError as exc:
+            return False, unparsable_verification_error(exc)
     gate_set, config_error = _attempt_gate_set(wu, cfg)
     if config_error:
         return False, config_error
