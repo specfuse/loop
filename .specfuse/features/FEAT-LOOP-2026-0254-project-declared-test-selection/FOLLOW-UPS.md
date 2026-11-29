@@ -2,6 +2,8 @@
 
 ### Definition of done 3 and 4: a real `verification.yml` cannot declare a path-keyed `changed_path_map`
 
+**Tracked as #3652.**
+
 **Criterion 3, verbatim.**
 
 > **`changed_path_map` and `always`.** The changed paths are the attempt's tracked changes
@@ -38,6 +40,8 @@ cannot read ends in a `CONFIGURATION ERROR`, not a bare `MiniYAMLError`. Then dr
 "Known limit" sentence from the `changed_path_map` changelog fragment.
 
 ### Definition of done 6: a `runs_tests:` list with a non-string item passes the unit's parse
+
+**Tracked as #3653.**
 
 **Criterion, verbatim.**
 
