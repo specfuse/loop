@@ -14,10 +14,10 @@ produces:
   - specfuse/loop/loop.py
 produces_driver_helper:
   - PROMPT_PREAMBLE
-duration_seconds: 777.072
-cost_usd: 0.76635
-input_tokens: 36
-output_tokens: 15544
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_count: 1
 re_arm_history:
   -
@@ -27,6 +27,12 @@ re_arm_history:
     prior_cost_usd: 0.76635
     prior_duration_seconds: 777.072
     reason: "Operator picked option 1: hygiene unit T04H fixes the caller-ratchet and spawn-env failures first; T05 re-runs unchanged after it."
+cumulative_cost_usd: 0.76635
+cumulative_duration_seconds: 777.072
+cumulative_input_tokens: 36
+cumulative_output_tokens: 15544
+cumulative_attempts: 0
+folded_through_re_arm: 1
 ---
 
 # T05 — document `runs_tests:`, `changed_path_map`, `always` and `--show-narrow`
