@@ -13,10 +13,10 @@ produces_driver_helper:
 model: sonnet
 effort: medium
 gate_set: code
-duration_seconds: 207.349
-cost_usd: 0.307483
-input_tokens: 22
-output_tokens: 8046
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_count: 1
 re_arm_history:
   -
@@ -26,6 +26,12 @@ re_arm_history:
     prior_cost_usd: 0.307483
     prior_duration_seconds: 207.349
     reason: "Drafter's spec defect, corrected: AC3 named a test module that does not exist, and the mapping case is the block-style list, not the flow spelling. Re-armed under the operator's go to run T06-T08."
+cumulative_cost_usd: 0.307483
+cumulative_duration_seconds: 207.349
+cumulative_input_tokens: 22
+cumulative_output_tokens: 8046
+cumulative_attempts: 0
+folded_through_re_arm: 1
 ---
 
 # T07 — a `runs_tests:` item that is not a string fails the unit's parse
