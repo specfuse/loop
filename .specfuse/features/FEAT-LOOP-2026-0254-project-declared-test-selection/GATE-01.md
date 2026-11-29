@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: awaiting_review
+status: open
 feature_oracle: "python3 -m unittest tests.test_declared_test_selection -v -b"
 cost_budget_usd: 26.00
 broad_run:
@@ -67,8 +67,9 @@ repository's `.specfuse/verification.yml` and read by `verify()` through `load_v
    `--show-narrow`, and no prose surface still states that the selection is `produces:` only.
    The example's `changed_path_map` block, uncommented, loads with `load_verification()`.
 9. **Nothing else changes.** Every existing test passes unchanged, apart from edits forced by
-   new report text a text-matching assertion picks up; no such edit removes or weakens an
-   assertion, and each is named in the close.
+   new report text a text-matching assertion picks up, or by a unit of this feature removing a
+   duplicate function (decision 9a); no such edit removes or weakens an assertion, and each is
+   named in the close.
 
 The `feature_oracle` proves 1–7. It is red on the current tree; `FEAT-LOOP-2026-0254/T01` is the
 walking skeleton that creates `tests/test_declared_test_selection.py` and turns clauses 1 and 2

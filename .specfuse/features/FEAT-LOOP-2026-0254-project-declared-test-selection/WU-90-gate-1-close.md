@@ -1,9 +1,9 @@
 ---
 id: FEAT-LOOP-2026-0254/G1-CLOSE
 type: close
-status: done
-attempts: 1
-planned_cost_usd: 5.00
+status: pending
+attempts: 0
+planned_cost_usd: 6.50
 auto_close_disabled: true
 verdict: not_met
 judge_edit_acknowledged:
@@ -17,8 +17,9 @@ judge_edit_acknowledged:
     - specfuse/loop/data/rules/result-contract.md
     - .specfuse/templates/WU.template.md
     - specfuse/loop/data/templates/WU.template.md
+    - .specfuse/verification.yml
   reason: "Willing to try it with the next feature run"
-re_arm_count: 3
+re_arm_count: 4
 re_arm_history:
   -
     timestamp: 2026-11-29T01:45:50+00:00
@@ -41,6 +42,13 @@ re_arm_history:
     prior_cost_usd: 1.455778
     prior_duration_seconds: 461.36
     reason: "Second close not_met on one sentence of #3652; T09 fixes it under the operator's 'keep going', then the close runs again. This attempt's judge cost was never written: the driver crashed on a full disk while folding it."
+  -
+    timestamp: 2026-11-29T08:20:00+00:00
+    prior_status: done
+    prior_attempts: 1
+    prior_cost_usd: 1.838767
+    prior_duration_seconds: 235.799
+    reason: "Third close not_met on clauses 8 (#3654) and 9 (#3655). Operator said 'go with your recommendations': clause 9 amended (decision 9a), T10 rewords the produces-only prose, .specfuse/verification.yml added to the acknowledged paths under the operator's existing reason, then the close runs again."
 cumulative_cost_usd: 3.022441
 cumulative_duration_seconds: 878.718
 cumulative_input_tokens: 96
@@ -69,7 +77,8 @@ and each attempt records which selection it ran.
 1. `RETROSPECTIVE.md` records, per Definition-of-done clause in `GATE-01.md`, what was proven and
    by which test, and that no `unittest.skip` survives in
    `tests/test_declared_test_selection.py`. It lists every pre-existing test that was changed
-   (clause 9), with why.
+   (clause 9), with why, naming the `tests/test_changed_file_test_selection.py` call-site edit
+   that decision 9a allows and showing its expected values unchanged.
 2. Using T04's counting command over this feature's own `events.jsonl`, it reports how many of
    the gate's attempts narrowed and how many fell back, and why (this repository declares no
    map, so fallbacks are expected; the number is the baseline the post-merge checklist
@@ -92,6 +101,9 @@ and each attempt records which selection it ran.
 entries under decision 2a. For each entry, run its re-run condition as amended by decision 2a
 (the entry shape replaces "a quoted path or glob key"; `_miniyaml.py` stays unchanged) and
 record the exit code; drop the changelog fragment's "Known limit" sentence once #3652's passes.
+T09 then discharged #3652's last sentence, and T10 and decision 9a address #3654 and #3655:
+rerun every open entry's re-run condition and rewrite `FOLLOW-UPS.md` so no discharged entry is
+still listed as open.
 
 **Do not touch.** Source files under `specfuse/` and `scripts/`. Permitted closing surfaces:
 `RETROSPECTIVE.md`, `LEARNINGS-pending.md`, `changelog.d/`, `.specfuse/roadmap.md`.

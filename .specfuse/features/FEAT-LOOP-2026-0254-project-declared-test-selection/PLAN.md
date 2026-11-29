@@ -6,7 +6,7 @@ branch: feat/FEAT-LOOP-2026-0254-project-declared-test-selection
 roadmap_goal: A project whose tests are not Python modules can narrow its per-attempt `tests` gate to the unit's own tests plus the tests its changed paths are known to break, without letting more failures through, by declaring both in its own files.
 autonomy_default: auto
 status: active
-planned_cost_usd: 22.75
+planned_cost_usd: 25.00
 ---
 
 # Plan: Project-declared test selection for the per-attempt tier
@@ -82,6 +82,14 @@ written in a real `verification.yml` (#3652). The entry shape loads with the par
 keeps key rules strict everywhere else, and lets one entry name several patterns. Every rule of
 decisions 2 and 3 holds per entry. T06–T08 implement it, and T07 closes #3653.
 
+**9a. Amendment (2026-11-29, after the third close recorded `not_met`; operator chose this).**
+Definition-of-done clause 9 also allows an edit to an existing test forced by a unit of this
+feature removing a duplicate function, provided the edit keeps every assertion's expected values
+and the close names it. The one such edit: T04H removed `resolve_narrow_test_selection`, so
+`tests/test_changed_file_test_selection.py` now calls `loop.resolve_narrow_selection(...).modules`
+(#3655). Restoring the wrapper would put back the duplicate T04H removed on purpose. T10 rewords
+the prose surfaces clause 8 still found stating the `produces:`-only rule (#3654).
+
 **Out of scope:** retiring or enabling the coverage-derived half; reusing the narrow selection
 in `baseline_attribution` (#3562's last bullet); a per-unit build scope (building one test
 project, not the solution); an `unmapped_path: ignore` switch; adding a map to this
@@ -146,10 +154,14 @@ gates:
       - id: FEAT-LOOP-2026-0254/T09
         file: WU-09-unparsable-map-error.md
         depends_on: [FEAT-LOOP-2026-0254/T08]
+      # T10: inserted after the third close recorded not_met (#3654).
+      - id: FEAT-LOOP-2026-0254/T10
+        file: WU-10-produces-only-prose.md
+        depends_on: [FEAT-LOOP-2026-0254/T09]
       # --- closing sequence: single terminal close (single-gate feature) ---
       - id: FEAT-LOOP-2026-0254/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0254/T01, FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03, FEAT-LOOP-2026-0254/T04, FEAT-LOOP-2026-0254/T04H, FEAT-LOOP-2026-0254/T05, FEAT-LOOP-2026-0254/T06, FEAT-LOOP-2026-0254/T07, FEAT-LOOP-2026-0254/T08, FEAT-LOOP-2026-0254/T09]
+        depends_on: [FEAT-LOOP-2026-0254/T01, FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03, FEAT-LOOP-2026-0254/T04, FEAT-LOOP-2026-0254/T04H, FEAT-LOOP-2026-0254/T05, FEAT-LOOP-2026-0254/T06, FEAT-LOOP-2026-0254/T07, FEAT-LOOP-2026-0254/T08, FEAT-LOOP-2026-0254/T09, FEAT-LOOP-2026-0254/T10]
 ```
 
 ## Post-merge checklist
