@@ -941,7 +941,7 @@ class WorkUnit:
     produces: list[str] = field(default_factory=list)
     # OPTIONAL test paths this unit runs but need not change
     # (FEAT-LOOP-2026-0254/T01). Joins `produces:` in the per-attempt test
-    # selection; see `resolve_narrow_test_selection`.
+    # selection; see `resolve_narrow_selection`.
     runs_tests: list[str] = field(default_factory=list)
     # OPTIONAL extra verification gate sets, unioned onto the WU-type-selected set
     # by verify(). Names index into verification.yml the same way the type sets do
@@ -8185,7 +8185,8 @@ def attempt_changed_paths(feature_dir: Path) -> "list[str] | None":
             ["git", "diff", "--name-only", "--no-renames", "-z", "HEAD"],
             ["git", "ls-files", "--others", "--exclude-standard", "-z"],
         ):
-            listed = subprocess.run(argv, capture_output=True, check=True).stdout
+            listed = subprocess.run(argv, capture_output=True, check=True,
+                                    env=child_env_without_pin_marker()).stdout
             paths.update(
                 os.fsdecode(raw) for raw in listed.split(b"\0") if raw)
         feature_prefix = Path(os.path.relpath(
@@ -8311,20 +8312,6 @@ def resolve_narrow_selection(
     return parts
 
 
-def resolve_narrow_test_selection(
-    wu: WorkUnit,
-    changed_lines_by_path: "dict[str, list[int] | None] | None" = None,
-    map_path: "Path | None" = None,
-    gate: "dict | None" = None,
-    changed_paths: "list[str] | None" = None,
-) -> "list[str] | None":
-    """`resolve_narrow_selection`'s modules alone: None means run the gate's
-    full command.
-    """
-    return resolve_narrow_selection(
-        wu, changed_lines_by_path, map_path, gate, changed_paths).modules
-
-
 def _diff_hunk_new_lines(diff_output: str) -> list[int]:
     """Line numbers a unified diff's hunks add or modify in the NEW file
     version (FEAT-2026-0109/T05), parsed from `@@ -a,b +c,d @@` headers. A
@@ -8415,7 +8402,7 @@ def resolve_narrow_command(
     command per attempt while `command` still runs whole in the once-per-gate
     broad run (`GATE-02.md`: "one gate entry with two commands, not two
     entries"). *changed_lines_by_path* is the changed-file half
-    (`resolve_narrow_test_selection`) — omitted or empty, this is byte-
+    (`resolve_narrow_selection`) — omitted or empty, this is byte-
     identical to T04's declared-tests-only behaviour. An empty or
     unresolvable final selection falls back to the gate's full `command` —
     fail safe, never open. *selection*, when the caller already resolved it,

@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T04H
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 1.00
 produces:
   - specfuse/loop/loop.py
@@ -13,6 +13,12 @@ produces_driver_helper:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-29T01:03:02.350594+00:00
+duration_seconds: 137.326
+cost_usd: 0.306954
+input_tokens: 20
+output_tokens: 4566
 ---
 
 # T04H — the new selection code passes the suite-wide registry checks

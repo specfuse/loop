@@ -5,7 +5,7 @@
 """"Tests touching changed files" — FEAT-2026-0109/T05.
 
 Covers `select_tests_for_changed_files` (the map-driven selector),
-`resolve_narrow_test_selection` (the union with T04's declared-test half),
+`resolve_narrow_selection` (the union with T04's declared-test half),
 and the fail-safe triggers `GATE-02.md` names: no map, a stale map, and an
 unmapped changed path all fall back to the gate's full command rather than
 narrowing on incomplete information.
@@ -188,8 +188,8 @@ class ChangedFileTestSelectionTests(unittest.TestCase):
             title="t", body="",
             produces=["tests/test_declared.py", "specfuse/thing.py"],
         )
-        selection = loop.resolve_narrow_test_selection(
-            wu, {"specfuse/thing.py": [42]})
+        selection = loop.resolve_narrow_selection(
+            wu, {"specfuse/thing.py": [42]}).modules
         self.assertEqual(
             selection, ["tests.test_declared", "tests.test_from_map"],
             "the final selection must union the declared test paths with "
