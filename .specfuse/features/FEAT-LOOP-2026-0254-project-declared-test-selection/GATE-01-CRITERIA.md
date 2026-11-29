@@ -365,3 +365,27 @@
 - **criterion:** `git diff --exit-code HEAD -- specfuse/loop/_miniyaml.py` exits 0, and
 - **state:** `unverified`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T10#1
+
+- **criterion:** The `.specfuse/verification.yml` comment says the selection is the union of the unit's
+- **state:** `unverified`
+- **covers:** .specfuse/verification.yml, .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example
+
+### T10#2
+
+- **criterion:** The example's `test_roots:` comment says paths under these roots (from `produces:` and
+- **state:** `unverified`
+- **covers:** .specfuse/verification.yml, .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example
+
+### T10#3
+
+- **criterion:** Each of these exits 1 (no match), recorded in the RESULT's notes:
+- **state:** `unverified`
+- **covers:** .specfuse/verification.yml, .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example
+
+### T10#4
+
+- **criterion:** `python3 -c "from specfuse.loop import loop; g=[x for x in loop.load_verification()['code'] if x['name']=='tests'][0]; print(g['narrow_command'])"`
+- **state:** `unverified`
+- **covers:** .specfuse/verification.yml, .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example
