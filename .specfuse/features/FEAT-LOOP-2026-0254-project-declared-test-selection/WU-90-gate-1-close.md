@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 verdict: not_met
@@ -18,7 +18,7 @@ judge_edit_acknowledged:
     - .specfuse/templates/WU.template.md
     - specfuse/loop/data/templates/WU.template.md
   reason: "Willing to try it with the next feature run"
-re_arm_count: 2
+re_arm_count: 3
 re_arm_history:
   -
     timestamp: 2026-11-29T01:45:50+00:00
@@ -34,6 +34,13 @@ re_arm_history:
     prior_cost_usd: 1.566663
     prior_duration_seconds: 417.358
     reason: "Operator chose option 1 (changed_path_map becomes a list of paths/tests entries): T06-T08 discharge #3652 and #3653, then the close runs again."
+  -
+    timestamp: 2026-11-29T05:35:25+00:00
+    prior_status: done
+    prior_attempts: 1
+    prior_cost_usd: 1.455778
+    prior_duration_seconds: 461.36
+    reason: "Second close not_met on one sentence of #3652; T09 fixes it under the operator's 'keep going', then the close runs again. This attempt's judge cost was never written: the driver crashed on a full disk while folding it."
 cumulative_cost_usd: 1.566663
 cumulative_duration_seconds: 417.358
 cumulative_input_tokens: 50

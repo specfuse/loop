@@ -6,7 +6,7 @@ branch: feat/FEAT-LOOP-2026-0254-project-declared-test-selection
 roadmap_goal: A project whose tests are not Python modules can narrow its per-attempt `tests` gate to the unit's own tests plus the tests its changed paths are known to break, without letting more failures through, by declaring both in its own files.
 autonomy_default: auto
 status: active
-planned_cost_usd: 22.00
+planned_cost_usd: 22.75
 ---
 
 # Plan: Project-declared test selection for the per-attempt tier
@@ -142,10 +142,14 @@ gates:
       - id: FEAT-LOOP-2026-0254/T08
         file: WU-08-docs-entry-shape.md
         depends_on: [FEAT-LOOP-2026-0254/T07]
+      # T09: inserted after the second close recorded not_met (one sentence of #3652).
+      - id: FEAT-LOOP-2026-0254/T09
+        file: WU-09-unparsable-map-error.md
+        depends_on: [FEAT-LOOP-2026-0254/T08]
       # --- closing sequence: single terminal close (single-gate feature) ---
       - id: FEAT-LOOP-2026-0254/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0254/T01, FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03, FEAT-LOOP-2026-0254/T04, FEAT-LOOP-2026-0254/T04H, FEAT-LOOP-2026-0254/T05, FEAT-LOOP-2026-0254/T06, FEAT-LOOP-2026-0254/T07, FEAT-LOOP-2026-0254/T08]
+        depends_on: [FEAT-LOOP-2026-0254/T01, FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03, FEAT-LOOP-2026-0254/T04, FEAT-LOOP-2026-0254/T04H, FEAT-LOOP-2026-0254/T05, FEAT-LOOP-2026-0254/T06, FEAT-LOOP-2026-0254/T07, FEAT-LOOP-2026-0254/T08, FEAT-LOOP-2026-0254/T09]
 ```
 
 ## Post-merge checklist
