@@ -235,6 +235,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, docs/methodology.md, specfuse/loop/data/docs/methodology.md, specfuse/loop/loop.py
 
 ### T06#1
@@ -244,6 +245,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T06#2
@@ -253,6 +255,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T06#3
@@ -262,6 +265,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T06#4
@@ -271,6 +275,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T06#5
@@ -280,6 +285,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T07#1
@@ -289,6 +295,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
 
 ### T07#2
@@ -298,6 +305,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
 
 ### T07#3
@@ -307,6 +315,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py, specfuse/loop/lint_plan.py, tests/test_declared_test_selection.py
 
 ### T08#1
@@ -316,6 +325,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, tests/test_declared_test_selection.py
 
 ### T08#2
@@ -325,6 +335,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, tests/test_declared_test_selection.py
 
 ### T08#3
@@ -334,4 +345,23 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, plugins/specfuse/skills/verification/SKILL.md, .specfuse/skills/verification/SKILL.md, tests/test_declared_test_selection.py
+
+### T09#1
+
+- **criterion:** A new test class, `TestUnparsableMapIsAConfigError` in
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T09#2
+
+- **criterion:** A file the parser reads keeps today's behaviour: the existing `TestConfigErrors`,
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T09#3
+
+- **criterion:** `git diff --exit-code HEAD -- specfuse/loop/_miniyaml.py` exits 0, and
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
