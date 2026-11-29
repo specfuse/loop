@@ -13,3 +13,5 @@
   - note: Fix _miniyaml key handling for changed_path_map and test it through load_verification() on a real file before anyone runs the post-merge checklist.
 - **FEAT-LOOP-2026-0254/T06**: changed_path_map is now a list of {paths, tests} entries, validated with indexed CONFIGURATION ERRORs, and the declared-selection tests load every verify() config from a real .specfuse/verification.yml.
   - note: T08 must also rewrite changelog.d/FEAT-LOOP-2026-0254-a-gate-s-narrow-selection-changed-path-m.md (still describes keys and the "plain-name keys" known limit), besides both verification.yml.example files, both verification SKILL.md copies and both methodology.md copies.
+- **FEAT-LOOP-2026-0254/T07**: loop.load_wu and specfuse lint now reject a non-string runs_tests list item and name it, but AC3's command exits 1 because it names a test module that does not exist.
+  - note: There is no tests/test_lint_plan.py; the lint tests are tests/test_lint_plan_*.py and tests/test_lint_covers_load_wu_invariants.py. The frontmatter reader rejects the flow spelling [{a: b}] before any key is type-checked.

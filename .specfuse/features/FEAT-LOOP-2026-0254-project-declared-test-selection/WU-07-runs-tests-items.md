@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0254/T07
 type: implementation
-status: pending
+status: blocked_human
 attempts: 0
 planned_cost_usd: 0.75
 produces:
@@ -13,6 +13,10 @@ produces_driver_helper:
 model: sonnet
 effort: medium
 gate_set: code
+duration_seconds: 207.349
+cost_usd: 0.307483
+input_tokens: 22
+output_tokens: 8046
 ---
 
 # T07 — a `runs_tests:` item that is not a string fails the unit's parse
