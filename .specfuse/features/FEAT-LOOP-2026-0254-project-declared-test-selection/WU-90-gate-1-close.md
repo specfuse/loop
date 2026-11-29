@@ -34,16 +34,16 @@ re_arm_history:
     prior_cost_usd: 1.566663
     prior_duration_seconds: 417.358
     reason: "Operator chose option 1 (changed_path_map becomes a list of paths/tests entries): T06-T08 discharge #3652 and #3653, then the close runs again."
-cumulative_cost_usd: 0.0
-cumulative_duration_seconds: 0.0
-cumulative_input_tokens: 0
-cumulative_output_tokens: 0
-cumulative_attempts: 0
-cost_usd: 1.566663
-duration_seconds: 417.358
-input_tokens: 50
-output_tokens: 38440
-folded_through_re_arm: 1
+cumulative_cost_usd: 1.566663
+cumulative_duration_seconds: 417.358
+cumulative_input_tokens: 50
+cumulative_output_tokens: 38440
+cumulative_attempts: 1
+cost_usd: 0.0
+duration_seconds: 0.0
+input_tokens: 0
+output_tokens: 0
+folded_through_re_arm: 2
 model: sonnet
 effort: high
 gate_set: plannext
