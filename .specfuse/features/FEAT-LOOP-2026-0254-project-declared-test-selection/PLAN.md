@@ -6,7 +6,7 @@ branch: feat/FEAT-LOOP-2026-0254-project-declared-test-selection
 roadmap_goal: A project whose tests are not Python modules can narrow its per-attempt `tests` gate to the unit's own tests plus the tests its changed paths are known to break, without letting more failures through, by declaring both in its own files.
 autonomy_default: auto
 status: active
-planned_cost_usd: 25.75
+planned_cost_usd: 26.00
 ---
 
 # Plan: Project-declared test selection for the per-attempt tier
@@ -90,6 +90,15 @@ and the close names it. The one such edit: T04H removed `resolve_narrow_test_sel
 (#3655). Restoring the wrapper would put back the duplicate T04H removed on purpose. T10 rewords
 the prose surfaces clause 8 still found stating the `produces:`-only rule (#3654).
 
+**9b. Amendment (2026-11-30, after the fifth close recorded `not_met`; operator chose this).**
+Clause 8's "prose surface" gets an edge: user-facing documents, shipped and live config
+comments, skills, rules, templates, the dispatch prompt, and comments and docstrings under
+`specfuse/`; test files, changelog history and feature records are outside it. Three closes in
+a row found the same stale sentence one surface further out (#3654, #3658, #3659), because the
+clause named no boundary. Clause 9 also allows a docstring-only edit to an existing test that
+changes no code line, so T12 can still correct the stale module docstring of
+`tests/test_tiered_verification_e2e.py` (#3659).
+
 **Out of scope:** retiring or enabling the coverage-derived half; reusing the narrow selection
 in `baseline_attribution` (#3562's last bullet); a per-unit build scope (building one test
 project, not the solution); an `unmapped_path: ignore` switch; adding a map to this
@@ -162,10 +171,14 @@ gates:
       - id: FEAT-LOOP-2026-0254/T11
         file: WU-11-produces-only-docstrings.md
         depends_on: [FEAT-LOOP-2026-0254/T10]
+      # T12: inserted after the fifth close recorded not_met (#3659).
+      - id: FEAT-LOOP-2026-0254/T12
+        file: WU-12-test-docstring.md
+        depends_on: [FEAT-LOOP-2026-0254/T11]
       # --- closing sequence: single terminal close (single-gate feature) ---
       - id: FEAT-LOOP-2026-0254/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0254/T01, FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03, FEAT-LOOP-2026-0254/T04, FEAT-LOOP-2026-0254/T04H, FEAT-LOOP-2026-0254/T05, FEAT-LOOP-2026-0254/T06, FEAT-LOOP-2026-0254/T07, FEAT-LOOP-2026-0254/T08, FEAT-LOOP-2026-0254/T09, FEAT-LOOP-2026-0254/T10, FEAT-LOOP-2026-0254/T11]
+        depends_on: [FEAT-LOOP-2026-0254/T01, FEAT-LOOP-2026-0254/T02, FEAT-LOOP-2026-0254/T03, FEAT-LOOP-2026-0254/T04, FEAT-LOOP-2026-0254/T04H, FEAT-LOOP-2026-0254/T05, FEAT-LOOP-2026-0254/T06, FEAT-LOOP-2026-0254/T07, FEAT-LOOP-2026-0254/T08, FEAT-LOOP-2026-0254/T09, FEAT-LOOP-2026-0254/T10, FEAT-LOOP-2026-0254/T11, FEAT-LOOP-2026-0254/T12]
 ```
 
 ## Post-merge checklist
