@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 6.50
 auto_close_disabled: true
 verdict: not_met
@@ -19,7 +19,7 @@ judge_edit_acknowledged:
     - specfuse/loop/data/templates/WU.template.md
     - .specfuse/verification.yml
   reason: "Willing to try it with the next feature run"
-re_arm_count: 6
+re_arm_count: 7
 re_arm_history:
   -
     timestamp: 2026-11-29T01:45:50+00:00
@@ -63,6 +63,13 @@ re_arm_history:
     prior_cost_usd: 1.912647
     prior_duration_seconds: 334.335
     reason: "Fifth close not_met (judge agreed) on clause 8: a test module docstring still states the produces-only rule (#3659). Operator said 'go with your recommendations' (option 3): clause 8 scoped and clause 9 widened to docstring-only edits (decision 9b), T12 fixes the docstring, then the close runs again."
+  -
+    timestamp: 2026-11-30T03:05:00+00:00
+    prior_status: done
+    prior_attempts: 1
+    prior_cost_usd: 1.945363
+    prior_duration_seconds: 380.738
+    reason: "Sixth close not_met (judge lowered) on clause 7: --show-narrow prints {feature_dir} unsubstituted while _run_gate substitutes it (#3660). A code defect with no definition-of-done change; T13 fixes it under the operator's 'go with your recommendations', loop.py already acknowledged. Then the close runs again."
 cumulative_cost_usd: 8.737581
 cumulative_duration_seconds: 2008.947
 cumulative_input_tokens: 284
@@ -119,7 +126,8 @@ T09 then discharged #3652's last sentence, and T10 and decision 9a address #3654
 rerun every open entry's re-run condition and rewrite `FOLLOW-UPS.md` so no discharged entry is
 still listed as open. T11 then addresses #3658 (two `loop.py` docstrings). Decision 9b scopes clause 8 and allows
 T12's docstring-only edit to `tests/test_tiered_verification_e2e.py` (#3659); judge clause 8
-against the surfaces 9b names, and list T12's edit under clause 9.
+against the surfaces 9b names, and list T12's edit under clause 9. T13 then addresses #3660 (`--show-narrow` and
+`{feature_dir}`); rerun clause 7 with a gate that uses that placeholder.
 
 **Do not touch.** Source files under `specfuse/` and `scripts/`. Permitted closing surfaces:
 `RETROSPECTIVE.md`, `LEARNINGS-pending.md`, `changelog.d/`, `.specfuse/roadmap.md`.
