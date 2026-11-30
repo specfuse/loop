@@ -56,16 +56,16 @@ re_arm_history:
     prior_cost_usd: 1.963726
     prior_duration_seconds: 560.095
     reason: "Fourth close not_met (judge agreed) on clause 8: two loop.py docstrings still state the produces-only rule (#3658). T11 rewords them under the operator's 'keep going'; loop.py was already acknowledged. Then the close runs again."
-cumulative_cost_usd: 4.861208
-cumulative_duration_seconds: 1114.517
-cumulative_input_tokens: 156
-cumulative_output_tokens: 124695
-cumulative_attempts: 3
-cost_usd: 1.963726
-duration_seconds: 560.095
-input_tokens: 70
-output_tokens: 48534
-folded_through_re_arm: 4
+cumulative_cost_usd: 6.824934
+cumulative_duration_seconds: 1674.612
+cumulative_input_tokens: 226
+cumulative_output_tokens: 173229
+cumulative_attempts: 5
+cost_usd: 0.0
+duration_seconds: 0.0
+input_tokens: 0
+output_tokens: 0
+folded_through_re_arm: 5
 model: sonnet
 effort: high
 gate_set: plannext
