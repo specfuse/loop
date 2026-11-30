@@ -63,16 +63,16 @@ re_arm_history:
     prior_cost_usd: 1.912647
     prior_duration_seconds: 334.335
     reason: "Fifth close not_met (judge agreed) on clause 8: a test module docstring still states the produces-only rule (#3659). Operator said 'go with your recommendations' (option 3): clause 8 scoped and clause 9 widened to docstring-only edits (decision 9b), T12 fixes the docstring, then the close runs again."
-cumulative_cost_usd: 6.824934
-cumulative_duration_seconds: 1674.612
-cumulative_input_tokens: 226
-cumulative_output_tokens: 173229
-cumulative_attempts: 5
-cost_usd: 1.912647
-duration_seconds: 334.335
-input_tokens: 58
-output_tokens: 48986
-folded_through_re_arm: 5
+cumulative_cost_usd: 8.737581
+cumulative_duration_seconds: 2008.947
+cumulative_input_tokens: 284
+cumulative_output_tokens: 222215
+cumulative_attempts: 6
+cost_usd: 0.0
+duration_seconds: 0.0
+input_tokens: 0
+output_tokens: 0
+folded_through_re_arm: 6
 model: sonnet
 effort: high
 gate_set: plannext
