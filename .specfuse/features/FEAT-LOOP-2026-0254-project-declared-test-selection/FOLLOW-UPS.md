@@ -46,6 +46,8 @@ These are verification gaps or wording notes, not failed criteria, so they have 
 
 ### Definition of done 8: a test module docstring still states the `produces:`-only rule
 
+**Tracked as #3659.**
+
 **Criterion, verbatim.**
 
 > **Documented.** `verification.yml.example`, the verification skill, `docs/methodology.md`
