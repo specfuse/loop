@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/G1-CLOSE
 type: close
-status: done
-attempts: 2
+status: pending
+attempts: 0
 planned_cost_usd: 6.50
 auto_close_disabled: true
 verdict: not_met
@@ -19,7 +19,7 @@ judge_edit_acknowledged:
     - specfuse/loop/data/templates/WU.template.md
     - .specfuse/verification.yml
   reason: "Willing to try it with the next feature run"
-re_arm_count: 4
+re_arm_count: 5
 re_arm_history:
   -
     timestamp: 2026-11-29T01:45:50+00:00
@@ -49,6 +49,13 @@ re_arm_history:
     prior_cost_usd: 1.838767
     prior_duration_seconds: 235.799
     reason: "Third close not_met on clauses 8 (#3654) and 9 (#3655). Operator said 'go with your recommendations': clause 9 amended (decision 9a), T10 rewords the produces-only prose, .specfuse/verification.yml added to the acknowledged paths under the operator's existing reason, then the close runs again."
+  -
+    timestamp: 2026-11-30T01:50:00+00:00
+    prior_status: done
+    prior_attempts: 2
+    prior_cost_usd: 1.963726
+    prior_duration_seconds: 560.095
+    reason: "Fourth close not_met (judge agreed) on clause 8: two loop.py docstrings still state the produces-only rule (#3658). T11 rewords them under the operator's 'keep going'; loop.py was already acknowledged. Then the close runs again."
 cumulative_cost_usd: 4.861208
 cumulative_duration_seconds: 1114.517
 cumulative_input_tokens: 156
@@ -103,7 +110,7 @@ entries under decision 2a. For each entry, run its re-run condition as amended b
 record the exit code; drop the changelog fragment's "Known limit" sentence once #3652's passes.
 T09 then discharged #3652's last sentence, and T10 and decision 9a address #3654 and #3655:
 rerun every open entry's re-run condition and rewrite `FOLLOW-UPS.md` so no discharged entry is
-still listed as open.
+still listed as open. T11 then addresses #3658 (two `loop.py` docstrings).
 
 **Do not touch.** Source files under `specfuse/` and `scripts/`. Permitted closing surfaces:
 `RETROSPECTIVE.md`, `LEARNINGS-pending.md`, `changelog.d/`, `.specfuse/roadmap.md`.
