@@ -1,15 +1,17 @@
 # Follow-ups — FEAT-LOOP-2026-0254
 
-One entry is open: the module docstring of `tests/test_tiered_verification_e2e.py` still states
-the `produces:`-only rule (Definition of done 8). Every earlier entry, including #3658, is
-discharged.
+No entry is open. Every earlier entry, including #3659, is discharged.
 
 ## Discharged
 
-Each check was run again in the fifth close, on the current tree.
+Rows below the first were measured in the fifth close. The sixth close re-ran the #3658 and #3654
+greps, the fragment check and the "Known limit" count; `RETROSPECTIVE.md` has its measurements.
 
 | Earlier entry | Check | Exit | Result |
 |---|---|---|---|
+| #3659, test module docstring (sixth close) | `grep -n "its \`produces:\` entries under" tests/test_tiered_verification_e2e.py` | 1 | gone; the docstring names the union |
+| #3659, no code line changed (sixth close) | bytecode of the current source against the pre-T12 pytest cache | n/a | only the docstring and one class line number differ |
+| #3659, clauses amended (sixth close) | read of decision 9b in `PLAN.md` and clauses 8 and 9 in `GATE-01.md` | n/a | present; no counterexample found on the named surfaces |
 | #3658, two `loop.py` docstrings | `grep -n "of its full one when the WU's \`produces:\` selects" specfuse/loop/loop.py` | 1 | gone |
 | #3658 | `grep -n "whose \`produces:\` names no test path selects nothing here" specfuse/loop/loop.py` | 1 | gone |
 | #3658 | read of both docstrings | n/a | `verify()` names the union and the fallback and points at `resolve_narrow_selection`; `select_narrow_test_modules` says it is the `produces:` half only |
@@ -37,49 +39,12 @@ These are verification gaps or wording notes, not failed criteria, so they have 
 
 - Confirm that real Gradle accepts the rendered `--tests <class>` selection.
 - After a release carries `--show-narrow`, check from session transcripts whether sessions run it.
-- `verify()`'s docstring lists "changed paths under `test_roots`" as a source without saying that
-  this applies only when the gate declares `changed_path_map`.
+- `verify()`'s docstring and the tiered-verification test's docstring list "changed paths under
+  `test_roots`" without saying that this applies only when the gate declares `changed_path_map`.
+  The dispatch prompt, methodology sentence and example summary omit that source.
 - The empty-selection fallback note lists what `produces:` offered, but not a `runs_tests:` path
   that lay outside `test_roots`.
 
 ## Open
 
-### Definition of done 8: a test module docstring still states the `produces:`-only rule
-
-**Tracked as #3659.**
-
-**Criterion, verbatim.**
-
-> **Documented.** `verification.yml.example`, the verification skill, `docs/methodology.md`
-> §2 and the dispatch prompt describe `runs_tests:`, `changed_path_map`, `always` and
-> `--show-narrow`, and no prose surface still states that the selection is `produces:` only.
-> The example's `changed_path_map` block, uncommented, loads with `load_verification()`.
-
-The first and last sentences' checks pass. The failure is "no prose surface still states".
-
-**Evidence.** The module docstring of `tests/test_tiered_verification_e2e.py` says, in the
-present tense, that a gate may declare `narrow_command` "to run a cheaper command scoped to the
-dispatched unit's own declared test paths (its `produces:` entries under `tests/`) per attempt".
-This is close to the wording #3654 reported in `.specfuse/verification.yml`.
-
-- command: `grep -n "its \`produces:\` entries under" tests/test_tiered_verification_e2e.py`
-- exit: 0 (line 14)
-- command: probe calling `loop.verify()` for a unit with empty `produces:` and `runs_tests: [tests/test_a.py]`
-- exit: 0 (runner args `['tests.test_a']`, so the sentence is false)
-
-The docstring predates this feature. Earlier sweeps for this clause did not search `tests/`.
-
-**Re-run condition.** One of these two, chosen by the operator.
-
-1. **Amend clause 8** in `GATE-01.md`, with a dated decision in `PLAN.md`, to name the surfaces
-   it covers: user-facing documents, shipped and live config comments, skills, rules, templates,
-   the dispatch prompt, and comments and docstrings in `specfuse/`. Test files, changelog
-   history and feature records are outside it. Under that wording this close's searches find no
-   counterexample, and no file needs repair.
-2. **Repair the docstring.** The `grep` above exits 1, and the docstring names the union or says
-   nothing about which tests are selected. Only that docstring changes. A sentence search of
-   comments and docstrings in `specfuse/`, `tests/`, `scripts/` and `.specfuse/scripts/`, plus
-   the Markdown and YAML surfaces, finds no other present-tense statement of the rule. Because
-   clause 9 says existing tests pass unchanged and its listed exceptions do not cover a
-   docstring edit, clause 9 also needs a dated amendment allowing a docstring-only edit that
-   changes no code line.
+None.

@@ -57,3 +57,10 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   clause (existing tests unchanged) also applies. At drafting, name the directories and file
   types, say whether tests and dated records count, and have the first documentation unit run
   that search.
+- [FEAT-LOOP-2026-0254/G1-CLOSE] **A criterion that proves "only comments or docstrings
+  changed" with `git diff` or `git show HEAD:` cannot be re-run by a close.** Sessions may not
+  run git, and after the squash `HEAD` already holds the edit, so the comparison would pass on
+  any content. T10's check on `verification.yml` stayed `unverified` through the three closes after it; T11's
+  and T12's needed stand-in baselines (a pinned build, a bytecode cache). Either the producing
+  unit's driver-run gate performs the comparison, or the criterion names a baseline a later
+  session can read.

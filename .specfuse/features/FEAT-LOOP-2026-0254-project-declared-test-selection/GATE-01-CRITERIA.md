@@ -457,17 +457,26 @@
 ### T12#1
 
 - **criterion:** `grep -n "its \`produces:\` entries under" tests/test_tiered_verification_e2e.py` exits 1
-- **state:** `unverified`
+- **oracle:** grep for the obsolete sentence as the criterion writes it: exit 1
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** tests/test_tiered_verification_e2e.py
 
 ### T12#2
 
 - **criterion:** Only the module docstring changes. This prints `same` (record it in the RESULT's notes):
-- **state:** `unverified`
+- **oracle:** substitute for the git show command (git barred here): bytecode of the current source against the pre-T12 pytest cache; only the module docstring and one class line number differ; flipped-constant control detected
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** tests/test_tiered_verification_e2e.py
 
 ### T12#3
 
 - **criterion:** `python3 -m unittest tests.test_tiered_verification_e2e -b` passes.
-- **state:** `unverified`
+- **oracle:** HOME under TMPDIR, python3 -m unittest tests.test_tiered_verification_e2e -b (5 tests, exit 0)
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** tests/test_tiered_verification_e2e.py
