@@ -5,7 +5,7 @@ status: done
 attempts: 1
 planned_cost_usd: 6.50
 auto_close_disabled: true
-verdict: met
+verdict: not_met
 judge_edit_acknowledged:
   paths:
     - .specfuse/verification.yml.example

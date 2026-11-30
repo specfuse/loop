@@ -48,3 +48,16 @@ These are verification gaps or wording notes, not failed criteria, so they have 
 ## Open
 
 None.
+
+### T04#2
+
+Definition-of-done clause 7 is not met: `specfuse run --show-narrow <WU-ID>` does not always print the exact command `verify()` would run. `show_narrow` prints the resolved `gate["command"]`, but `_run_gate` (specfuse/loop/loop.py:7247) also substitutes `{feature_dir}` before running it. `verification.yml.example` documents that placeholder.
+
+Reproduction: the probe subclasses `TestShowNarrow`, so it uses the same temporary repo, a real `.specfuse/verification.yml` and the stub runner. The only change is `narrow_command: "<runner> --report {feature_dir}/r {selected_test_modules}"`. It calls `loop.main()` with `--show-narrow`, then `verify()` on the same tree, which returned ok=True.
+- Preview printed: `... runner.py --report {feature_dir}/r tests.test_own`
+- Runner recorded: `['--report', '<tmp repo>/.specfuse/features/FEAT-ACME-2026-0001-x/r', 'tests.test_own']`
+
+The assertion that the printed command equals the recorded one failed. The existing `TestShowNarrow` cases pass only because their gates do not use the placeholder.
+
+- command: `python3 $TMPDIR/probe_fd.py`
+- exit: 1
