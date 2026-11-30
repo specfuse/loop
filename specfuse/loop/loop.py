@@ -7894,11 +7894,9 @@ def select_narrow_test_modules(
     fail-safe fallback (`GATE-02.md`: "fail safe, never open") always has an
     unambiguous trigger.
 
-    This is the cheap, author-declared half of "tests touching changed
-    files" — T05 unions in the changed-file half. Until T05 lands, a unit
-    whose `produces:` names no test path selects nothing here, which
-    `resolve_narrow_command` falls back to the gate's full command for, not
-    an empty run.
+    This is the `produces:` half of the narrow selection only.
+    `resolve_narrow_selection` unions it with the other sources and decides
+    when the gate runs its full command.
     """
     config = config or DEFAULT_NARROW_SELECTION_CONFIG
     modules = render_selected_tests(
@@ -8728,7 +8726,11 @@ def verify(wu: WorkUnit, feature_dir: Path,
     this narrows unconditionally to the `"narrow"` tier (FEAT-2026-0109/T04):
     a gate declaring `tier: broad` does not run here, and the `tests` gate (or
     any gate declaring `narrow_command`) runs its unit-scoped command instead
-    of its full one when the WU's `produces:` selects at least one test path.
+    of its full one. The selection is the union of `produces:` and
+    `runs_tests:` paths under `test_roots`, changed paths under `test_roots`,
+    the gate's `changed_path_map` and `always`; the gate runs its full command
+    when that union is empty or a changed path is unmapped (see
+    `resolve_narrow_selection`).
     The `feature_oracle` append below is untiered — it runs on every attempt
     regardless, by FEAT-2026-0101's contract.
 

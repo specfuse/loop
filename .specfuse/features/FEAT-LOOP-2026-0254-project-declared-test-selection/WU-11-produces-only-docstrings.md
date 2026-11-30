@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T11
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 0.75
 produces:
   - specfuse/loop/loop.py
@@ -11,6 +11,12 @@ runs_tests:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-30T01:49:07.650812+00:00
+duration_seconds: 55.4
+cost_usd: 0.169573
+input_tokens: 12
+output_tokens: 2829
 ---
 
 # T11 — no `loop.py` docstring still says the narrow selection is `produces:` only

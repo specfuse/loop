@@ -26,3 +26,4 @@
 - **FEAT-LOOP-2026-0254/T10**: Rewrote the two stale comments so neither says the narrow selection is produces-only; synced the example mirror.
 - **FEAT-LOOP-2026-0254/G1-CLOSE**: Fourth terminal close written with advisory verdict not_met, because two docstrings in specfuse/loop/loop.py (verify and select_narrow_test_modules) still state the produces-only rule that definition-of-done clause 8 forbids; FOLLOW-UPS.md now lists only that entry as open.
   - note: A repair unit should search all comments and docstrings in specfuse/loop/*.py, not only the two quoted lines; if the operator instead holds that docstrings are not prose surfaces, clause 8 needs an explicit amendment.
+- **FEAT-LOOP-2026-0254/T11**: attempt 1 outcome=passed
