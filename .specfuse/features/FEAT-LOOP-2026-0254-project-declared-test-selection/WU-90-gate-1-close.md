@@ -70,16 +70,16 @@ re_arm_history:
     prior_cost_usd: 1.945363
     prior_duration_seconds: 380.738
     reason: "Sixth close not_met (judge lowered) on clause 7: --show-narrow prints {feature_dir} unsubstituted while _run_gate substitutes it (#3660). A code defect with no definition-of-done change; T13 fixes it under the operator's 'go with your recommendations', loop.py already acknowledged. Then the close runs again."
-cumulative_cost_usd: 8.737581
-cumulative_duration_seconds: 2008.947
-cumulative_input_tokens: 284
-cumulative_output_tokens: 222215
-cumulative_attempts: 6
-cost_usd: 1.945363
-duration_seconds: 380.738
-input_tokens: 76
-output_tokens: 43383
-folded_through_re_arm: 6
+cumulative_cost_usd: 10.682944
+cumulative_duration_seconds: 2389.685
+cumulative_input_tokens: 360
+cumulative_output_tokens: 265598
+cumulative_attempts: 7
+cost_usd: 0.0
+duration_seconds: 0.0
+input_tokens: 0
+output_tokens: 0
+folded_through_re_arm: 7
 model: sonnet
 effort: high
 gate_set: plannext
