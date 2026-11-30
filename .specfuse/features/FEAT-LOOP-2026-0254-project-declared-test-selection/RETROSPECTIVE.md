@@ -4,39 +4,36 @@
 
 ## Verdict
 
-`not_met` (advisory). This is the fourth close. One criterion has a counterexample: Definition of
-done 8 says no prose surface still states that the selection is `produces:` only, and two
-docstrings in `specfuse/loop/loop.py` still do. `FOLLOW-UPS.md` holds the one open entry.
+`not_met` (advisory). This is the fifth close. One criterion has a counterexample: Definition of
+done 8 says no prose surface still states that the selection is `produces:` only, and the module
+docstring of `tests/test_tiered_verification_e2e.py` still does. #3658 itself is discharged.
+`FOLLOW-UPS.md` holds the one open entry.
 
 **Behaviour is not in question.** The `feature_oracle` passes, the driver's broad run is clean,
-and no escalation trigger fired (no surviving skip, no changed absent-key command, no replay row
-falling back with its key present). What fails is two stale sentences.
+and no escalation trigger fired. What fails is one stale sentence in a test file that predates
+this feature.
 
-**The reading used.** This close counts a Python docstring as a prose surface. T10 treated YAML
-comments as such, and the third close's judge did too (#3654). `verify()`'s docstring ties
-narrowing to `produces:`. `select_narrow_test_modules`'s docstring says an empty `produces:` half
-leads `resolve_narrow_command` to the full command, which a probe shows is false. A reader who
-limits clause 8 to user-facing documents and config would reach the opposite result. That limit is
-not in the clause, so choosing it is the operator's decision, not this close's.
-
-**Earlier closes did not count it.** The second close's sweep, as the third close quoted it, saw
-the `select_narrow_test_modules` docstring and did not count it. The third close's text does not
-mention the `verify()` docstring.
+**The reading used.** The fourth close counted a Python docstring as a prose surface, and #3658
+was repaired on that basis. This close applies the same reading to `tests/`. Excluding test
+files would be a new limit, adopted at the moment it decides the result, and the clause does not
+state it. Dated records (changelog history, feature folders) are excluded, because they describe
+what was true when written. **The case for the other result is real:** the clause sits under
+"Documented" and its other sentences name user-facing surfaces; and clause 9 freezes existing
+tests, so reading clause 8 to cover their docstrings makes the two clauses pull against each
+other. Choosing that limit is the operator's decision.
 
 ## Measurements
 
-"Fresh" means run in this fourth close. A line marked "second close" is quoted from that close and
+"Fresh" means run in this fifth close. A line marked with an earlier close is quoted from it and
 was not re-run. No git command was typed. Tests and probes ran git inside temporary repositories,
 and `tests.test_changed_file_test_selection` reads this checkout's `HEAD`. Probes and copies
 carrying older driver builds lived under `$TMPDIR`. This close edited no file under `specfuse/` or
 `scripts/`.
 
-carried forward: 35 criteria, re-measured: 7
+carried forward: 41 criteria, re-measured: 5
 
-The seven are T09's three and T10's four. Six are recorded `pass` in `GATE-01-CRITERIA.md`. T10#1
-is recorded `unverified`; see its row. The first attempt of this close cycle started a session at
-23:37:39Z that ended at 01:17:06Z the next day with no `attempt_outcome` event. This file still
-held the third close's text when this attempt began, and nothing is inherited from that session.
+The five are T10#1 and T11's four. T11's are recorded `pass` in `GATE-01-CRITERIA.md`. T10#1 is
+recorded `unverified`; see its row.
 
 ### feature_oracle: PASS
 
@@ -44,28 +41,24 @@ Fresh. `python3 -m unittest tests.test_declared_test_selection -v -b`: exit 0, `
 `OK`. `grep -nE "skip(Test|If|Unless)?\b" tests/test_declared_test_selection.py`: no output,
 exit 1. `grep -n "cfg=" tests/test_declared_test_selection.py`: no output, exit 1.
 
-### T09's and T10's criteria
+### The five re-measured criteria
 
 | Criterion | Check (fresh) | Result |
 |---|---|---|
-| T09#1 red before | `TestUnparsableMapIsAConfigError` with the `loop.py` pinned at T09's start (tree `58761aca…`), in a temporary copy | exit 1, `Ran 3`, `FAILED (errors=3)`, each a `MiniYAMLError` on line 7 |
-| T09#1 green after | the same class, inside the oracle run | exit 0 |
-| T09#2 readable files unchanged | `TestConfigErrors`, `TestShowNarrow`, `TestShippedExampleLoads` inside the oracle run | exit 0. Old test text not diffed |
-| T09#3 parser unchanged | `cmp` of `_miniyaml.py` against the pre-feature pinned build (tree `2516eb89…`), in place of the barred `git diff` | exit 0 |
-| T09#3 named modules | the four modules the criterion names | exit 0, `Ran 105 tests`, `OK` |
-| T10#1 live config comment | read of the comment; `runs_tests:`-only probe | the comment names the union, both fallbacks and `--show-narrow`. **The non-comment-line `git diff` check was not run** |
-| T10#2 example comment and mirror | read of line 101-104; `sync-scaffold.sh` on a temporary copy with core vendoring pointed at an absent directory; `cmp` of the mirror pair | `Scaffold data already in sync (43 files checked).`, exit 0; `cmp` exit 0 |
-| T10#3 greps | both commands as written | exit 1 and exit 1 |
-| T10#4 loader and modules | the loader one-liner; `tests.test_scaffold_data_in_sync` run with `tests.test_changed_file_test_selection`; the oracle module run separately | prints `python3 -m unittest {selected_test_modules} -v -b`, exit 0; `Ran 9`, `OK`; `Ran 41`, `OK` |
+| T10#1 live config comment | read of the comment; `runs_tests:`-only probe; the loader one-liner | the comment names the union, both fallbacks and `--show-narrow`; the runner received `tests.test_a`. **The criterion's `git diff` check that no non-comment line changed was not run** (git barred, and no pinned build holds this file). The loader prints the `narrow_command`, which covers that one line only |
+| T11#1 greps | both commands as written | exit 1 and exit 1 |
+| T11#2 docstrings | read through `ast.get_docstring` | `verify()` states the union and the fallback and points at `resolve_narrow_selection`; `select_narrow_test_modules` says it is the `produces:` half only and that `resolve_narrow_selection` unions the other sources |
+| T11#3 only docstrings changed | the criterion's AST comparison, with the `loop.py` pinned before T11 (tree `403a2db8…`) in place of `git show HEAD:` | `same`. Positive control: with one constant flipped in a copy, `DIFFERENT`. Text `diff` shows changed lines only inside the two docstrings. No other `.py` file in that pin differs |
+| T11#4 oracle module | the oracle run above; also inside the 45-test run with `tests.test_scaffold_data_in_sync` | exit 0 and exit 0 |
 
 ### Follow-up re-run conditions
 
-The exit codes are tabled in `FOLLOW-UPS.md` "Discharged". The probe for #3652 used a quoted path
-key, an unquoted path key, an unquoted glob key with a block value, a path key beside `paths:`
-inside an entry, a flow mapping and a plain-name mapping. All twelve calls reported a
-CONFIGURATION ERROR, ran no gate, raised nothing and, where the message was captured from
+Fresh. Exit codes are tabled in `FOLLOW-UPS.md` "Discharged". #3658's condition holds in full.
+The probe for #3652 used a quoted path key, an unquoted path key, an unquoted glob key with a
+block value, a path key beside `paths:` inside an entry, a flow mapping and a plain-name mapping.
+All twelve calls reported a CONFIGURATION ERROR, ran no gate, raised nothing and, from
 `verify()`, showed the list shape. The probe exited 0. The "Known limit" count is 0 in all seven
-fragments.
+fragments. `python3 -m specfuse.loop.changelog_fragments check`: exit 0.
 
 ### Clause 6: what the parse-failure message names
 
@@ -75,25 +68,46 @@ and the parser's reason, **not the gate**. The plain-name mapping, which loads, 
 6's "the gate and the entry" as applying to shape checks on a file that loads. The third close
 stated the same reading, and its judge's two findings did not include clause 6.
 
-### Clause 8: prose surfaces still stating the old rule
+### Clause 8: prose surfaces
 
-Fresh. A search of the live config, the example, `.specfuse/rules`, `.specfuse/templates`,
-`.specfuse/skills`, `plugins`, `docs` and `specfuse` for `produces` near "select" or "narrow",
-and a second search for `declared test`, `test paths`, `selects nothing` and `empty selection`.
-The config, example, skill, methodology and dispatch-prompt hits describe the union or an empty
-union. Two docstrings in `specfuse/loop/loop.py` do not:
+Fresh. Four searches:
 
-| Docstring | Command | Exit |
-|---|---|---|
-| `verify()` | `grep -n "of its full one when the WU's \`produces:\` selects" specfuse/loop/loop.py` | 0 (match, line 8731) |
-| `select_narrow_test_modules` | `grep -n "whose \`produces:\` names no test path selects nothing here" specfuse/loop/loop.py` | 0 (match, line 7899) |
+1. Every comment block and docstring in `specfuse/**/*.py`, split into sentences, for `produces`
+   with a selection word: 6 hits, none states the old rule. One, in `narrow_fallback_note`, is a
+   Maven scenario that names `produces:` as the cause.
+2. Non-docstring string literals in the same files: the dispatch prompt states the union. The
+   empty-selection fallback note reports what `produces:` offered and states no rule.
+3. Markdown and YAML in `docs`, `plugins`, `.specfuse` rules, templates, skills, config and
+   example, `specfuse/loop/data` and `README.md`, by sentence: hits describe the union or an
+   unrelated use of `produces:`.
+4. Comments and docstrings in `scripts/` and `.specfuse/scripts/`: 0 hits. In `tests/`: 4 hits.
+   Three describe a scenario or another rule. **One states the old rule:**
+   `tests/test_tiered_verification_e2e.py`, module docstring: "A gate may also declare
+   `narrow_command` ... to run a cheaper command scoped to the dispatched unit's own declared
+   test paths (its `produces:` entries under `tests/`) per attempt".
 
-Counter-probe: `verify()` on a unit with empty `produces:` and `runs_tests: [tests/test_a.py]`
-returned `ok=True` and the stub runner received `["tests.test_a"]` (exit 0).
+`grep -n "its \`produces:\` entries under" tests/test_tiered_verification_e2e.py`: match on line
+14, exit 0. Counter-probe: `verify()` on a unit with empty `produces:` and
+`runs_tests: [tests/test_a.py]` handed the stub runner `["tests.test_a"]`.
+
+The file is not among those newer than `PLAN.baseline.json`, so this feature did not edit it.
+
+Not counted, as dated records: `CHANGELOG.md` history and feature folders. This feature's
+roadmap detail section stated the old rule in the present tense under "Why". This close reworded
+that sentence to "Before this feature, ..." in `.specfuse/roadmap.md`.
+
+`TestShippedExampleLoads` passes inside the oracle run. `cmp` exits 0 for the example,
+verification skill and methodology mirror pairs.
+
+Two further probes: on a gate with no `changed_path_map`, an untracked test file does not select
+itself (the runner got `FULL`), and `always` alone does not narrow (`FULL`). The second matches
+the documents. On the first, `verify()`'s docstring lists changed paths as a source without that
+condition. It does not state the `produces:`-only rule.
 
 ### Control: the pre-existing test's old call against the pre-feature driver
 
-Fresh. In a temporary copy carrying the pre-feature pinned `specfuse/loop/*.py`, the one edited
+Fourth close, not re-run. T11 changed only docstrings (T11#3). In a temporary copy carrying the
+pre-feature pinned `specfuse/loop/*.py`, the one edited
 call in `tests/test_changed_file_test_selection.py` was reverted to
 `loop.resolve_narrow_test_selection(...)`. `diff` showed only those two lines differ from the
 current file. Run from the checkout with imports resolving to the copy (printed paths confirm it):
@@ -101,17 +115,19 @@ exit 0, `Ran 5 tests`, `OK`. A first run from inside the copy, which is not a gi
 exited 1 (`git rev-parse HEAD` failed in two tests, and a third returned no selection); that run
 says nothing about the code.
 
-On the current tree the file passes as it is (in the `Ran 9` run above).
+On the current tree the file passes as it is: fresh,
+`python3 -m unittest tests.test_changed_file_test_selection -b`, exit 0, `Ran 5 tests`, `OK`.
 
 ### Control: the default selection, old driver against new
 
-Third close, not re-run. T10 changed no code.
-One script ran `resolve_narrow_command` and `narrow_fallback_note` on the pre-feature
-pinned build and on this tree: default, Maven and Gradle shapes, each with a selecting, an empty
-and an absent `produces:` (nine cases, the default selecting case holding a duplicate). The two
-JSON outputs are byte-identical (`cmp` exit 0). No absent-key escalation trigger fired.
-`TestDefaultsUnchanged` also passes in this close's oracle run. No replay row fell back with its map key
-present (`TestFiringRateReplay`, exit 0).
+Fresh. One script ran `resolve_narrow_command` and `narrow_fallback_note` on the pre-feature
+pinned build (tree `2516eb89…`, which holds no `runs_tests`) and on this tree; printed module
+paths confirm each import. Default, Maven and Gradle shapes, each with a selecting, an empty and
+an absent `produces:` (nine cases, the default selecting case holding a duplicate). The unit was
+a stand-in object carrying `produces` and an empty `runs_tests`. The two JSON outputs are
+byte-identical (`cmp` exit 0). No absent-key escalation trigger fired. `TestDefaultsUnchanged`
+also passes in the oracle run. No replay row fell back with its map key present
+(`TestFiringRateReplay`, exit 0).
 
 ### Controls: red before, on pinned builds (second close, not re-run)
 
@@ -175,18 +191,16 @@ row fell back.
 
 ### Broad run (the driver's, not re-run here)
 
-`events.jsonl` records the latest `broad_run_result` at 23:37:38Z on 2026-11-29 with `ok: true`,
-`failing: []`, and `GATE-01.md` matches. All 18 broad-phase `gate_result` events of that run are
-`ok: true`, including `tests` (669.1 s) and `coverage`. Its `tests` log ends `Ran 5322 tests`,
-`OK (skipped=4)`. A modification-time search of `specfuse`, `tests`, `scripts`, `docs`, `plugins`,
-`changelog.d` and `.specfuse`, run before this close wrote anything, listed only `GATE-01.md`,
-this unit's file, `events.jsonl`, `STATUS.json` and two gate logs as newer. This unit did not run
-the full suite or any broad-tier gate.
+`events.jsonl` records the latest `broad_run_result` at 02:00:18Z on 2026-11-30 with `ok: true`,
+`failing: []`, and `GATE-01.md` matches. It ran after T11. All 18 broad-phase `gate_result` events
+of that run are `ok: true`, including `tests` (564.8 s) and `coverage`. Its `tests` log ends
+`Ran 5322 tests in 563.561s`, `OK (skipped=4)`. This unit did not run the full suite or any
+broad-tier gate.
 
-Six broad runs are recorded: four green, and two red at 05:54:56Z and 06:12:29Z, after T09. In
-both red runs `tests` recorded about 900 s against `GATE_TIMEOUT_SECONDS = 900` (second-hand from
-the third close, which read the logs as timeouts; the cause of the slowness was not established).
-The recorded `failure_signature` quotes a test line ending `... ok`.
+Seven broad runs are recorded: five green, and two red at 05:54:56Z and 06:12:29Z on 2026-11-29,
+after T09. In both red runs `tests` recorded about 900 s against `GATE_TIMEOUT_SECONDS = 900`
+(second-hand from the third close, which read the logs as timeouts; the cause of the slowness was
+not established).
 
 ### Narrowed and fallback attempts (AC2)
 
@@ -199,21 +213,22 @@ python3 -c 'import json,sys; [print(e["correlation_id"], p["gate"], "narrowed" i
 
 | Attempt | Result | Why |
 |---|---|---|
-| T04H | narrowed | `produces:` named `tests/test_changed_file_test_selection.py`; `tests` took 0.4 s |
-| T05, passing attempt | fallback | no test path in `produces:`, no `runs_tests:`, no map; `unmapped` empty; 687.2 s |
-| T06 | narrowed | `produces:` named the oracle module; 12.9 s |
-| T07, passing attempt | narrowed | same; 16.4 s |
-| T08 | narrowed | same; 13.0 s |
-| T09 | narrowed | same; 7.5 s |
-| T10 | narrowed | `runs_tests:` alone (two modules); `produces:` held no test path; 14.3 s |
+| T04H | narrowed | `produces:` named `tests/test_changed_file_test_selection.py` |
+| T05, passing attempt | fallback | no test path in `produces:`, no `runs_tests:`, no map; `unmapped` empty |
+| T06 | narrowed | `produces:` named the oracle module |
+| T07, passing attempt | narrowed | same |
+| T08 | narrowed | same |
+| T09 | narrowed | same |
+| T10 | narrowed | `runs_tests:` alone (two modules) |
+| T11 | narrowed | `runs_tests:` alone (the oracle module) |
 
-**Baseline: 6 narrowed, 1 fallback, of 7 recorded.** Five narrowed from `produces:` and one, T10,
-from `runs_tests:`. This repository declares no map, so `changed_path_map` and `always`
-contributed nothing. The one fallback was an empty selection.
+**Baseline: 7 narrowed, 1 fallback, of 8 recorded.** Five narrowed from `produces:` and two from
+`runs_tests:`. This repository declares no map, so `changed_path_map` and `always` contributed
+nothing. The one fallback was an empty selection.
 
-The gate has 13 implementation attempts with an outcome. Six have no `selection`: T01-T04 ran on a
+The gate has 14 implementation attempts with an outcome. Six have no `selection`: T01-T04 ran on a
 driver pinned before the feature, and the first attempts of T05 and T07 ended `blocked` before
-any driver verify. T10 also had an earlier session (22:31Z to 23:13Z) with no outcome event.
+any driver verify. T10 also had an earlier session with no outcome event.
 
 ## Definition of done, clause by clause
 
@@ -221,14 +236,14 @@ Tests are in `tests/test_declared_test_selection.py`. No `unittest.skip` survive
 
 | Clause | Result | Proved by |
 |---|---|---|
-| 1 defaults unchanged | proven | `TestDefaultsUnchanged`; the old-against-new comparison (third close) |
+| 1 defaults unchanged | proven | `TestDefaultsUnchanged`; the old-against-new comparison (fresh) |
 | 2 `runs_tests:` | proven | `TestRunsTests`, `TestRunsTestsDeliverableChecks`; the union-removed mutation (second close); T10's live attempt |
 | 3 `changed_path_map` and `always` | proven | `TestChangedPathMap`, from a real file |
 | 4 firing rate | proven on fixtures | `TestFiringRateReplay`, from a real file, with its one-entry-removed control; two mutations (second close) |
-| 5 recorded | proven | `TestSelectionRecorded`; the seven live events above |
+| 5 recorded | proven | `TestSelectionRecorded`; the eight live events above |
 | 6 configuration errors | proven, under the reading stated above | `TestRunsTestsConfigErrors`, `TestConfigErrors`, `TestUnparsableMapIsAConfigError`; the twelve probe results. On a parse failure the gate is not named |
-| 7 preview | proven | `TestShowNarrow`; the real CLI run on a broken file; a fresh `--show-narrow` for T10 printed `tests: python3 -m unittest tests.test_declared_test_selection tests.test_scaffold_data_in_sync -v -b`, exit 0 |
-| 8 documented | **not met** | `TestShippedExampleLoads` and the four named documents pass; two docstrings state the old rule |
+| 7 preview | proven | `TestShowNarrow`; the real CLI run on a broken file; a fresh `--show-narrow` for T11 printed `tests: python3 -m unittest tests.test_declared_test_selection -v -b`, exit 0 |
+| 8 documented | **not met** | `TestShippedExampleLoads` and the four named documents pass; one test module docstring states the old rule |
 | 9 nothing else changes | met under decision 9a | next section; the driver's broad run |
 
 **One reading to review in clause 3.** The clause says each changed path under `test_roots`
@@ -257,7 +272,8 @@ by text comparison that no other assertion in the file was edited; all five pass
 
 `find tests -type f -newer PLAN.baseline.json` (bytecode excluded) lists only that file and
 `tests/test_declared_test_selection.py`. The second is new in this feature; T06-T08 rewrote some
-of its own cases for the entry shape, and T09 added one class of three tests. T10 changed no test.
+of its own cases for the entry shape, and T09 added one class of three tests. T10 and T11 changed
+no test.
 
 ## What happened
 
@@ -269,13 +285,15 @@ and passed after a re-arm. The second close recorded `not_met` on one sentence o
 passed first time. Two broad runs then reached the 900 s timeout, and a third on the same tree
 passed. The third close wrote an advisory `met`; its judge lowered it on clauses 8 (#3654) and 9
 (#3655). The operator amended clause 9 (decision 9a) and added T10, whose recorded attempt passed.
-The next broad run was clean. The first session of this close cycle left no outcome.
+The next broad run was clean. The fourth close's first session ended as `zero_token_skip`; its
+second recorded `not_met` on two `loop.py` docstrings (#3658), and the judge agreed. T11 passed
+first time, the broad run was clean, and this fifth close found the test docstring.
 
 ## Cost analysis
 
-Implementation figures come from `attempt_outcome.cost_usd` in `events.jsonl`. The first and third
-close figures match their events; the second close's comes from this unit's `re_arm_history`,
-because `events.jsonl` has no event for it. Judge figures come from the two `judged` events.
+Implementation and close figures come from `attempt_outcome.cost_usd` in `events.jsonl`, except
+the second close's, which comes from this unit's `re_arm_history` because `events.jsonl` has no
+event for it. Judge figures come from the three `judged` events.
 
 | Unit | Planned USD | Actual USD | Actual / planned | Attempts with an outcome |
 |---|---|---|---|---|
@@ -290,21 +308,24 @@ because `events.jsonl` has no event for it. Judge figures come from the two `jud
 | T08 | 1.25 | 0.29 | 23% | 1 |
 | T09 | 0.75 | 0.46 | 62% | 1 |
 | T10 | 0.75 | 0.16 | 22% | 1, plus one session with no recorded cost |
-| Substantive total | 18.50 | 6.21 | 34% | 13 |
+| T11 | 0.75 | 0.17 | 23% | 1 |
+| Substantive total | 19.25 | 6.38 | 33% | 14 |
 | G1-CLOSE, first close | 6.50 (all closes) | 1.57 | - | 1 |
 | G1-CLOSE, second close | - | 1.46 | - | 1 |
 | G1-CLOSE, third close | - | 1.84 | - | 1 |
-| G1-CLOSE, fourth cycle, first session | - | not recorded | - | 0 |
+| G1-CLOSE, fourth close | - | 1.96 | - | 2 (`zero_token_skip` at 0.00, then passed) |
 | G1-CLOSE, this attempt | - | not yet recorded | - | in progress |
-| Units total | 25.00 | 11.07 recorded | 44% so far | 16 recorded |
+| All closes so far | 6.50 | 6.82 | 105% | 5 |
+| Units total | 25.75 | 13.20 recorded | 51% so far | 19 recorded |
 | First close's judge | not planned per unit | 0.32 | - | 1 |
 | Second close's judge | not planned per unit | never written | - | not recorded |
 | Third close's judge | not planned per unit | 0.77 | - | 1 |
+| Fourth close's judge | not planned per unit | 0.63 | - | 1 |
 
-`PLAN.md` `planned_cost_usd` is 25.00, equal to the sum of the units. The gate budget is 26.00.
-Recorded spend with the two recorded judges is 12.16. It leaves out the second close's judge, the
-two sessions with no outcome, this attempt and its judge. The closes have one planned figure of
-6.50 between them; the three recorded ones spent 4.86.
+`PLAN.md` `planned_cost_usd` is 25.75, equal to the sum of the units. The gate budget is 26.00.
+Recorded spend with the three recorded judges is 14.92. It leaves out the second close's judge,
+T10's session with no outcome, this attempt and its judge. The closes have already passed their
+one planned figure, and cost more than the twelve substantive units together.
 
 ### Failure-class breakdown
 
@@ -313,9 +334,9 @@ two sessions with no outcome, this attempt and its judge. The closes have one pl
 | T05 first | `blocked` | null | `agent_reported_blocked`: two registry checks failed on T03 and T04 code, which T05 could not edit |
 | T07 first | `blocked` | null | `agent_reported_blocked`: drafting defect, a criterion named a missing test module |
 | T10, earlier session | no outcome event | not recorded | WU-10's body says the session ended while waiting on a background command |
-| G1-CLOSE, fourth cycle first session | no outcome event | not recorded | not established |
+| G1-CLOSE, fourth close first session | `zero_token_skip` | null | not established |
 
-The other eleven recorded implementation attempts passed with `failure_class: null`. The two red
+The other twelve recorded implementation attempts passed with `failure_class: null`. The two red
 broad runs are gate-level events, not unit attempts: `tests` was classed `tests` and `coverage`
 `other` (`no_gate_marker`).
 
@@ -323,7 +344,7 @@ broad runs are gate-level events, not unit attempts: `tests` was classed `tests`
 
 Pending human acknowledgment. Each item has a `changelog.d/` fragment tracing to
 `FEAT-LOOP-2026-0254`, written with `changelog_fragments add` by the earlier closes. This close
-read all seven and added none: T10 changed only comments. The operator's judge-edit
+added none: T11 changed only docstrings. The operator's judge-edit
 acknowledgment covers driver paths, not this list.
 
 1. **Added:** unit frontmatter `runs_tests:`. A non-string value or list item fails lint and the
@@ -339,16 +360,30 @@ acknowledgment covers driver paths, not this list.
 
 ## Notes for the human reviewer
 
-- **What is left is two docstrings.** Either a small comment-only repair in `loop.py`, or an
-  amendment to clause 8 naming the surfaces it covers. The repair keeps the clause as written and
-  costs one more unit, a broad run and a close. The amendment costs no code but leaves two false
-  sentences in the driver. This close recommends the repair, with its re-run condition's search
-  covering all of `specfuse/loop/*.py` so a further stale sentence does not cost another cycle.
+**What happened.** The feature works. One sentence at the top of an older test file still
+describes the old selection rule.
+
+**Why it blocks.** The definition of done says no prose surface may still say that. The
+requirement does not say which files count.
+
+**Why the loop cannot settle it.** Fixing the sentence edits an existing test, which clause 9
+does not allow for this reason. Deciding that test files do not count changes the definition of
+done. Both are the operator's call.
+
+| Option | For | Against |
+|---|---|---|
+| A. Amend clause 8 to name the surfaces it covers (test files outside it) | no code change; ends the pattern of each close finding one more place; clause 9 stays as is | one false sentence stays in a test file unless fixed later; still needs a re-run of the close |
+| B. Fix the sentence and amend clause 9 to allow a docstring-only test edit | clause 8 stays as strict as written; no false sentence left | another unit, broad run and close, plus one more amendment; a future sweep may find wording this one missed |
+
+**Recommendation: A.** The clause is about what users and dispatched sessions read, and a closed
+list gives the next close a finite check. The stale sentence can go through the bug lane, outside
+this feature. Closes have already cost more than the implementation.
+
 - **Decide whether the parse-failure message is enough** for clause 6. It does not name the gate.
-- **The broad `tests` gate has little room under its 900 s cap.** Recorded green runs include
-  669 s, and two runs hit the cap. Not part of this feature, and not filed.
+- **The broad `tests` gate has a 900 s cap.** Recorded green runs include 669 s and 565 s, and two
+  runs hit the cap. Not part of this feature, and not filed.
 - From the code, untested: under the default `python_module` format, a changed helper module
-  under `tests/` selects itself even though it holds no tests.
+  under `tests/` selects itself, on a gate with a map, even though it holds no tests.
 
 ## What the loop did NOT verify
 
@@ -362,10 +397,12 @@ acknowledgment covers driver paths, not this list.
   transcript was checked. The checklist's second line covers only whether the printed command
   matches the driver's. Uptake is in the same "Recommended follow-ups" list.
 - **T10's non-comment-line check** on `.specfuse/verification.yml`, which needs `git diff`.
+- **Prose outside the searched surfaces and word patterns.** The clause 8 searches are
+  keyword-based, so a restatement of the rule in other words could be missed.
 - **The installed CLI.** T09's summary says the `specfuse` on PATH rejects `--show-narrow`; this
   close ran the checkout's module.
-- **Why two broad runs were slow enough to time out, and why this cycle's first close session
-  left no outcome.**
+- **Why two broad runs were slow enough to time out, and why the fourth close's first session
+  ended with no tokens.**
 - **Windows.** All runs were on macOS.
 
 ## Lessons

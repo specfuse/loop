@@ -27,3 +27,5 @@
 - **FEAT-LOOP-2026-0254/G1-CLOSE**: Fourth terminal close written with advisory verdict not_met, because two docstrings in specfuse/loop/loop.py (verify and select_narrow_test_modules) still state the produces-only rule that definition-of-done clause 8 forbids; FOLLOW-UPS.md now lists only that entry as open.
   - note: A repair unit should search all comments and docstrings in specfuse/loop/*.py, not only the two quoted lines; if the operator instead holds that docstrings are not prose surfaces, clause 8 needs an explicit amendment.
 - **FEAT-LOOP-2026-0254/T11**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0254/G1-CLOSE**: Fifth terminal close written with advisory verdict not_met, because the module docstring of tests/test_tiered_verification_e2e.py still states the produces-only rule that definition-of-done clause 8 forbids;
+  - note: The operator should either amend clause 8 to name the surfaces it covers (recommended) or have the docstring fixed and amend clause 9 to allow a docstring-only test edit.

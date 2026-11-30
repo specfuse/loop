@@ -417,23 +417,35 @@
 ### T11#1
 
 - **criterion:** Each of these exits 1 (no match), recorded in the RESULT's notes:
-- **state:** `unverified`
+- **oracle:** both greps as written in the criterion: exit 1 and exit 1
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py
 
 ### T11#2
 
 - **criterion:** `verify()`'s docstring states the union and the fallback (or points at
-- **state:** `unverified`
+- **oracle:** read of both docstrings through ast.get_docstring
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py
 
 ### T11#3
 
 - **criterion:** Only docstrings change. This prints `same` (record it in the RESULT's notes):
-- **state:** `unverified`
+- **oracle:** AST comparison with docstrings removed against the loop.py pinned before T11 (substitute for git show, barred here): same; flipped-constant control: DIFFERENT
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py
 
 ### T11#4
 
 - **criterion:** `python3 -m unittest tests.test_declared_test_selection -b` passes.
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_declared_test_selection -v -b (41 tests, exit 0)
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py

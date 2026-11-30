@@ -49,3 +49,11 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   the old rule, one of them seen by an earlier sweep and not counted, so the fourth close recorded
   `not_met` again. The repair unit's search covers code comments and docstrings too, and the
   clause names the surfaces it means.
+- [FEAT-LOOP-2026-0254/G1-CLOSE] **A "no surface anywhere" criterion has no finite check.
+  Draft it as a named list of surfaces, with the search that proves it.** Clause 8 said no prose
+  surface may still state the old rule. Three closes each widened where they looked: config
+  comments, then `loop.py` docstrings, then `tests/` docstrings. Each repair unit searched only
+  what the previous close had named. The last hit sits in an older test file, where another
+  clause (existing tests unchanged) also applies. At drafting, name the directories and file
+  types, say whether tests and dated records count, and have the first documentation unit run
+  that search.
