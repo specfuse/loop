@@ -37,6 +37,8 @@ post-merge checklist does not cover either one.
 
 ### Definition of done 8: two `loop.py` docstrings still state the `produces:`-only rule
 
+**Tracked as #3658.**
+
 **Criterion, verbatim.**
 
 > **Documented.** `verification.yml.example`, the verification skill, `docs/methodology.md`
