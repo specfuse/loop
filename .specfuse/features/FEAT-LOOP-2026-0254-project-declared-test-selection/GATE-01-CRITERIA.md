@@ -421,6 +421,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py
 
 ### T11#2
@@ -430,6 +431,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py
 
 ### T11#3
@@ -439,6 +441,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/loop.py
 
 ### T11#4
@@ -448,4 +451,23 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
-- **covers:** specfuse/loop/loop.py
+- **carried_from_attempt:** `1`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T12#1
+
+- **criterion:** `grep -n "its \`produces:\` entries under" tests/test_tiered_verification_e2e.py` exits 1
+- **state:** `unverified`
+- **covers:** tests/test_tiered_verification_e2e.py
+
+### T12#2
+
+- **criterion:** Only the module docstring changes. This prints `same` (record it in the RESULT's notes):
+- **state:** `unverified`
+- **covers:** tests/test_tiered_verification_e2e.py
+
+### T12#3
+
+- **criterion:** `python3 -m unittest tests.test_tiered_verification_e2e -b` passes.
+- **state:** `unverified`
+- **covers:** tests/test_tiered_verification_e2e.py
