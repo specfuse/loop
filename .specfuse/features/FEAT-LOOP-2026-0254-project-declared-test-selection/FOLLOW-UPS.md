@@ -51,6 +51,8 @@ None.
 
 ### T04#2
 
+**Tracked as #3660.**
+
 Definition-of-done clause 7 is not met: `specfuse run --show-narrow <WU-ID>` does not always print the exact command `verify()` would run. `show_narrow` prints the resolved `gate["command"]`, but `_run_gate` (specfuse/loop/loop.py:7247) also substitutes `{feature_dir}` before running it. `verification.yml.example` documents that placeholder.
 
 Reproduction: the probe subclasses `TestShowNarrow`, so it uses the same temporary repo, a real `.specfuse/verification.yml` and the stub runner. The only change is `narrow_command: "<runner> --report {feature_dir}/r {selected_test_modules}"`. It calls `loop.main()` with `--show-narrow`, then `verify()` on the same tree, which returned ok=True.
