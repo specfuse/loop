@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T13
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 0.75
 produces:
   - specfuse/loop/loop.py
@@ -16,6 +16,12 @@ runs_tests:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-30T12:58:47.472229+00:00
+duration_seconds: 109.116
+cost_usd: 0.333581
+input_tokens: 20
+output_tokens: 5503
 ---
 
 # T13 — `--show-narrow` prints the command `_run_gate` actually runs

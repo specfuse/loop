@@ -762,10 +762,10 @@ class TestShowNarrow(_ChangedTreeCase):
             self.assertEqual(loop.main(), 0)
         return out.getvalue()
 
-    def _assert_preview_matches_verify(self, changed, expected):
+    def _assert_preview_matches_verify(self, changed, expected, gates=GATES):
         self._change(changed)
         # The preview reads the file `_run` writes, so write it first.
-        self._write_config(*self.GATES)
+        self._write_config(*gates)
         # Stat-dirty but unchanged: what makes `git diff` rewrite the index.
         os.utime(self.root / "tests/test_app.py", (1, 1))
         work = self.feature_dir / "work"
@@ -781,7 +781,7 @@ class TestShowNarrow(_ChangedTreeCase):
         wu = loop.load_wu(
             self.feature_dir,
             {"id": f"{self.FEATURE_ID}/T01", "file": "WU-01.md"})
-        ok, report = self._run(wu, *self.GATES)
+        ok, report = self._run(wu, *gates)
         self.assertTrue(ok, report)
         ran = json.loads(
             (self.root / "runner-args.json").read_text(encoding="utf-8"))
@@ -794,6 +794,16 @@ class TestShowNarrow(_ChangedTreeCase):
 
     def test_preview_of_a_fallback_tree(self):
         self._assert_preview_matches_verify("lib/other.py", ["FULL"])
+
+    def test_preview_substitutes_the_feature_dir(self):
+        lint, tests = self.GATES
+        tests = {**tests, "narrow_command":
+                 f"{_RUNNER} --report {{feature_dir}}/r {{selected_test_modules}}"}
+        self._assert_preview_matches_verify(
+            "src/app.py",
+            ["--report", f"{self.feature_dir}/r",
+             "tests.test_app", "tests.test_own"],
+            gates=(lint, tests))
 
 
 class TestUnparsableMapIsAConfigError(_RepoCase):

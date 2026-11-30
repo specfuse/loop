@@ -32,3 +32,4 @@
 - **FEAT-LOOP-2026-0254/T12**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0254/G1-CLOSE**: Sixth terminal close written with advisory verdict met; clause 8 as scoped by decision 9b showed no counterexample in keyword-based searches,
   - note: T10#1 stays unverified because its git diff check cannot run in a session, so a reviewer should run `git diff main -- .specfuse/verification.yml` and confirm only comment lines changed.
+- **FEAT-LOOP-2026-0254/T13**: attempt 1 outcome=passed

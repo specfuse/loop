@@ -7238,14 +7238,19 @@ def build_phase_gate_events(phase: str, correlation_id: str) -> list[dict]:
     return events
 
 
+def _gate_shell_command(gate: dict, feature_dir: Path) -> str:
+    """The string `_run_gate` hands the shell. `show_narrow` prints it too."""
+    command = gate["command"].replace("{feature_dir}", str(feature_dir))
+    return normalize_interpreter(command)
+
+
 def _run_gate(
     gate: dict, feature_dir: Path,
     _capture_returncodes: "dict | None" = None,
 ) -> dict:
     """Run one gate in its own subprocess and return its result dict (see
     `_run_gate_set`). Safe to call from a worker thread."""
-    command = gate["command"].replace("{feature_dir}", str(feature_dir))
-    command = normalize_interpreter(command)
+    command = _gate_shell_command(gate, feature_dir)
     # shell=True is intentional: gate commands are authored by the user in
     # verification.yml and routinely use shell features (pipes, &&, glob,
     # redirects — e.g. `dotnet build && dotnet test --no-build`). The input
@@ -8670,7 +8675,7 @@ def show_narrow(wu_id: str, feature_arg: "str | None" = None) -> int:
         return 1
     for gate in resolved:
         if gate["name"] in selections:
-            print(f"{gate['name']}: {gate['command']}")
+            print(f"{gate['name']}: {_gate_shell_command(gate, feature_dir)}")
     for note in notes:
         print(f"NOTE: {note}", file=sys.stderr)
     return 0
