@@ -461,6 +461,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** tests/test_tiered_verification_e2e.py
 
 ### T12#2
@@ -470,6 +471,7 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** tests/test_tiered_verification_e2e.py
 
 ### T12#3
@@ -479,4 +481,29 @@
 - **kind:** `narrow`
 - **state:** `pass`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** tests/test_tiered_verification_e2e.py
+
+### T13#1
+
+- **criterion:** A new test in `TestShowNarrow` (`tests/test_declared_test_selection.py`) runs the existing
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T13#2
+
+- **criterion:** `test_preview_of_a_narrowed_tree` and `test_preview_of_a_fallback_tree` pass unchanged.
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T13#3
+
+- **criterion:** `_run_gate`'s behaviour is unchanged: the same string reaches `subprocess`.
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
+
+### T13#4
+
+- **criterion:** `python3 -m unittest tests.test_declared_test_selection tests.test_caller_check_ratchet tests.test_pin_marker_spawn_sites tests.test_run_gate_result_wiring -b` passes.
+- **state:** `unverified`
+- **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
