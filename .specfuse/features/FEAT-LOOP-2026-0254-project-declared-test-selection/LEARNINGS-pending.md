@@ -64,3 +64,10 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   and T12's needed stand-in baselines (a pinned build, a bytecode cache). Either the producing
   unit's driver-run gate performs the comparison, or the criterion names a baseline a later
   session can read.
+- [FEAT-LOOP-2026-0254/G1-CLOSE] **A preview that promises "the exact command" calls the same
+  function that builds the string for the shell.** `show_narrow` shared the selection resolver with
+  `verify()` but printed the command before `_run_gate`'s last two rewrites (`{feature_dir}`,
+  interpreter). Its tests compared printed and recorded commands, with gates that triggered neither
+  rewrite, so six closes carried them as green and only the sixth close's judge found it (#3660).
+  Share the last step before the spawn, and give the equality test an input that each rewrite
+  between resolve and spawn changes.

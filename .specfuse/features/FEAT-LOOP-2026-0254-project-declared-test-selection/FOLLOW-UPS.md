@@ -1,14 +1,18 @@
 # Follow-ups — FEAT-LOOP-2026-0254
 
-No entry is open. Every earlier entry, including #3659, is discharged.
+No entry is open. Every earlier entry, including #3660, is discharged.
 
 ## Discharged
 
-Rows below the first were measured in the fifth close. The sixth close re-ran the #3658 and #3654
-greps, the fragment check and the "Known limit" count; `RETROSPECTIVE.md` has its measurements.
+The three #3660 rows were measured in the seventh close, which also re-ran the #3658, #3654 and
+#3659 greps, the fragment check and the "Known limit" count. The three "sixth close" rows come from
+that close and the rest from the fifth. `RETROSPECTIVE.md` has the measurements.
 
 | Earlier entry | Check | Exit | Result |
 |---|---|---|---|
+| #3660, the entry's own probe, rewritten because the original script was gone | `python3 $TMPDIR/probe_fd.py`: three shapes (narrowed; full-command fallback with two placeholders; short id with `--feature`) | 0 | printed line equals `tests: ` plus the recorded command in all three; `verify()` returned ok |
+| #3660, the probe can detect the defect | the same probe on a copy carrying the pre-T13 pinned `loop.py` | n/a | `Ran 3`, `FAILED (failures=3)` |
+| #3660, regression test | `TestShowNarrow.test_preview_substitutes_the_feature_dir`, pre-T13 copy and this tree | 1; 0 | red before, green now |
 | #3659, test module docstring (sixth close) | `grep -n "its \`produces:\` entries under" tests/test_tiered_verification_e2e.py` | 1 | gone; the docstring names the union |
 | #3659, no code line changed (sixth close) | bytecode of the current source against the pre-T12 pytest cache | n/a | only the docstring and one class line number differ |
 | #3659, clauses amended (sixth close) | read of decision 9b in `PLAN.md` and clauses 8 and 9 in `GATE-01.md` | n/a | present; no counterexample found on the named surfaces |
@@ -48,18 +52,3 @@ These are verification gaps or wording notes, not failed criteria, so they have 
 ## Open
 
 None.
-
-### T04#2
-
-**Tracked as #3660.**
-
-Definition-of-done clause 7 is not met: `specfuse run --show-narrow <WU-ID>` does not always print the exact command `verify()` would run. `show_narrow` prints the resolved `gate["command"]`, but `_run_gate` (specfuse/loop/loop.py:7247) also substitutes `{feature_dir}` before running it. `verification.yml.example` documents that placeholder.
-
-Reproduction: the probe subclasses `TestShowNarrow`, so it uses the same temporary repo, a real `.specfuse/verification.yml` and the stub runner. The only change is `narrow_command: "<runner> --report {feature_dir}/r {selected_test_modules}"`. It calls `loop.main()` with `--show-narrow`, then `verify()` on the same tree, which returned ok=True.
-- Preview printed: `... runner.py --report {feature_dir}/r tests.test_own`
-- Runner recorded: `['--report', '<tmp repo>/.specfuse/features/FEAT-ACME-2026-0001-x/r', 'tests.test_own']`
-
-The assertion that the printed command equals the recorded one failed. The existing `TestShowNarrow` cases pass only because their gates do not use the placeholder.
-
-- command: `python3 $TMPDIR/probe_fd.py`
-- exit: 1

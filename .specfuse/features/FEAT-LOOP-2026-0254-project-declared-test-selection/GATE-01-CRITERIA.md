@@ -487,23 +487,35 @@
 ### T13#1
 
 - **criterion:** A new test in `TestShowNarrow` (`tests/test_declared_test_selection.py`) runs the existing
-- **state:** `unverified`
+- **oracle:** test_preview_substitutes_the_feature_dir: FAILED (failures=1) in a temp copy with the pre-T13 pinned loop.py; TestShowNarrow on this tree, 3 tests, exit 0
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T13#2
 
 - **criterion:** `test_preview_of_a_narrowed_tree` and `test_preview_of_a_fallback_tree` pass unchanged.
-- **state:** `unverified`
+- **oracle:** TestShowNarrow -v on this tree: test_preview_of_a_narrowed_tree and test_preview_of_a_fallback_tree ok; helper gained only a defaulted gates= argument (read; old text not diffed)
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T13#3
 
 - **criterion:** `_run_gate`'s behaviour is unchanged: the same string reaches `subprocess`.
-- **state:** `unverified`
+- **oracle:** diff of the pre-T13 pinned specfuse/loop against this tree: the two substitution lines moved into _gate_shell_command, which _run_gate calls
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T13#4
 
 - **criterion:** `python3 -m unittest tests.test_declared_test_selection tests.test_caller_check_ratchet tests.test_pin_marker_spawn_sites tests.test_run_gate_result_wiring -b` passes.
-- **state:** `unverified`
+- **oracle:** HOME under TMPDIR, the four modules the criterion names: 53 tests, exit 0
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `1`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
