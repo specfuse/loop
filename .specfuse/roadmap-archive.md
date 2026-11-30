@@ -43,6 +43,29 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0254"></a>
+## FEAT-LOOP-2026-0254 — Project-declared test selection for the per-attempt tier
+
+**Why.** Before this feature, the per-attempt narrow tier picked a unit's tests only from its `produces:` entries, and the only changed-path selection was Python's, switched off. A project laid out any other way ran its full suite on most attempts. Measured in the generator (Maven, 7,330 tests): 53% of 413 units declare no test path and fall back to the full ~6 min suite (#3304), and one gate spent 5.2 h on verification against 4.3 h of agent work, 11–29 min per run (#3562). Narrowing to declared tests alone is not safe either: all five failed attempts in that gate were caught by a test outside the unit's declared set, each predictable from the changed path. `produces:` cannot carry the missing tests, because it is a deliverable contract: an existing test class listed there earns a `produces_not_in_diff` refusal. The same gap blocks any compiled project (C#, Java) from cutting per-attempt verification without lowering the bar.
+
+**Goal.** Two selection sources, unioned per attempt with the existing `produces:` selection, each optional and each defaulting to today's behaviour. (1) A unit-level field, separate from `produces:` (e.g. `runs:`), naming the tests the unit relies on, rendered through the gate's `narrow_selection` and exempt from the deliverable checks. (2) A per-gate map in `verification.yml` from changed-path globs to tests, plus always-run entries (contract tests), replacing the hardcoded, Python-only, disabled changed-file selection for projects that declare it. An empty selection still falls back to the gate's full command; the broad tier and baseline are unchanged; the attempt's events record which source selected each test.
+
+**Benefits.** Per-attempt verification on non-Python projects drops from the full suite to the unit's tests plus the tests its changed paths are known to break, without letting more failures through: the map catches exactly the ripple failures narrowing alone misses. Closes #3304 and #3562. It is the prerequisite for the other speed work (FEAT-LOOP-2026-0105, FEAT-LOOP-2026-0107), which would otherwise still pay a full suite per check.
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- In the generator (the Maven project behind #3304 and #3562; its maintainers offered to test a
+  branch), declare `runs_tests:` on the units of one feature and a `changed_path_map` built
+  from #3562's table. Over that feature, record the share of attempts whose `gate_result`
+  `selection.narrowed` is true, the per-attempt `verify_seconds` against the 11–29 min full
+  runs, and whether any broad run went red on work the narrow tier passed. Count only the
+  narrowed attempts when reading a zero (LEARNINGS `[FEAT-LOOP-2026-0109/G2-CLOSE-INTERMEDIATE]`).
+- In a C# project following internal-ideas' `loop-lean-verification-compiled-projects.md`,
+  confirm `dotnet test --filter` accepts the rendered selection and that `--show-narrow`
+  prints the command the driver ran.
+
 <a id="feat-loop-2026-0253"></a>
 ## FEAT-LOOP-2026-0253 — Run independent verification gates in parallel, and reuse a passing gate whose inputs are unchanged
 

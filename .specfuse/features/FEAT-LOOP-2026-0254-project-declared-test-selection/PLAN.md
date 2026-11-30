@@ -5,7 +5,7 @@ slug: project-declared-test-selection
 branch: feat/FEAT-LOOP-2026-0254-project-declared-test-selection
 roadmap_goal: A project whose tests are not Python modules can narrow its per-attempt `tests` gate to the unit's own tests plus the tests its changed paths are known to break, without letting more failures through, by declaring both in its own files.
 autonomy_default: auto
-status: active
+status: done
 planned_cost_usd: 26.75
 ---
 
