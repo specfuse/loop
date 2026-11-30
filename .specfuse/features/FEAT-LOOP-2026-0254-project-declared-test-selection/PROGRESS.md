@@ -29,3 +29,4 @@
 - **FEAT-LOOP-2026-0254/T11**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0254/G1-CLOSE**: Fifth terminal close written with advisory verdict not_met, because the module docstring of tests/test_tiered_verification_e2e.py still states the produces-only rule that definition-of-done clause 8 forbids;
   - note: The operator should either amend clause 8 to name the surfaces it covers (recommended) or have the docstring fixed and amend clause 9 to allow a docstring-only test edit.
+- **FEAT-LOOP-2026-0254/T12**: attempt 1 outcome=passed

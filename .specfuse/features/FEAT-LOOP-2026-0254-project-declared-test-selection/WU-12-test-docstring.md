@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/T12
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 0.25
 produces:
   - tests/test_tiered_verification_e2e.py
@@ -11,6 +11,12 @@ runs_tests:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.34.0
+started_at: 2026-11-30T02:33:33.113882+00:00
+duration_seconds: 52.887
+cost_usd: 0.171093
+input_tokens: 16
+output_tokens: 2705
 ---
 
 # T12 — the tiered-verification test's docstring no longer says the selection is `produces:` only
