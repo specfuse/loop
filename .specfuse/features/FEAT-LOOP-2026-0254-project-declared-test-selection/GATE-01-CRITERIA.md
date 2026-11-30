@@ -351,41 +351,62 @@
 ### T09#1
 
 - **criterion:** A new test class, `TestUnparsableMapIsAConfigError` in
-- **state:** `unverified`
+- **oracle:** TestUnparsableMapIsAConfigError: green in the feature_oracle run; on the pre-T09 pinned loop.py in a temp copy, FAILED (errors=3), MiniYAMLError line 7
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `2`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T09#2
 
 - **criterion:** A file the parser reads keeps today's behaviour: the existing `TestConfigErrors`,
-- **state:** `unverified`
+- **oracle:** TestConfigErrors, TestShowNarrow, TestShippedExampleLoads inside the feature_oracle run (41 tests, exit 0); old test text not diffed
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `2`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T09#3
 
 - **criterion:** `git diff --exit-code HEAD -- specfuse/loop/_miniyaml.py` exits 0, and
-- **state:** `unverified`
+- **oracle:** cmp of _miniyaml.py against the pre-feature pinned build, exit 0 (substitute for git diff, barred here); the four named modules, 105 tests, exit 0
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `2`
 - **covers:** specfuse/loop/loop.py, tests/test_declared_test_selection.py
 
 ### T10#1
 
 - **criterion:** The `.specfuse/verification.yml` comment says the selection is the union of the unit's
+- **oracle:** comment read; runs_tests-only probe narrows, matching it. The git diff non-comment-line check was NOT run (git barred)
+- **kind:** `narrow`
 - **state:** `unverified`
+- **attempt:** `2`
 - **covers:** .specfuse/verification.yml, .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example
 
 ### T10#2
 
 - **criterion:** The example's `test_roots:` comment says paths under these roots (from `produces:` and
-- **state:** `unverified`
+- **oracle:** read of the test_roots comment; sync-scaffold.sh on a temp copy: already in sync (43 files checked), exit 0; cmp of the example mirror, exit 0
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `2`
 - **covers:** .specfuse/verification.yml, .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example
 
 ### T10#3
 
 - **criterion:** Each of these exits 1 (no match), recorded in the RESULT's notes:
-- **state:** `unverified`
+- **oracle:** both greps as written in the criterion: exit 1
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `2`
 - **covers:** .specfuse/verification.yml, .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example
 
 ### T10#4
 
 - **criterion:** `python3 -c "from specfuse.loop import loop; g=[x for x in loop.load_verification()['code'] if x['name']=='tests'][0]; print(g['narrow_command'])"`
-- **state:** `unverified`
+- **oracle:** loader command printed the narrow_command, exit 0; test_scaffold_data_in_sync (with test_changed_file_test_selection) 9 tests exit 0; test_declared_test_selection 41 tests exit 0, run as two commands
+- **kind:** `narrow`
+- **state:** `pass`
+- **attempt:** `2`
 - **covers:** .specfuse/verification.yml, .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example

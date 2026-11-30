@@ -43,3 +43,9 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   CONFIGURATION ERROR naming the file. T09 met that condition, and the third close had to state
   which reading of clause 6 it used for the gate name.
 
+- [FEAT-LOOP-2026-0254/G1-CLOSE] **A "no prose surface still states X" clause is repaired by a
+  repo-wide search, not by the list of places a reviewer saw.** #3654 named two `verification.yml`
+  comments, and T10's criteria grepped only those files. Two docstrings in `loop.py` still stated
+  the old rule, one of them seen by an earlier sweep and not counted, so the fourth close recorded
+  `not_met` again. The repair unit's search covers code comments and docstrings too, and the
+  clause names the surfaces it means.

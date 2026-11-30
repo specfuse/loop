@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0254/G1-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 2
 planned_cost_usd: 6.50
 auto_close_disabled: true
 verdict: not_met
@@ -54,10 +54,10 @@ cumulative_duration_seconds: 1114.517
 cumulative_input_tokens: 156
 cumulative_output_tokens: 124695
 cumulative_attempts: 3
-cost_usd: 0.0
-duration_seconds: 0.0
-input_tokens: 0
-output_tokens: 0
+cost_usd: 1.334358
+duration_seconds: 560.095
+input_tokens: 50
+output_tokens: 39432
 folded_through_re_arm: 4
 model: sonnet
 effort: high
