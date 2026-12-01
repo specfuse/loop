@@ -65,6 +65,25 @@
 # between them must be safe to run concurrently (no shared output files or
 # ports). Anything other than an integer >= 1 is a CONFIGURATION ERROR.
 #
+# `defaults.max_parallel_sessions` (optional, default 1; FEAT-LOOP-2026-0105).
+# How many agent sessions may run at once, written as
+# `max_parallel_sessions: 3` under the top-level `defaults:` block. 1
+# dispatches one work unit at a time. It differs from `defaults.max_parallel`,
+# which runs one gate set's verification gates concurrently, not agent
+# sessions. Above 1, the driver forms a batch from the ready work units (those
+# whose dependencies are met) and runs each member's first attempt at once,
+# each in its own git worktree. A unit joins, in plan order, only when all four
+# rules hold: (1) its type is `implementation` or `qa_*`; (2) no earlier member
+# lists one of its `produces:` paths; (3) none of its `produces:` paths is
+# driver code the running loop imports; (4) if the gate declares a budget, the
+# unit declares `planned_cost_usd` and the unspent budget covers it plus the
+# earlier members' planned costs. Any other unit runs serially, and fewer than
+# two members is not a batch. This setting limits the sessions running at once,
+# not the batch's size. Judging stays serial: in the main tree, one member at a
+# time in plan order, the driver applies the session's diff, verifies and
+# commits. Retries run serially. Anything other than an integer >= 1 is a
+# CONFIGURATION ERROR.
+#
 # PER-GATE `inputs: [<git pathspec>]` (optional, default none;
 # FEAT-LOOP-2026-0253). Opts the gate into the result cache: a per-attempt
 # verification reports `PASS (cached)`, without running the command, when the

@@ -721,6 +721,47 @@ For each gate, in order:
 The final gate has no next gate to plan; `plan-next` instead signals feature
 completion.
 
+**Parallel sessions (FEAT-LOOP-2026-0105).** Off by default. With
+`defaults.max_parallel_sessions` above 1 in `verification.yml` (distinct from
+`defaults.max_parallel`, which parallelizes verification gates), the driver may
+run several agent sessions at once. Only sessions are concurrent; judging stays
+serial.
+
+- **Batches.** From the ready units the driver forms a batch and starts each
+  member's first attempt at once, at most `max_parallel_sessions` running at a
+  time; the setting does not cap the batch's size. Each member gets its own
+  detached worktree of the same `HEAD`, where its pre-dispatch steps run. A
+  member whose `prep` halts leaves the batch and is reached serially. Fewer than
+  two members is not a batch, and no session runs ahead. The driver then walks
+  the units in plan order: it waits for a member's session, applies its diff to
+  the main tree, and parses, verifies and squashes it as in a serial run.
+  Retries, and units outside the batch, run serially in the main tree, after the
+  batch's sessions have finished.
+- **Eligibility.** Checked in plan order: (1) the type is `implementation` or
+  `qa_*`; (2) no earlier member lists one of the unit's `produces:` paths;
+  (3) no `produces:` path is on the driver's own importable surface; (4) when the
+  gate declares a budget, the unit declares `planned_cost_usd` and the unspent
+  budget covers it plus the earlier members' planned costs. A unit that fails is
+  left out; a later unit can still join.
+- **Halts.** When a member blocks or escalates, the driver still judges the
+  other members, then halts. The budget brake never stops a running batch: it
+  stops the next batch from starting, and holds back units outside the batch.
+- **Conflict fallback.** A member's diff that will not apply is discarded. The
+  session's cost is recorded in an `attempt_outcome` with outcome
+  `parallel_apply_conflict`, and the unit is re-dispatched serially as the same
+  attempt, so no attempt is consumed.
+- **Worktrees.** They live outside the working tree, under
+  `$(git rev-parse --git-common-dir)/specfuse-sessions/<run-id>/<unit>`, and are
+  removed when the batch ends. If the run is interrupted or fails with members
+  unjudged, the driver stops their sessions, tries to save each one's changes
+  under `refs/specfuse/attempts/<WU-ID>/1`, and removes the worktrees. A later
+  run removes any that a dead run left behind.
+- **Events.** `parallel_batch` records the `members` and the `excluded` units,
+  each with the rule it failed (`type`, `shared_produces`, `driver_surface` or
+  `budget`). `parallel_batch_finished`, written once every member is judged,
+  records `members`, their `outcomes`, `wall_seconds` and
+  `sum_session_seconds`.
+
 ### Ceremony proportionality
 
 Closing ceremony cost should scale with feature size. A feature whose
