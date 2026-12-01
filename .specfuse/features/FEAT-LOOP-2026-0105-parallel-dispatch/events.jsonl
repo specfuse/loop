@@ -1,0 +1,1 @@
+{"timestamp": "2026-12-01T04:43:55.405261+00:00", "correlation_id": "FEAT-LOOP-2026-0105", "event_type": "driver_build_pinned", "source": "driver", "source_version": "0.34.0", "payload": {"tree": "799444de88f00de2c363fb4d20f7c571a286b157", "path": "/private/var/folders/zc/rgq11x850d78dx_kf1fd4vx80000gn/T/specfuse-pins/799444de88f00de2c363fb4d20f7c571a286b157/specfuse/loop"}}
