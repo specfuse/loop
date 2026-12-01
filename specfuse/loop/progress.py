@@ -10,6 +10,11 @@ once (never through a unit's buffered `wu_events`), rewrites the status file
 no ANSI. While an attempt runs, a heartbeat thread also rewrites the status
 file, so its elapsed time and touched files stay current.
 
+While batched sessions run ahead of the serial walk
+(FEAT-LOOP-2026-0105/T07), the status file also lists them in
+`batch_sessions`, beside the unit being judged. The key is absent when none
+runs, so a serial run's status file is unaffected.
+
 Gates may run in parallel (FEAT-LOOP-2026-0253), so `gate_started` and
 `gate_finished` arrive from worker threads. One lock serialises every write to
 `events.jsonl` and the status file; it is held for a write, never for a gate.
@@ -81,6 +86,8 @@ class _Run:
     started_clock: float = 0.0
     agent_clock: float = 0.0
     files_touched: "list[str]" = field(default_factory=list)
+    # Running batched sessions: wu_id to start time, in start order.
+    batch_sessions: "dict[str, str]" = field(default_factory=dict)
 
 
 _run: "_Run | None" = None
@@ -123,7 +130,7 @@ def write_status(feature_dir: Path, status: dict) -> None:
 def _rewrite_status(stop_reason: "str | None" = None) -> None:
     run = _run
     with _write_lock:
-        write_status(run.feature_dir, {
+        status = {
             "feature": run.feature,
             "wu_id": run.wu_id,
             "attempt": run.attempt,
@@ -136,7 +143,12 @@ def _rewrite_status(stop_reason: "str | None" = None) -> None:
             "elapsed_seconds": round(time.monotonic() - run.started_clock, 3),
             "files_touched": run.files_touched,
             "stop_reason": stop_reason,
-        })
+        }
+        if run.batch_sessions:
+            status["batch_sessions"] = [
+                {"wu_id": wu_id, "started_at": started_at}
+                for wu_id, started_at in run.batch_sessions.items()]
+        write_status(run.feature_dir, status)
 
 
 def _append_event(event_type: str, payload: dict) -> None:
@@ -269,6 +281,24 @@ def agent_session_finished() -> None:
     _rewrite_status()
     _append_event("agent_session_finished", {"attempt": _run.attempt})
     _say(f"agent session finished ({seconds:.1f}s)")
+
+
+def batch_session_started(wu_id: str) -> None:
+    """A batched session began. Called from its worker thread."""
+    if _run is None:
+        return
+    with _write_lock:
+        _run.batch_sessions[wu_id] = _now()
+        _rewrite_status()
+
+
+def batch_session_finished(wu_id: str) -> None:
+    """A batched session ended. Called from its worker thread."""
+    if _run is None:
+        return
+    with _write_lock:
+        _run.batch_sessions.pop(wu_id, None)
+        _rewrite_status()
 
 
 def gate_started(name: str) -> None:

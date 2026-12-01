@@ -1,13 +1,22 @@
 ---
 id: FEAT-LOOP-2026-0105/T07
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/loop.py
   - specfuse/loop/progress.py
   - tests/test_parallel_dispatch_oracle.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-12-01T06:57:19.328166+00:00
+duration_seconds: 923.533
+cost_usd: 0.736544
+input_tokens: 6
+output_tokens: 1305
 ---
 
 # T07 — the progress status names every running session; a batch records its saving

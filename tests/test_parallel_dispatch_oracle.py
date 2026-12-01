@@ -1016,12 +1016,97 @@ class TestNoWorktreeOutlivesRun(_RunCase):
             self._assert_nothing_left(root)
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0105/T07")
-class TestObservable(unittest.TestCase):
+class TestObservable(_RunCase):
     """Clause 8."""
 
+    def _status_path(self, root: Path) -> Path:
+        [fdir] = (root / ".specfuse" / "features").iterdir()
+        return fdir / "work" / "STATUS.json"
+
     def test_clause(self):
-        self.fail("not written yet")
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _scaffold(root, max_parallel_sessions=3)
+            sessions = _Sessions(root, _SESSION_SECONDS)
+            all_running = threading.Barrier(3, timeout=30)
+            all_read = threading.Barrier(3, timeout=30)
+            seen: "dict[str, dict]" = {}
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                all_running.wait()
+                seen[wu.wu_id] = json.loads(
+                    self._status_path(root).read_text())
+                # No session ends before every one has read.
+                all_read.wait()
+                return sessions.dispatch(
+                    wu, failure_note, cost_tracking, cwd=cwd)
+
+            loop.dispatch = dispatch
+            loop.verify = sessions.verify
+            self.assertEqual(loop.run(None, dry_run=False), 0)
+            events = [
+                json.loads(line) for line in
+                (fdir / "events.jsonl").read_text().splitlines()
+                if line.strip()]
+            final = json.loads(self._status_path(root).read_text())
+            os.chdir(self._cwd)
+
+        self.assertEqual(sorted(seen), _UNIT_IDS)
+        for status in seen.values():
+            running = status.get("batch_sessions", [])
+            self.assertEqual(
+                sorted(s["wu_id"] for s in running), _UNIT_IDS)
+            for session in running:
+                self.assertTrue(session["started_at"])
+        self.assertNotIn("batch_sessions", final)
+
+        [finished] = [
+            e for e in events if e["event_type"] == "parallel_batch_finished"]
+        self.assertEqual(finished["correlation_id"], _FEATURE_ID)
+        payload = finished["payload"]
+        self.assertEqual(payload["members"], _UNIT_IDS)
+        self.assertEqual(
+            payload["outcomes"], {uid: "passed" for uid in _UNIT_IDS})
+        expected = 3 * _SESSION_SECONDS
+        self.assertAlmostEqual(
+            payload["sum_session_seconds"], expected, delta=0.1 * expected)
+        self.assertGreaterEqual(payload["wall_seconds"], _SESSION_SECONDS)
+        self.assertLess(
+            payload["wall_seconds"], payload["sum_session_seconds"])
+        # Written once the last member is judged, after its completion.
+        order = [(e["correlation_id"], e["event_type"]) for e in events]
+        self.assertGreater(
+            order.index((_FEATURE_ID, "parallel_batch_finished")),
+            order.index((_UNIT_IDS[2], "task_completed")))
+
+    def test_a_serial_status_file_is_byte_for_byte_unchanged(self):
+        stamp = "2026-01-01T00:00:00+00:00"
+        with integration_workspace() as root:
+            os.chdir(root)
+            _scaffold(root, max_parallel_sessions=None)
+            sessions = _Sessions(root, 0.05)
+            seen: "list[bytes]" = []
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                seen.append(self._status_path(root).read_bytes())
+                return sessions.dispatch(wu, failure_note, cost_tracking)
+
+            loop.dispatch = dispatch
+            loop.verify = sessions.verify
+            with mock.patch.object(loop._progress, "_now", lambda: stamp):
+                self.assertEqual(loop.run(None, dry_run=False), 0)
+            os.chdir(self._cwd)
+
+        self.assertEqual(
+            [re.sub(rb'"elapsed_seconds": [0-9.]+',
+                    b'"elapsed_seconds": 0', data) for data in seen],
+            [('{"feature": "%s", "wu_id": "%s", "attempt": 1, '
+              '"max_attempts": 3, "phase": "agent", "gate": null, '
+              '"gates_running": [], "started_at": "%s", '
+              '"updated_at": "%s", "elapsed_seconds": 0, '
+              '"files_touched": [], "stop_reason": null}\n'
+              % (_FEATURE_ID, uid, stamp, stamp)).encode()
+             for uid in _UNIT_IDS])
 
 
 if __name__ == "__main__":

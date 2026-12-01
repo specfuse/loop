@@ -9753,6 +9753,14 @@ class _SessionBatch:
         self._futures: "dict[str, concurrent.futures.Future]" = {}
         # Every started session, claimed or not.
         self._started: "list[concurrent.futures.Future]" = []
+        # For `parallel_batch_finished`: the launch, each session's own
+        # duration, and which members the serial walk has finished judging.
+        self._launched_at: "dt.datetime | None" = None
+        self._launched_clock = 0.0
+        self._session_seconds: "dict[str, float]" = {}
+        self._walking: "str | None" = None
+        self._judged: "set[str]" = set()
+        self._reported = False
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=limit)
         session = dispatch
         try:
@@ -9781,14 +9789,59 @@ class _SessionBatch:
                 self.close()
                 return
             self.members = [member.wu_id for member in prepared]
+            self._launched_at = dt.datetime.now(dt.timezone.utc)
+            self._launched_clock = time.monotonic()
             for member in prepared:
                 self._futures[member.wu_id] = self._pool.submit(
-                    session, member, None, cost_tracking,
-                    cwd=self._worktrees[member.wu_id])
+                    self._run_session, session, member, cost_tracking,
+                    self._worktrees[member.wu_id])
                 self._started.append(self._futures[member.wu_id])
         except BaseException:
             self.close()
             raise
+
+    def _run_session(self, session, member: "WorkUnit",
+                     cost_tracking: bool, worktree: Path):
+        """One member's session, timed and shown in the progress status.
+
+        Timed here because the walk's `agent_seconds` for a member is only
+        how long it waited for the stored result.
+        """
+        _progress.batch_session_started(member.wu_id)
+        started = time.monotonic()
+        try:
+            return session(member, None, cost_tracking, cwd=worktree)
+        finally:
+            self._session_seconds[member.wu_id] = time.monotonic() - started
+            _progress.batch_session_finished(member.wu_id)
+
+    def walk(self, wu_id: "str | None", events_path: Path,
+             feature_id: str) -> None:
+        """The serial walk moves to *wu_id* (None: it left its units), so the
+        unit it was on is judged. Once every member is, write
+        `parallel_batch_finished`, once."""
+        if self._walking in self.members:
+            self._judged.add(self._walking)
+        self._walking = wu_id
+        if (self._reported or not self.members
+                or len(self._judged) < len(self.members)):
+            return
+        self._reported = True
+        wall_seconds = time.monotonic() - self._launched_clock
+        outcomes: "dict[str, str | None]" = dict.fromkeys(self.members)
+        for event in _progress._events_since(events_path, self._launched_at):
+            unit = event.get("correlation_id")
+            if (unit in outcomes
+                    and event.get("event_type") == "attempt_outcome"):
+                outcomes[unit] = event["payload"]["outcome"]
+        flush_events(events_path, [build_event(
+            "parallel_batch_finished", feature_id, {
+                "members": self.members,
+                "outcomes": outcomes,
+                "wall_seconds": round(wall_seconds, 3),
+                "sum_session_seconds": round(
+                    sum(self._session_seconds.values()), 3),
+            })])
 
     def _prepare(self, wu: "WorkUnit", feature_dir: Path,
                  cfg: dict) -> bool:
@@ -13966,6 +14019,7 @@ def run(
 
         while True:
             if session_batch:  # the previous walk judged all of it
+                session_batch.walk(None, events_path, feature_id)
                 session_batch.close()
                 session_batch = None
             pending = ready(units, done_ids)
@@ -13984,6 +14038,8 @@ def run(
             # Judged one at a time, in plan order; only a batch's attempt-1
             # sessions run ahead of this walk.
             for wu in pending:
+                if session_batch:
+                    session_batch.walk(wu.wu_id, events_path, feature_id)
                 _progress.clear_unit()
                 # Per-gate cost budget brake — halt-between-WUs.
                 # Mirrors MAX_ATTEMPTS' shape (a brake, not an estimator). Fires
