@@ -1,14 +1,23 @@
 ---
 id: FEAT-LOOP-2026-0105/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/loop.py
   - tests/test_parallel_dispatch_oracle.py
 produces_driver_helper:
   - prepare_unit_dispatch
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-12-01T04:55:33.142649+00:00
+duration_seconds: 1141.192
+cost_usd: 0.651358
+input_tokens: 4
+output_tokens: 1170
 ---
 
 # T02 — a batched session gets the same prompt and pre-created files as a serial one

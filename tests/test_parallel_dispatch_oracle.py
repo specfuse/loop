@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -67,7 +68,8 @@ def _unit_file(unit: str) -> str:
     return f"WU-{unit[1:]}-{unit}.md"
 
 
-def _scaffold(root: Path, *, max_parallel_sessions: "int | None") -> Path:
+def _scaffold(root: Path, *, max_parallel_sessions: "int | None",
+              unit_frontmatter: "dict[str, str] | None" = None) -> Path:
     fdir = root / ".specfuse" / "features" / f"{_FEATURE_ID}-{_SLUG}"
     fdir.mkdir(parents=True)
     if max_parallel_sessions is not None:
@@ -112,6 +114,7 @@ def _scaffold(root: Path, *, max_parallel_sessions: "int | None") -> Path:
             f"---\nid: {_FEATURE_ID}/{u}\ntype: implementation\n"
             "model: claude-haiku-4-5-20251001\nstatus: pending\nattempts: 0\n"
             "planned_cost_usd: 1.0\n"
+            f"{(unit_frontmatter or {}).get(u, '')}"
             f"---\n\n# {u}\n\nDo the thing.\n"
         )
     _git(root, "add", ".")
@@ -172,10 +175,15 @@ class _RunCase(unittest.TestCase):
             setattr(loop, name, original)
 
     def _run_gate(self, *, max_parallel_sessions, seconds=0.05,
-                  accepts_cwd=True) -> dict:
+                  accepts_cwd=True, unit_frontmatter=None,
+                  extra_config="") -> dict:
         with integration_workspace() as root:
             os.chdir(root)
-            fdir = _scaffold(root, max_parallel_sessions=max_parallel_sessions)
+            if extra_config:
+                cfg = root / ".specfuse" / "verification.yml"
+                cfg.write_text(cfg.read_text() + extra_config)
+            fdir = _scaffold(root, max_parallel_sessions=max_parallel_sessions,
+                             unit_frontmatter=unit_frontmatter)
             sessions = _Sessions(root, seconds)
             loop.dispatch = (sessions.dispatch if accepts_cwd
                              else sessions.dispatch_without_cwd)
@@ -299,12 +307,109 @@ class TestConcurrentSessions(_RunCase):
         self.assertEqual(result["statuses"], ["done"] * 3)
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0105/T02")
-class TestSamePrompt(unittest.TestCase):
+def _tree_changes(root: Path) -> "dict[str, str]":
+    """Every path in *root* that differs from HEAD, with its contents. Gate
+    logs are left out: their names are timestamps."""
+    paths = set(_git(root, "diff", "--name-only", "HEAD").splitlines())
+    paths.update(_git(
+        root, "ls-files", "--others", "--exclude-standard").splitlines())
+    return {p: (root / p).read_text() for p in sorted(paths)
+            if "/gate-logs/" not in p}
+
+
+def _without_log_stamp(prompt: str) -> str:
+    """A gate report names its log file by the time it ran."""
+    return re.sub(r"\d{8}T\d{12}Z\.log", "<stamp>.log", prompt)
+
+
+class TestSamePrompt(_RunCase):
     """Clause 3."""
 
-    def test_clause(self):
-        self.fail("not written yet")
+    def test_batched_session_gets_the_serial_prompt_and_files(self):
+        cfg = {"probe": [{"name": "probe", "command": "cat README.md"}]}
+        close_id = f"{_FEATURE_ID}/G1-CLOSE"
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _scaffold(root, max_parallel_sessions=2)
+            (fdir / "WU-90-close.md").write_text(
+                f"---\nid: {close_id}\ntype: close-intermediate\n"
+                "model: claude-haiku-4-5-20251001\nstatus: pending\n"
+                "attempts: 0\noracles: [probe]\n---\n\n# Close\n\nClose it.\n")
+            (fdir / "GATE-01-CRITERIA.md").write_text(
+                loop.criteria_state.render_criteria_state([
+                    loop.criteria_state.CriterionStateEntry(
+                        criterion_id="T01#1", criterion="It works.",
+                        oracle=None, kind=None, state="unverified",
+                        proved_at_sha=None, attempt=None)]))
+            _git(root, "add", ".")
+            _git(root, "commit", "-q", "-m", "add close unit")
+            rel = fdir.relative_to(root)
+
+            def load(unit_id, name):
+                return loop.load_wu(rel, {
+                    "id": unit_id, "file": name, "depends_on": []})
+
+            batched: dict = {}
+
+            def batched_dispatch(wu, failure_note, cost_tracking=True, *,
+                                 cwd=None):
+                batched[wu.wu_id] = (wu.body, _tree_changes(Path(cwd)))
+                return _COMPLETE_RESULT
+
+            loop.dispatch = batched_dispatch
+            batch = loop._SessionBatch(
+                [load(close_id, "WU-90-close.md"),
+                 load(_UNIT_IDS[0], _unit_file("T01"))],
+                2, False, rel, cfg)
+            batch.close()
+            self.assertEqual(_tree_changes(root), {})
+
+            serial: dict = {}
+
+            def serial_dispatch(wu, failure_note):
+                serial[wu.wu_id] = (wu.body, _tree_changes(root))
+                return _COMPLETE_RESULT
+
+            wu = load(close_id, "WU-90-close.md")
+            wu.attempts = 1
+            loop.execute_unit_attempt(
+                wu, rel, None, dispatch_fn=serial_dispatch,
+                verify_fn=lambda wu, fd: (True, ""), cost_tracking=False,
+                prerun_cfg=cfg)
+            os.chdir(self._cwd)
+
+        body, files = serial[close_id]
+        self.assertIn("## Captured oracle output (pre-dispatch)", body)
+        self.assertIn("## Re-verification worklist (gate 1)", body)
+        self.assertIn(
+            f"{rel.as_posix()}/{loop.RETROSPECTIVE_FILENAME}", files)
+        self.assertEqual(
+            _without_log_stamp(batched[close_id][0]), _without_log_stamp(body))
+        self.assertEqual(batched[close_id][1], files)
+
+    def test_member_whose_prep_halts_gets_no_session(self):
+        kwargs = {
+            "unit_frontmatter": {"T02": "prep: [broken]\n"},
+            "extra_config": 'broken:\n  - name: boom\n    command: "false"\n',
+        }
+        serial = self._run_gate(max_parallel_sessions=1, **kwargs)
+        batched = self._run_gate(max_parallel_sessions=3, **kwargs)
+
+        def halt_payload(result):
+            [event] = [
+                e for e in result["events"]
+                if e["event_type"] == "attempt_outcome"
+                and e["correlation_id"] == _UNIT_IDS[1]]
+            return {k: event["payload"].get(k)
+                    for k in ("attempt", "outcome", "halt_class", "summary")}
+
+        self.assertEqual(halt_payload(batched), halt_payload(serial))
+        self.assertEqual(halt_payload(batched)["outcome"], "prep_halted")
+        self.assertEqual(batched["statuses"], serial["statuses"])
+        self.assertEqual(batched["rc"], serial["rc"])
+        self.assertEqual(
+            sorted(batched["sessions"].order), [_UNIT_IDS[0], _UNIT_IDS[2]])
+        self.assertLessEqual(batched["sessions"].peak, 2)
 
 
 @unittest.skip("owned by FEAT-LOOP-2026-0105/T03")

@@ -9528,14 +9528,16 @@ class _SessionBatch:
     """Attempt-1 sessions of several work units, run at once
     (FEAT-LOOP-2026-0105/T01).
 
-    Each member gets a detached worktree of the same `HEAD` and its session
-    starts immediately, at most *limit* at a time. Only the sessions are
+    Each member gets a detached worktree of the same `HEAD`, where
+    `prepare_unit_dispatch` runs for it; a member whose `prep` halts is dropped
+    for the serial walk to reach. The remaining sessions start together, at
+    most *limit* at a time, unless fewer than two remain. Only the sessions are
     concurrent: `take` hands one member's stored result to the serial walk,
     after copying that worktree's changes into the main tree.
     """
 
     def __init__(self, members: "list[WorkUnit]", limit: int,
-                 cost_tracking: bool) -> None:
+                 cost_tracking: bool, feature_dir: Path, cfg: dict) -> None:
         self._main = Path(git("rev-parse", "--show-toplevel"))
         self._base = git("rev-parse", "HEAD")
         # Outside the working tree, so the untracked and ignored snapshots of
@@ -9551,14 +9553,48 @@ class _SessionBatch:
                 _git_in(self._main, "worktree", "add", "--detach",
                         str(path), self._base)
                 self._worktrees[wu.wu_id] = path
+            # Every member is prepared before any session starts: preparing
+            # changes the process's working directory.
+            prepared: "list[WorkUnit]" = []
             for wu in members:
-                # A copy: the walk mutates the unit while sessions run.
-                self._futures[wu.wu_id] = self._pool.submit(
-                    session, _dataclass_replace(wu), None, cost_tracking,
-                    cwd=self._worktrees[wu.wu_id])
+                # A copy: preparing appends to the body, and the walk mutates
+                # the unit while sessions run.
+                member = _dataclass_replace(wu, attempts=1)
+                if self._prepare(member, feature_dir, cfg):
+                    prepared.append(member)
+                else:
+                    self._remove_worktree(self._worktrees.pop(wu.wu_id))
+            if len(prepared) < 2:
+                self.close()
+                return
+            for member in prepared:
+                self._futures[member.wu_id] = self._pool.submit(
+                    session, member, None, cost_tracking,
+                    cwd=self._worktrees[member.wu_id])
         except BaseException:
             self.close()
             raise
+
+    def _prepare(self, wu: "WorkUnit", feature_dir: Path,
+                 cfg: dict) -> bool:
+        """Run the pre-dispatch steps for *wu* inside its worktree; False when
+        its `prep` halted."""
+        previous = os.getcwd()
+        if feature_dir.is_absolute():
+            feature_dir = (self._worktrees[wu.wu_id]
+                           / feature_dir.resolve().relative_to(self._main))
+        os.chdir(self._worktrees[wu.wu_id])
+        try:
+            return not prepare_unit_dispatch(wu, feature_dir, cfg)["halted"]
+        finally:
+            os.chdir(previous)
+
+    def _remove_worktree(self, path: Path) -> None:
+        subprocess.run(
+            ["git", "-C", str(self._main), "worktree", "remove",
+             "--force", str(path)],
+            capture_output=True, text=True, check=False,
+            env=child_env_without_pin_marker())
 
     def take(self, wu_id: str):
         """A `dispatch_fn` serving *wu_id*'s batched session, once; None when
@@ -9579,17 +9615,13 @@ class _SessionBatch:
         """Wait for running sessions, then remove every worktree."""
         self._pool.shutdown(wait=True, cancel_futures=True)
         for path in self._worktrees.values():
-            subprocess.run(
-                ["git", "-C", str(self._main), "worktree", "remove",
-                 "--force", str(path)],
-                capture_output=True, text=True, check=False,
-                env=child_env_without_pin_marker())
+            self._remove_worktree(path)
         self._worktrees.clear()
         shutil.rmtree(self._root, ignore_errors=True)
 
 
 def _form_session_batch(pending: "list[WorkUnit]", cfg: dict,
-                        cost_tracking: bool) -> "_SessionBatch | None":
+                        cost_tracking: bool, feature_dir: Path) -> "_SessionBatch | None":
     """Start a batch over the ready frontier, or None to walk it serially."""
     limit = resolve_max_parallel_sessions(cfg)
     if limit < 2 or not _accepts_cwd(dispatch):
@@ -9597,7 +9629,7 @@ def _form_session_batch(pending: "list[WorkUnit]", cfg: dict,
     members = [u for u in pending if u.type == "implementation"]
     if len(members) < 2:
         return None
-    return _SessionBatch(members, limit, cost_tracking)
+    return _SessionBatch(members, limit, cost_tracking, feature_dir, cfg)
 
 
 def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
@@ -9620,6 +9652,32 @@ def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
             payload["selection"] = gr["selection"]
         events.append(build_event("gate_result", wu.wu_id, payload))
     return events
+
+
+def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
+    """Do everything that precedes a unit's session, in the working directory.
+
+    Runs the declared `prep`/`oracles`, appends the oracle capture to
+    `wu.body`, pre-creates the dispatch skeleton and appends the
+    re-verification worklist. Returns `run_pre_dispatch`'s outcome dict; when
+    it is halted, nothing after `prep` ran. The serial path and the batch
+    launcher both call this, so their sessions get the same prompt and files.
+    """
+    # Deferred: both modules import this one.
+    from specfuse.loop.prerun import run_pre_dispatch
+    from specfuse.loop.prerun_capture import format_oracle_capture
+
+    prerun_outcome = run_pre_dispatch(wu, feature_dir, cfg)
+    if prerun_outcome["halted"]:
+        return prerun_outcome
+    oracle_section = format_oracle_capture(prerun_outcome["oracle_results"])
+    if oracle_section:
+        wu.body = wu.body + "\n\n" + oracle_section
+    precreate_dispatch_skeleton(wu, feature_dir)
+    worklist_section = format_reverification_worklist(wu, feature_dir)
+    if worklist_section:
+        wu.body = wu.body + "\n\n" + worklist_section
+    return prerun_outcome
 
 
 def execute_unit_attempt(
@@ -9689,27 +9747,14 @@ def execute_unit_attempt(
     cfg=None)` with no `gate_file` parameter and no `**kwargs`, so it is left
     untouched.
 
-    Deferred imports (not module-level): `specfuse.loop.prerun` imports
-    `_run_gate_set` from this module, so importing it at module load time
-    would be circular. Imported here, at call time, instead.
     """
-    from specfuse.loop.prerun import run_pre_dispatch
-    from specfuse.loop.prerun_capture import format_oracle_capture
-
     cfg = prerun_cfg if prerun_cfg is not None else load_verification()
-    prerun_outcome = run_pre_dispatch(wu, feature_dir, cfg)
+    prerun_outcome = prepare_unit_dispatch(wu, feature_dir, cfg)
     if prerun_outcome["halted"]:
         return "prep_halted", prerun_outcome, None
-    oracle_section = format_oracle_capture(prerun_outcome["oracle_results"])
-    if oracle_section:
-        wu.body = wu.body + "\n\n" + oracle_section
 
     if verify_fn is None:
         verify_fn = verify
-    precreate_dispatch_skeleton(wu, feature_dir)
-    worklist_section = format_reverification_worklist(wu, feature_dir)
-    if worklist_section:
-        wu.body = wu.body + "\n\n" + worklist_section
     _progress.agent_session_started()
     _agent_t0 = time.monotonic()
     try:
@@ -13620,7 +13665,8 @@ def run(
             if not pending:
                 break
             if not dry_run:
-                session_batch = _form_session_batch(pending, cfg, cost_tracking)
+                session_batch = _form_session_batch(
+                    pending, cfg, cost_tracking, feature_dir)
             # Judged one at a time, in plan order; only a batch's attempt-1
             # sessions run ahead of this walk.
             for wu in pending:
