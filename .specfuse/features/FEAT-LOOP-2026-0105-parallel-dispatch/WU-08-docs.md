@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0105/T08
 type: implementation
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 1.50
 produces:
@@ -31,8 +31,8 @@ difference in the RESULT's notes).
   describes the dispatch loop: batches, eligibility, the halt rule (the batch finishes first;
   the budget brake stops the next batch), the conflict fallback, where worktrees live, and the
   `parallel_batch` / `parallel_batch_finished` events.
-- The validation half of clause 9 (a bad value is a CONFIGURATION ERROR) is T01's resolver and
-  lives in code; check it exists and say so, do not implement it here.
+- The validation half of clause 9 (a bad value is a CONFIGURATION ERROR) is T09's check in
+  `order_gate_set` and lives in code; check it exists and say so, do not implement it here.
 
 **Acceptance criteria.**
 

@@ -129,13 +129,16 @@ gates:
       - id: FEAT-LOOP-2026-0105/T05
         file: WU-05-halt-mid-batch.md
         depends_on: [FEAT-LOOP-2026-0105/T03, FEAT-LOOP-2026-0105/T04, FEAT-LOOP-2026-0105/T06]
+      - id: FEAT-LOOP-2026-0105/T09
+        file: WU-09-sessions-config-error.md
+        depends_on: [FEAT-LOOP-2026-0105/T01]
       - id: FEAT-LOOP-2026-0105/T08
         file: WU-08-docs.md
-        depends_on: [FEAT-LOOP-2026-0105/T04, FEAT-LOOP-2026-0105/T05]
+        depends_on: [FEAT-LOOP-2026-0105/T04, FEAT-LOOP-2026-0105/T05, FEAT-LOOP-2026-0105/T09]
       # --- closing sequence: single terminal close (single-gate feature) ---
       - id: FEAT-LOOP-2026-0105/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0105/T01, FEAT-LOOP-2026-0105/T02, FEAT-LOOP-2026-0105/T03, FEAT-LOOP-2026-0105/T04, FEAT-LOOP-2026-0105/T05, FEAT-LOOP-2026-0105/T06, FEAT-LOOP-2026-0105/T07, FEAT-LOOP-2026-0105/T08]
+        depends_on: [FEAT-LOOP-2026-0105/T01, FEAT-LOOP-2026-0105/T02, FEAT-LOOP-2026-0105/T03, FEAT-LOOP-2026-0105/T04, FEAT-LOOP-2026-0105/T05, FEAT-LOOP-2026-0105/T06, FEAT-LOOP-2026-0105/T07, FEAT-LOOP-2026-0105/T08, FEAT-LOOP-2026-0105/T09]
 ```
 
 ## Post-merge checklist
