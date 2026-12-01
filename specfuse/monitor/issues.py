@@ -126,6 +126,17 @@ class TruncatedListingError(RuntimeError):
     """
 
 
+class FindingListingError(RuntimeError):
+    """Raised when ``gh issue list`` fails or prints no listing (#3661).
+
+    A failed lookup is not "no existing issue": reading it that way filed a
+    new issue for every fingerprint that already had one, once per cycle,
+    for as long as the listing kept failing. A missed filing is retried next
+    cycle; a duplicate needs a person to clean up. The message carries what
+    ``gh`` printed to stderr.
+    """
+
+
 MESSAGES_CAP = 50
 
 
@@ -322,13 +333,27 @@ def _list_findings(runner: Callable, repo: str, *, limit: int, now: float) -> li
         ],
         check=False,
     )
+    stderr = (getattr(result, "stderr", "") or "").strip()
     if result.returncode != 0 or not result.stdout:
-        return []
+        raise FindingListingError(
+            f"gh issue list exited {result.returncode} with "
+            f"{'no output' if not result.stdout else 'output'}: {stderr or '(no stderr)'}"
+        )
     try:
         rows = json.loads(result.stdout)
-    except ValueError:
-        return []
-    return [r for r in rows if _closed_within(r, bound)]
+    except ValueError as exc:
+        raise FindingListingError(f"gh issue list printed output that is not JSON: {exc}") from exc
+    if not isinstance(rows, list):
+        raise FindingListingError(
+            f"gh issue list printed JSON that is not a list of issues: {type(rows).__name__}"
+        )
+    return [r for r in rows if isinstance(r, dict) and _closed_within(r, bound)]
+
+
+def _match_rank(issue: dict) -> tuple:
+    closed = str(issue.get("state", "OPEN")).upper() == "CLOSED"
+    number = _to_int(str(issue.get("number", "")))
+    return (closed, number if number is not None else math.inf)
 
 
 def find_finding_issue(
@@ -347,14 +372,19 @@ def find_finding_issue(
     Filters client-side over `gh issue list`'s output rather than passing the
     marker to `--search` (see the module docstring). Raises
     `TruncatedListingError` when the returned row count equals `limit` and
-    none of them matched, since that page is not proof of absence.
+    none of them matched, since that page is not proof of absence, and
+    `FindingListingError` when the listing itself failed (#3661). When
+    several rows carry the marker, an open one wins, then the oldest.
     """
     now = time.time() if now is None else now
     issues = _list_findings(runner, repo, limit=limit, now=now)
     marker = _marker(fingerprint)
-    for issue in issues:
-        if marker in issue.get("body", ""):
-            return issue
+    matches = [issue for issue in issues if marker in issue.get("body", "")]
+    if matches:
+        # #3661: duplicates can exist. `gh issue list` orders newest first,
+        # so the first match was whichever copy was filed last. Prefer an
+        # open issue, then the oldest, so the choice does not follow that order.
+        return min(matches, key=_match_rank)
     if len(issues) >= limit:
         raise TruncatedListingError(
             f"gh issue list returned {len(issues)} rows (--limit {limit}) with no "
