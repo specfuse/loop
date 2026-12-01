@@ -1,14 +1,23 @@
 ---
 id: FEAT-LOOP-2026-0105/T06
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/loop.py
   - tests/test_parallel_dispatch_oracle.py
 produces_driver_helper:
   - sweep_session_worktrees
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-12-01T06:40:57.852009+00:00
+duration_seconds: 980.995
+cost_usd: 0.691997
+input_tokens: 6
+output_tokens: 1698
 ---
 
 # T06 — session worktrees live outside the tree and never outlive a run

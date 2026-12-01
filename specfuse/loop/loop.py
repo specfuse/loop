@@ -60,7 +60,9 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import types
+import uuid
 from dataclasses import dataclass, field, replace as _dataclass_replace
 from pathlib import Path
 
@@ -9634,6 +9636,93 @@ def apply_session_diff(worktree: Path, base: str, main: Path) -> bool:
     return True
 
 
+#: Under the git common dir: outside every working tree, so the untracked and
+#: ignored snapshots of the main tree never list a session's files.
+_SESSIONS_DIRNAME = "specfuse-sessions"
+#: Held in a run's directory while its driver lives. The common dir is shared
+#: by every linked worktree, so one tree's driver lock does not cover it.
+_SESSION_OWNER_LOCK = ".owner.lock"
+
+
+def _session_worktree_root(main: Path) -> Path:
+    common = _git_in(main, "rev-parse", "--git-common-dir").strip()
+    return (main / common).resolve() / _SESSIONS_DIRNAME
+
+
+def _remove_session_worktree(main: Path, path: Path) -> str:
+    """`git worktree remove --force`; return git's error, "" on success."""
+    done = subprocess.run(
+        ["git", "-C", str(main), "worktree", "remove", "--force", str(path)],
+        capture_output=True, text=True, check=False,
+        env=child_env_without_pin_marker())
+    if done.returncode == 0:
+        return ""
+    return done.stderr.strip() or "git worktree remove failed"
+
+
+def _prune_worktrees(main: Path) -> None:
+    subprocess.run(
+        ["git", "-C", str(main), "worktree", "prune"],
+        capture_output=True, text=True, check=False,
+        env=child_env_without_pin_marker())
+
+
+def _discard_session_run_dir(run_dir: Path, lock) -> None:
+    """Release *lock*, then drop the run's directory and the sessions
+    directory, each only if nothing else is left in it."""
+    lock.close()
+    with contextlib.suppress(OSError):
+        (run_dir / _SESSION_OWNER_LOCK).unlink()
+    for directory in (run_dir, run_dir.parent):
+        with contextlib.suppress(OSError):
+            directory.rmdir()
+
+
+def sweep_session_worktrees(main: "Path | None" = None) -> "list[Path]":
+    """Remove the session worktrees a dead run left behind, printing one line
+    per removal; return the paths removed (FEAT-LOOP-2026-0105/T06).
+
+    Only a worktree this repository registers at
+    `specfuse-sessions/<run-id>/<unit>` is touched. A run whose owner lock is
+    held belongs to a live driver in a linked worktree and is left alone.
+    """
+    try:
+        main = main or Path(_git_in(
+            Path.cwd(), "rev-parse", "--show-toplevel").strip())
+        sessions = _session_worktree_root(main)
+        listing = _git_in(main, "worktree", "list", "--porcelain")
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    runs: "dict[Path, list[Path]]" = {}
+    for line in listing.splitlines():
+        if line.startswith("worktree "):
+            path = Path(line.removeprefix("worktree ")).resolve()
+            if path.parent.parent == sessions:
+                runs.setdefault(path.parent, []).append(path)
+    removed: "list[Path]" = []
+    for run_dir, paths in sorted(runs.items()):
+        try:
+            lock = _filelock.acquire_tree_lock(run_dir, _SESSION_OWNER_LOCK)
+        except BlockingIOError:
+            continue
+        for path in paths:
+            error = _remove_session_worktree(main, path)
+            if error:
+                print(f"could not remove stale session worktree {path}: "
+                      f"{error}", file=sys.stderr)
+            else:
+                print(f"removed stale session worktree {path}")
+                removed.append(path)
+        _discard_session_run_dir(run_dir, lock)
+    if runs:
+        _prune_worktrees(main)
+    return removed
+
+
+class BatchSessionError(RuntimeError):
+    """A batched session raised instead of returning a result."""
+
+
 class _SessionBatch:
     """Attempt-1 sessions of several work units, run at once
     (FEAT-LOOP-2026-0105/T01).
@@ -9651,9 +9740,9 @@ class _SessionBatch:
         self._cost_tracking = cost_tracking
         self._main = Path(git("rev-parse", "--show-toplevel"))
         self._base = git("rev-parse", "HEAD")
-        # Outside the working tree, so the untracked and ignored snapshots of
-        # the main tree never see a session's files.
-        self._root = Path(tempfile.mkdtemp(prefix="specfuse-sessions-"))
+        self._root = (_session_worktree_root(self._main)
+                      / f"{os.getpid()}-{uuid.uuid4().hex[:8]}")
+        self._owner_lock = None
         self._worktrees: dict[str, Path] = {}
         # The units whose sessions started; empty when no batch formed.
         self.members: "list[str]" = []
@@ -9667,11 +9756,14 @@ class _SessionBatch:
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=limit)
         session = dispatch
         try:
-            for index, wu in enumerate(members):
-                path = self._root / str(index)
+            self._owner_lock = _filelock.acquire_tree_lock(
+                self._root, _SESSION_OWNER_LOCK)
+            for wu in members:
+                path = self._root / re.sub(r"[^A-Za-z0-9._-]+", "-", wu.wu_id)
+                # Recorded first, so `close` also removes a half-made one.
+                self._worktrees[wu.wu_id] = path
                 _git_in(self._main, "worktree", "add", "--detach",
                         str(path), self._base)
-                self._worktrees[wu.wu_id] = path
             # Every member is prepared before any session starts: preparing
             # changes the process's working directory.
             prepared: "list[WorkUnit]" = []
@@ -9713,11 +9805,12 @@ class _SessionBatch:
             os.chdir(previous)
 
     def _remove_worktree(self, path: Path) -> None:
-        subprocess.run(
-            ["git", "-C", str(self._main), "worktree", "remove",
-             "--force", str(path)],
-            capture_output=True, text=True, check=False,
-            env=child_env_without_pin_marker())
+        error = _remove_session_worktree(self._main, path)
+        if error and path.exists():
+            # This batch made it, so deleting what git would not is safe.
+            print(f"removing session worktree {path} by hand: {error}",
+                  file=sys.stderr)
+            shutil.rmtree(path, ignore_errors=True)
 
     def take(self, wu_id: str, on_conflict):
         """A `dispatch_fn` serving *wu_id*'s batched session, once; None when
@@ -9732,7 +9825,12 @@ class _SessionBatch:
             return None
 
         def _stored_session(wu, failure_note):
-            result = future.result()
+            try:
+                result = future.result()
+            except Exception as exc:
+                raise BatchSessionError(
+                    f"the batched session of {wu_id} raised "
+                    f"{type(exc).__name__}: {exc}") from exc
             if apply_session_diff(self._worktrees[wu_id],
                                   self._start_trees[wu_id], self._main):
                 return result
@@ -9749,11 +9847,16 @@ class _SessionBatch:
 
     def close(self) -> None:
         """Wait for running sessions, then remove every worktree."""
-        self._pool.shutdown(wait=True, cancel_futures=True)
-        for path in self._worktrees.values():
-            self._remove_worktree(path)
-        self._worktrees.clear()
-        shutil.rmtree(self._root, ignore_errors=True)
+        try:
+            self._pool.shutdown(wait=True, cancel_futures=True)
+        finally:
+            for path in self._worktrees.values():
+                self._remove_worktree(path)
+            self._worktrees.clear()
+            _prune_worktrees(self._main)
+            if self._owner_lock is not None:
+                _discard_session_run_dir(self._root, self._owner_lock)
+                self._owner_lock = None
 
 
 def record_apply_conflict(wu: "WorkUnit", attempt: int, cum_usage: dict,
@@ -13676,6 +13779,7 @@ def run(
             )
             return 1
         require_git_ready()
+        sweep_session_worktrees()
         # --prepare / --prepare-only: create the feature branch + commit the
         # folder up front so the guards below pass (the do-it-for-me path
         # draft-feature can't take). --prepare-only stops after, so you can
@@ -15950,6 +16054,10 @@ def run(
             "manually or re-run the loop.",
             file=sys.stderr,
         )
+        return 1
+    except BatchSessionError as exc:
+        traceback.print_exception(exc.__cause__)
+        print(f"\nloop.py: {exc} — halting the gate.", file=sys.stderr)
         return 1
     finally:
         if session_batch:  # a halt left the walk with the batch open

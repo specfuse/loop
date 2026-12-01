@@ -15,6 +15,8 @@ A skipped class names the work unit that owns its clause.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -856,12 +858,162 @@ class TestHaltFinishesBatch(unittest.TestCase):
         self.fail("not written yet")
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0105/T06")
-class TestNoWorktreeOutlivesRun(unittest.TestCase):
+def _sessions_dir(root: Path) -> Path:
+    return (root / _git(root, "rev-parse", "--git-common-dir")
+            ).resolve() / "specfuse-sessions"
+
+
+def _registered_worktrees(root: Path) -> "list[Path]":
+    return [Path(line.removeprefix("worktree ")).resolve()
+            for line in _git(root, "worktree", "list", "--porcelain"
+                             ).splitlines()
+            if line.startswith("worktree ")]
+
+
+class TestNoWorktreeOutlivesRun(_RunCase):
     """Clause 7."""
 
-    def test_clause(self):
-        self.fail("not written yet")
+    def _assert_nothing_left(self, root: Path) -> None:
+        self.assertEqual(_registered_worktrees(root), [root.resolve()])
+        sessions = _sessions_dir(root)
+        self.assertEqual(
+            list(sessions.iterdir()) if sessions.exists() else [], [])
+        branches = set(_git(
+            root, "branch", "--list", "--format=%(refname:short)"
+        ).splitlines())
+        self.assertLessEqual(branches, {"main", _BRANCH})
+
+    def test_after_each_oracle_class_run(self):
+        original = integration_workspace
+        checked: "list[str]" = []
+
+        @contextlib.contextmanager
+        def checking_workspace():
+            with original() as root:
+                yield root
+                self._assert_nothing_left(root)
+                checked.append(str(root))
+
+        for case in (
+            TestOffMeansUnchanged("test_key_absent_runs_serially"),
+            TestConcurrentSessions(
+                "test_three_units_run_at_once_and_land_one_at_a_time"),
+            TestSamePrompt(
+                "test_batched_session_gets_the_serial_prompt_and_files"),
+            TestSamePrompt("test_member_whose_prep_halts_gets_no_session"),
+            TestDiffApply("test_untracked"),
+            TestDiffApply("test_conflict_falls_back_to_one_serial_run"),
+            TestEligibility("test_budget"),
+        ):
+            with self.subTest(case=case.id()):
+                before = len(checked)
+                with mock.patch.dict(
+                        globals(),
+                        {"integration_workspace": checking_workspace}):
+                    outcome = unittest.TestResult()
+                    case.run(outcome)
+                self.assertEqual(
+                    [text for _, text in outcome.errors + outcome.failures],
+                    [])
+                self.assertGreater(len(checked), before)
+
+    def test_member_worktrees_live_under_the_git_common_dir(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _scaffold(root, max_parallel_sessions=3)
+            branches = _git(root, "branch", "--list")
+            sessions = _Sessions(root, 0.05)
+            seen: "list[tuple[Path, str]]" = []
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                result = sessions.dispatch(
+                    wu, failure_note, cost_tracking, cwd=cwd)
+                seen.append((Path(cwd).resolve(),
+                             _git(root, "status", "--porcelain",
+                                  "--untracked-files=all", "--ignored")))
+                return result
+
+            loop.dispatch = dispatch
+            loop.verify = sessions.verify
+            self.assertEqual(loop.run(None, dry_run=False), 0)
+
+            self.assertEqual(len(seen), 3)
+            parent = _sessions_dir(root)
+            for path, status in seen:
+                self.assertEqual(path.parent.parent, parent)
+                self.assertNotIn("specfuse-sessions", status)
+            self.assertEqual(
+                sorted(_git(root, "branch", "--list").replace("*", " ").split()),
+                sorted([*branches.replace("*", " ").split(), _BRANCH]))
+            self._assert_nothing_left(root)
+            os.chdir(self._cwd)
+
+    def test_a_raising_session_is_reported_and_leaves_nothing(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _scaffold(root, max_parallel_sessions=3)
+            sessions = _Sessions(root, 0.05)
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                result = sessions.dispatch(
+                    wu, failure_note, cost_tracking, cwd=cwd)
+                if wu.wu_id == _UNIT_IDS[1]:
+                    raise RuntimeError("session blew up")
+                return result
+
+            loop.dispatch = dispatch
+            loop.verify = sessions.verify
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                rc = loop.run(None, dry_run=False)
+
+            self.assertNotEqual(rc, 0)
+            self.assertIn("RuntimeError: session blew up", stderr.getvalue())
+            self.assertIn(_UNIT_IDS[1], stderr.getvalue())
+            self._assert_nothing_left(root)
+            os.chdir(self._cwd)
+
+    def test_a_stale_worktree_is_removed_at_start_up_and_named(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _scaffold(root, max_parallel_sessions=3)
+            stale = _sessions_dir(root) / "dead-run" / "T01"
+            _git(root, "worktree", "add", "-q", "--detach", str(stale))
+            (stale / "leftover.txt").write_text("from a killed run\n")
+            sessions = _Sessions(root, 0.05)
+            loop.dispatch = sessions.dispatch
+            loop.verify = sessions.verify
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                self.assertEqual(loop.run(None, dry_run=False), 0)
+
+            self.assertEqual(
+                [line for line in stdout.getvalue().splitlines()
+                 if line.startswith("removed stale session worktree")],
+                [f"removed stale session worktree {stale}"])
+            self.assertFalse(stale.exists())
+            self._assert_nothing_left(root)
+            os.chdir(self._cwd)
+
+    def test_the_sweep_leaves_other_worktrees_and_live_runs(self):
+        with integration_workspace() as root:
+            live_run = _sessions_dir(root) / "live-run"
+            live = live_run / "T01"
+            other = root.parent / f"{root.name}-other"
+            _git(root, "worktree", "add", "-q", "--detach", str(live))
+            _git(root, "worktree", "add", "-q", "--detach", str(other))
+            lock = loop._filelock.acquire_tree_lock(live_run, ".owner.lock")
+            try:
+                self.assertEqual(loop.sweep_session_worktrees(root), [])
+                self.assertTrue(live.exists())
+            finally:
+                lock.close()
+            try:
+                self.assertEqual(loop.sweep_session_worktrees(root), [live])
+                self.assertTrue(other.exists())
+            finally:
+                _git(root, "worktree", "remove", "--force", str(other))
+            self._assert_nothing_left(root)
 
 
 @unittest.skip("owned by FEAT-LOOP-2026-0105/T07")
