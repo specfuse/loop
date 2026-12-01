@@ -19,10 +19,12 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests._loop_loader import load_loop
 from tests._workspace import integration_workspace
@@ -68,8 +70,26 @@ def _unit_file(unit: str) -> str:
     return f"WU-{unit[1:]}-{unit}.md"
 
 
+def _batch_payloads(result: dict) -> "list[dict]":
+    return [e["payload"] for e in result["events"]
+            if e["event_type"] == "parallel_batch"]
+
+
+def _unit_frontmatter(unit: str, overrides: str) -> str:
+    """The fixture unit's frontmatter, each key in *overrides* replaced."""
+    defaults = (
+        f"id: {_FEATURE_ID}/{unit}\ntype: implementation\n"
+        "model: claude-haiku-4-5-20251001\nstatus: pending\nattempts: 0\n"
+        "planned_cost_usd: 1.0\n")
+    replaced = set(re.findall(r"^(\w+):", overrides, re.MULTILINE))
+    return "".join(
+        line for line in defaults.splitlines(keepends=True)
+        if line.split(":", 1)[0] not in replaced) + overrides
+
+
 def _scaffold(root: Path, *, max_parallel_sessions: "int | None",
-              unit_frontmatter: "dict[str, str] | None" = None) -> Path:
+              unit_frontmatter: "dict[str, str] | None" = None,
+              gate_budget: "float | None" = None) -> Path:
     fdir = root / ".specfuse" / "features" / f"{_FEATURE_ID}-{_SLUG}"
     fdir.mkdir(parents=True)
     if max_parallel_sessions is not None:
@@ -107,14 +127,13 @@ def _scaffold(root: Path, *, max_parallel_sessions: "int | None",
         f"{graph}"
         "```\n"
     )
+    budget = ("" if gate_budget is None
+              else f"cost_budget_usd: {gate_budget}\n")
     (fdir / "GATE-01.md").write_text(
-        "---\ngate: 1\nstatus: open\n---\n\n# Gate 1\n")
+        f"---\ngate: 1\nstatus: open\n{budget}---\n\n# Gate 1\n")
     for u in _UNITS:
         (fdir / _unit_file(u)).write_text(
-            f"---\nid: {_FEATURE_ID}/{u}\ntype: implementation\n"
-            "model: claude-haiku-4-5-20251001\nstatus: pending\nattempts: 0\n"
-            "planned_cost_usd: 1.0\n"
-            f"{(unit_frontmatter or {}).get(u, '')}"
+            f"---\n{_unit_frontmatter(u, (unit_frontmatter or {}).get(u, ''))}"
             f"---\n\n# {u}\n\nDo the thing.\n"
         )
     _git(root, "add", ".")
@@ -134,18 +153,24 @@ class _Sessions:
         self.peak = 0
         self.order: list[str] = []
         self.worktree_counts: list[int] = []
+        self.running_at_start: "dict[str, int]" = {}
 
     def _session(self, wu, base: Path) -> str:
         with self.lock:
             self.running += 1
             self.peak = max(self.peak, self.running)
             self.order.append(wu.wu_id)
+            self.running_at_start[wu.wu_id] = self.running
             self.worktree_counts.append(_worktree_count(self.root))
         try:
             unit = wu.wu_id.split("/")[-1].lower()
             target = base / "src" / f"{unit}.py"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(f"# deliverable for {wu.wu_id}\n")
+            for declared in wu.produces:
+                path = base / declared
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"# by {wu.wu_id}\n")
             time.sleep(self.seconds)
         finally:
             with self.lock:
@@ -176,14 +201,15 @@ class _RunCase(unittest.TestCase):
 
     def _run_gate(self, *, max_parallel_sessions, seconds=0.05,
                   accepts_cwd=True, unit_frontmatter=None,
-                  extra_config="") -> dict:
+                  extra_config="", gate_budget=None) -> dict:
         with integration_workspace() as root:
             os.chdir(root)
             if extra_config:
                 cfg = root / ".specfuse" / "verification.yml"
                 cfg.write_text(cfg.read_text() + extra_config)
             fdir = _scaffold(root, max_parallel_sessions=max_parallel_sessions,
-                             unit_frontmatter=unit_frontmatter)
+                             unit_frontmatter=unit_frontmatter,
+                             gate_budget=gate_budget)
             sessions = _Sessions(root, seconds)
             loop.dispatch = (sessions.dispatch if accepts_cwd
                              else sessions.dispatch_without_cwd)
@@ -697,12 +723,129 @@ class TestDiffApply(unittest.TestCase):
         self.assertEqual(shared, "edited by T02")
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0105/T04")
-class TestEligibility(unittest.TestCase):
-    """Clause 5."""
+class TestEligibility(_RunCase):
+    """Clause 5. T01 and T03 always qualify; each rule is shown on T02, with a
+    control that differs in one field and is admitted."""
 
-    def test_clause(self):
-        self.fail("not written yet")
+    def _assert_rule(self, reason: str, failing: str, admitted: str,
+                     *, budget: "float | None" = None) -> None:
+        kwargs = {"max_parallel_sessions": 3, "seconds": 0.5,
+                  "gate_budget": budget}
+        first = "produces:\n  - src/t01.py\n"
+
+        left_out = self._run_gate(
+            unit_frontmatter={"T01": first, "T02": failing}, **kwargs)
+        self.assertEqual(left_out["rc"], 0)
+        self.assertEqual(
+            _batch_payloads(left_out),
+            [{"members": [_UNIT_IDS[0], _UNIT_IDS[2]],
+              "excluded": [{"wu_id": _UNIT_IDS[1], "reason": reason}]}])
+        self.assertEqual(
+            left_out["sessions"].running_at_start[_UNIT_IDS[1]], 1)
+        self.assertEqual(left_out["sessions"].peak, 2)
+        self.assertEqual(len(left_out["sessions"].order), 3)
+
+        control = self._run_gate(
+            unit_frontmatter={"T01": first, "T02": admitted}, **kwargs)
+        self.assertEqual(control["rc"], 0)
+        self.assertEqual(
+            _batch_payloads(control),
+            [{"members": _UNIT_IDS, "excluded": []}])
+        self.assertEqual(control["sessions"].peak, 3)
+
+    def test_type(self):
+        self._assert_rule("type", "type: docs\n", "type: qa_execution\n")
+
+    def test_shared_produces(self):
+        self._assert_rule(
+            "shared_produces",
+            "produces:\n  - src/t01.py\n",
+            "produces:\n  - src/t02.py\n")
+
+    def test_driver_surface(self):
+        # Squashing a driver path halts an unpinned run for a restart; a
+        # pinned process records the edit and carries on.
+        with mock.patch.dict(os.environ, {loop.PINNED_BUILD_ENV_VAR: "x"}):
+            self._assert_rule(
+                "driver_surface",
+                "produces:\n  - specfuse/loop/helper.py\n",
+                "produces:\n  - specfuse/other/helper.py\n")
+
+    def test_budget(self):
+        self._assert_rule(
+            "budget", "planned_cost_usd: 9.0\n", "planned_cost_usd: 1.0\n",
+            budget=5.0)
+
+    def test_one_eligible_unit_forms_no_batch(self):
+        result = self._run_gate(
+            max_parallel_sessions=3,
+            unit_frontmatter={"T02": "type: docs\n", "T03": "type: docs\n"})
+
+        self.assertEqual(result["rc"], 0)
+        self.assertEqual(_batch_payloads(result), [])
+        self.assertEqual(result["sessions"].peak, 1)
+        self.assertEqual(set(result["sessions"].worktree_counts), {1})
+
+
+class TestSelectParallelBatch(unittest.TestCase):
+    """`select_parallel_batch` where a run cannot show the difference."""
+
+    def _units(self, root: Path, specs: "list[dict]") -> list:
+        units = []
+        for number, spec in enumerate(specs, 1):
+            path = root / f"WU-{number}.md"
+            cost = spec.get("cost")
+            path.write_text(
+                "---\n"
+                + (f"planned_cost_usd: {cost}\n" if cost is not None else "")
+                + "---\n")
+            units.append(loop.WorkUnit(
+                wu_id=f"T{number}", file=path, depends_on=[],
+                type=spec.get("type", "implementation"), model="m",
+                status="pending", attempts=0, title="", body="",
+                produces=spec.get("produces", [])))
+        return units
+
+    def _select(self, specs: "list[dict]", remaining):
+        with tempfile.TemporaryDirectory() as tmp:
+            members, excluded = loop.select_parallel_batch(
+                self._units(Path(tmp), specs), remaining)
+        return ([u.wu_id for u in members],
+                [(e["wu_id"], e["reason"]) for e in excluded])
+
+    def test_qa_types_are_admitted(self):
+        self.assertEqual(
+            self._select(
+                [{"type": "qa_authoring"}, {"type": "qa_curation"},
+                 {"type": "close"}], None),
+            (["T1", "T2"], [("T3", "type")]))
+
+    def test_an_excluded_unit_claims_no_path(self):
+        self.assertEqual(
+            self._select(
+                [{"type": "docs", "produces": ["a"]},
+                 {"produces": ["a"]}], None),
+            (["T2"], [("T1", "type")]))
+
+    def test_the_first_failing_rule_names_the_reason(self):
+        driver = "specfuse/loop/loop.py"
+        self.assertEqual(
+            self._select(
+                [{"produces": ["a"], "cost": 1.0},
+                 {"type": "docs", "produces": ["a", driver]},
+                 {"produces": ["a", driver]},
+                 {"produces": [driver]}], 5.0),
+            (["T1"], [("T2", "type"), ("T3", "shared_produces"),
+                      ("T4", "driver_surface")]))
+
+    def test_the_batch_shrinks_in_plan_order_to_fit_the_budget(self):
+        self.assertEqual(
+            self._select(
+                [{"cost": 2.0}, {"cost": 4.0}, {"cost": 3.0}, {}], 5.0),
+            (["T1", "T3"], [("T2", "budget"), ("T4", "budget")]))
+
+    def test_without_a_gate_budget_no_planned_cost_is_needed(self):
+        self.assertEqual(self._select([{}, {}], None), (["T1", "T2"], []))
 
 
 @unittest.skip("owned by FEAT-LOOP-2026-0105/T05")

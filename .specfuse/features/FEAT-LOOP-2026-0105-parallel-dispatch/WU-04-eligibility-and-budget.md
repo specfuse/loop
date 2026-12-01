@@ -1,14 +1,18 @@
 ---
 id: FEAT-LOOP-2026-0105/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 2
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/loop.py
   - tests/test_parallel_dispatch_oracle.py
 produces_driver_helper:
   - select_parallel_batch
+duration_seconds: 1799.011
+cost_usd: 1.303335
+input_tokens: 16
+output_tokens: 4045
 ---
 
 # T04 — only safe units join a batch, and a batch fits the gate's budget

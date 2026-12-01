@@ -135,7 +135,9 @@ from .arm_eval import (
 from .arm_txn import apply_arm_transaction, plan_arm_transaction
 from .build_provenance import head_tree_hash
 from .cost import wu_lifetime_cost_usd
-from .driver_edit import changed_paths_for_commit, driver_paths_in
+from .driver_edit import (
+    changed_paths_for_commit, driver_paths_in, is_driver_module_path,
+)
 from .plan_baseline import load_plan_graph, write_baseline_if_absent
 
 SPECFUSE_DIR = Path(".specfuse")
@@ -9653,11 +9655,15 @@ class _SessionBatch:
         # the main tree never see a session's files.
         self._root = Path(tempfile.mkdtemp(prefix="specfuse-sessions-"))
         self._worktrees: dict[str, Path] = {}
+        # The units whose sessions started; empty when no batch formed.
+        self.members: "list[str]" = []
         # Each worktree's tree as its session found it: the batch base plus
         # what the pre-dispatch steps wrote, which the serial walk's own
         # preparation writes into the main tree.
         self._start_trees: dict[str, str] = {}
         self._futures: "dict[str, concurrent.futures.Future]" = {}
+        # Every started session, claimed or not.
+        self._started: "list[concurrent.futures.Future]" = []
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=limit)
         session = dispatch
         try:
@@ -9682,10 +9688,12 @@ class _SessionBatch:
             if len(prepared) < 2:
                 self.close()
                 return
+            self.members = [member.wu_id for member in prepared]
             for member in prepared:
                 self._futures[member.wu_id] = self._pool.submit(
                     session, member, None, cost_tracking,
                     cwd=self._worktrees[member.wu_id])
+                self._started.append(self._futures[member.wu_id])
         except BaseException:
             self.close()
             raise
@@ -9734,6 +9742,11 @@ class _SessionBatch:
 
         return _stored_session
 
+    def wait(self) -> None:
+        """Block until no batched session is running. A session dispatched
+        outside the batch calls this first, so it runs alone."""
+        concurrent.futures.wait(self._started)
+
     def close(self) -> None:
         """Wait for running sessions, then remove every worktree."""
         self._pool.shutdown(wait=True, cancel_futures=True)
@@ -9756,16 +9769,70 @@ def record_apply_conflict(wu: "WorkUnit", attempt: int, cum_usage: dict,
           "apply to HEAD; dispatching serially")
 
 
-def _form_session_batch(pending: "list[WorkUnit]", cfg: dict,
-                        cost_tracking: bool, feature_dir: Path) -> "_SessionBatch | None":
-    """Start a batch over the ready frontier, or None to walk it serially."""
+def select_parallel_batch(
+    pending: "list[WorkUnit]", remaining_usd: "float | None",
+) -> "tuple[list[WorkUnit], list[dict]]":
+    """Split the ready frontier *pending*, in plan order, into the units that
+    may share a batch and those left for the serial walk
+    (FEAT-LOOP-2026-0105/T04).
+
+    A unit joins when it passes, in order: its type is `implementation` or
+    `qa_*`; no earlier member claims one of its `produces:` paths; none of
+    them is on the driver's importable surface; and *remaining_usd*, the
+    gate's unspent budget (None when it declares none), covers the members'
+    summed `planned_cost_usd` plus its own, which it must then declare.
+
+    Returns `(members, excluded)`; each `excluded` entry is
+    `{"wu_id", "reason"}` and names the first rule the unit failed. Only a
+    member claims paths or budget. Fewer than two members is not a batch,
+    which is the caller's to enforce.
+    """
+    members: "list[WorkUnit]" = []
+    excluded: "list[dict]" = []
+    claimed: "set[str]" = set()
+    planned = 0.0
+    for wu in pending:
+        cost = None
+        if remaining_usd is not None:
+            cost = read_frontmatter(wu.file)[0].get("planned_cost_usd")
+        if wu.type != "implementation" and not wu.type.startswith("qa_"):
+            reason = "type"
+        elif claimed.intersection(wu.produces):
+            reason = "shared_produces"
+        elif any(is_driver_module_path(p) for p in wu.produces):
+            reason = "driver_surface"
+        elif remaining_usd is not None and (
+                isinstance(cost, bool) or not isinstance(cost, (int, float))
+                or planned + cost > remaining_usd):
+            reason = "budget"
+        else:
+            members.append(wu)
+            claimed.update(wu.produces)
+            planned += cost or 0.0
+            continue
+        excluded.append({"wu_id": wu.wu_id, "reason": reason})
+    return members, excluded
+
+
+def _form_session_batch(
+    pending: "list[WorkUnit]", cfg: dict, cost_tracking: bool,
+    feature_dir: Path, feat_fm: dict, gate_dict: dict,
+) -> "tuple[_SessionBatch | None, list[dict]]":
+    """Start a batch over the ready frontier, or None to walk it serially.
+
+    The second value lists the units `select_parallel_batch` left out.
+    """
     limit = resolve_max_parallel_sessions(cfg)
     if limit < 2 or not _accepts_cwd(dispatch):
-        return None
-    members = [u for u in pending if u.type == "implementation"]
+        return None, []
+    remaining = gate_budget_usd(feature_dir / gate_dict["file"])
+    if remaining is not None:
+        remaining -= gate_spent_usd(feat_fm, gate_dict, feature_dir)
+    members, excluded = select_parallel_batch(pending, remaining)
     if len(members) < 2:
-        return None
-    return _SessionBatch(members, limit, cost_tracking, feature_dir, cfg)
+        return None, excluded
+    return _SessionBatch(
+        members, limit, cost_tracking, feature_dir, cfg), excluded
 
 
 def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
@@ -13801,8 +13868,15 @@ def run(
             if not pending:
                 break
             if not dry_run:
-                session_batch = _form_session_batch(
-                    pending, cfg, cost_tracking, feature_dir)
+                session_batch, batch_excluded = _form_session_batch(
+                    pending, cfg, cost_tracking, feature_dir, feat_fm,
+                    {"file": gate.file.name, "work_units": gate.refs})
+                if session_batch and session_batch.members:
+                    flush_events(events_path, [build_event(
+                        "parallel_batch", feature_id, {
+                            "members": session_batch.members,
+                            "excluded": batch_excluded,
+                        })])
             # Judged one at a time, in plan order; only a batch's attempt-1
             # sessions run ahead of this walk.
             for wu in pending:
@@ -14335,6 +14409,8 @@ def run(
                         record_apply_conflict, wu, attempt, cum_usage,
                         wu_events))
                         if session_batch and attempt == 1 else None)
+                    if session_batch and not batched:
+                        session_batch.wait()
                     try:
                         outcome, payload, usage = execute_unit_attempt(
                             wu, feature_dir, failure_note,
