@@ -502,7 +502,12 @@ def _annotate_quiet_findings(
         hit = cached.get(tuple(args))
         return hit if hit is not None else gh_runner(args, check=check)
 
-    rows = _issues.list_finding_issues(_from_cache, repo, now=now)
+    try:
+        rows = _issues.list_finding_issues(_from_cache, repo, now=now)
+    except _issues.FindingListingError as exc:
+        # #3661: a failed listing proves nothing about which findings are
+        # quiet. Annotate none this cycle; the next one retries.
+        return [f"quiet: skipped — the finding listing failed: {exc}"]
     annotated = []
     lines = []
     for row in rows:
