@@ -5222,6 +5222,47 @@ def reset_preserving_events(
         _clean_attempt_ignored(ignored_before, events_path)
 
 
+def attempt_work_ref(wu_id: str, attempt: int) -> str:
+    """Where `save_attempt_work` keeps a blocked attempt's tree (#3657)."""
+    return f"refs/specfuse/attempts/{wu_id}/{attempt}"
+
+
+def save_attempt_work(head_before: str, ref: str, paths: list,
+                      message: str) -> bool:
+    """Commit *paths* as they stand on disk to *ref*, parented on *head_before*.
+
+    Runs before the `reset --hard` that ends a blocked attempt (#3657). That
+    reset discards everything the session wrote, and a session that blocks
+    after doing real work usually says its changes are "in the working tree"
+    for the operator. This keeps them: `git diff <head_before> <ref>` shows
+    the work and `git diff <head_before> <ref> | git apply` puts it back.
+
+    Git reads and writes a scratch index, so the real index, HEAD and the
+    working tree are untouched. Returns False, saving nothing, when there is
+    nothing to save or git fails: losing the copy must never stop the
+    escalation it is attached to.
+    """
+    if not paths:
+        return False
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+
+            def _git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "--literal-pathspecs", *args], capture_output=True,
+                    text=True, check=True, env=env).stdout.strip()
+
+            _git("read-tree", head_before)
+            _git("add", "-A", "--", *paths)
+            tree = _git("write-tree")
+            commit = _git("commit-tree", tree, "-p", head_before, "-m", message)
+        git("update-ref", ref, commit)
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return True
+
+
 def retain_tree_after_refusal(
     head_before: str, events_path: Path,
     untracked_before: "set[str] | frozenset[str] | None" = None,
@@ -14055,6 +14096,20 @@ def run(
                         break
 
                     if outcome == "blocked":
+                        # The reset below discards the session's work, which a
+                        # blocked session has often finished but for one
+                        # criterion. Keep a copy under a ref first, and name
+                        # what it changed (#3657). Files the operator already
+                        # had untracked survive the reset, so they are left out.
+                        _blocked_touched = [
+                            p for p in _refusal_touched
+                            if p not in (untracked_before or ())]
+                        _saved_ref = attempt_work_ref(wu.wu_id, attempt)
+                        if not save_attempt_work(
+                                head_before, _saved_ref, _blocked_touched,
+                                f"{wu.wu_id} attempt {attempt} (blocked)\n\n"
+                                f"Saved by the loop driver before its reset."):
+                            _saved_ref = None
                         # Reset agent work first; THEN write our bookkeeping; THEN
                         # reset wipe the flip — the silent-state-loss bug.
                         # Use reset_preserving_events to keep prior WU's
@@ -14066,9 +14121,11 @@ def run(
                         wu_events.append(emit_attempt_outcome(
                             wu, attempt, "blocked",
                             attempts_usage[-1],
-                            files_touched=git_diff_names(head_before, "HEAD"),
+                            files_touched=_blocked_touched,
                             agent_status="blocked",
                             agent_blocked_reason=payload,
+                            extras=({"saved_ref": _saved_ref}
+                                    if _saved_ref else None),
                         ))
 
                         # FEAT-2026-0115/T01: a blocked RESULT that names a
@@ -14177,6 +14234,13 @@ def run(
                             replanned_this_wu,
                             insertion_refused=_insertion_refused,
                         )
+                        if _saved_ref:
+                            _blocked_message += (
+                                f"\n\nThe attempt's work was saved before the "
+                                f"reset: `git diff {head_before[:12]} "
+                                f"{_saved_ref}` shows it, and `git diff "
+                                f"{head_before[:12]} {_saved_ref} | git apply` "
+                                f"puts it back.")
                         wu_events.append(build_event("human_escalation", wu.wu_id, {
                             "reason": "agent_reported_blocked",
                             "blocked_reason": payload,
@@ -14185,6 +14249,7 @@ def run(
                             "message": _blocked_message,
                             **({"insertion_refused": _insertion_refused}
                                if _insertion_refused is not None else {}),
+                            **({"saved_ref": _saved_ref} if _saved_ref else {}),
                         }))
                         flush_events(events_path, wu_events)
                         _progress_path = record_progress_entry(
