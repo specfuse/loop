@@ -313,12 +313,17 @@ class TestConcurrentSessions(_RunCase):
     """Clause 2."""
 
     def test_three_units_run_at_once_and_land_one_at_a_time(self):
+        # Same fixture run serially: start-up and the serial judge/commit
+        # overhead are in both walls, so machine load cancels out.
+        serial = self._run_gate(
+            max_parallel_sessions=1, seconds=_SESSION_SECONDS)
+        self.assertEqual(serial["rc"], 0)
         result = self._run_gate(
             max_parallel_sessions=3, seconds=_SESSION_SECONDS)
 
         self.assertEqual(result["rc"], 0)
         self.assertEqual(result["sessions"].peak, 3)
-        self.assertLess(result["wall"], 0.75 * 3 * _SESSION_SECONDS)
+        self.assertLess(result["wall"], 0.75 * serial["wall"])
         self.assertEqual(result["statuses"], ["done"] * 3)
         self.assertEqual([uid for uid, _ in result["squashes"]], _UNIT_IDS)
         feature_prefix = result["feature_dir_rel"] + "/"
