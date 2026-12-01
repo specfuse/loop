@@ -55,7 +55,7 @@ sibling-WU files in this gate and the repo-specific paths this unit might brush
 against. Generated dirs, secrets, `.git/` and "the driver owns all git" bind there.
 
 **Verification.** The narrow tier for this `type` (`code` minus `tier: broad`; `tests`
-narrowed to this unit's `produces:` modules), plus any unit-specific command and a
+as `specfuse run --show-narrow <WU-ID>` prints it), plus any unit-specific command and a
 symbol check per new symbol (§9). The broad tier is the driver's — never run in-session.
 
 **Escalation triggers.** One or two conditions that stop the session with
