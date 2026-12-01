@@ -12,3 +12,5 @@
   - note: For T08 docs - batched sessions run in their own process group, and interrupted work is saved at refs/specfuse/attempts/<WU-ID>/1; re-arm and produces-shape refusals still discard an already-run member session without recording its cost.
 - **FEAT-LOOP-2026-0105/T08**: No files edited; the shipped code lacks the CONFIGURATION ERROR for an invalid defaults.max_parallel_sessions that PLAN.md decision 3 and GATE-01.md clause 9 require.
   - note: A code unit must add the validation and a loop.run() test before T08 is re-armed; resolve_max_parallel_sessions alone silently falls back to 1.
+- **FEAT-LOOP-2026-0105/T09**: A present, invalid defaults.max_parallel_sessions now raises in order_gate_set, and loop.run() returns 1 with CONFIGURATION ERROR before any dispatch.
+  - note: loop.run() now calls order_gate_set([], cfg) at startup, so a bad defaults.max_parallel also stops there; in a sandbox the oracle tests need a writable HOME for ~/.claude/session-env.

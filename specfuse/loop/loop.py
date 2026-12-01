@@ -7228,7 +7228,8 @@ def order_gate_set(gate_set: list, verification_cfg: "dict | None" = None) -> li
 
     The same applies to a gate `inputs:` that is not a non-empty list of
     non-empty strings, and to a `defaults.max_parallel` in *verification_cfg*
-    that is not an integer >= 1 (FEAT-LOOP-2026-0253/T04).
+    that is not an integer >= 1 (FEAT-LOOP-2026-0253/T04), and likewise to
+    `defaults.max_parallel_sessions` (FEAT-LOOP-2026-0105/T09).
     """
     defaults = (verification_cfg or {}).get("defaults") or {}
     if "max_parallel" in defaults:
@@ -7236,6 +7237,13 @@ def order_gate_set(gate_set: list, verification_cfg: "dict | None" = None) -> li
         if type(limit) is not int or limit < 1:
             raise ValueError(
                 f"`defaults.max_parallel` must be an integer >= 1, got {limit!r}"
+            )
+    if "max_parallel_sessions" in defaults:
+        limit = defaults["max_parallel_sessions"]
+        if type(limit) is not int or limit < 1:
+            raise ValueError(
+                f"`defaults.max_parallel_sessions` must be an integer >= 1, "
+                f"got {limit!r}"
             )
     for gate in gate_set:
         if "inputs" not in gate:
@@ -13901,7 +13909,7 @@ def run(
     # corrupting the recovery surface (see specfuse/loop#35). Validating once
     # here collapses that into "bad config, no work started."
     try:
-        load_verification()
+        startup_cfg = load_verification()
     except _miniyaml.MiniYAMLError as exc:
         print(
             f"loop.py: .specfuse/verification.yml is malformed — {exc}",
@@ -13909,6 +13917,18 @@ def run(
         )
         print(
             "Fix the file and re-run. No WUs were touched.",
+            file=sys.stderr,
+        )
+        return 1
+    # `verify()` first orders a gate set after a session has already run, so
+    # the session limit is validated here too (FEAT-LOOP-2026-0105/T09).
+    try:
+        order_gate_set([], startup_cfg)
+    except ValueError as exc:
+        print(
+            f"CONFIGURATION ERROR: {exc} in .specfuse/verification.yml. "
+            f"This is not a work-unit failure — fix verification.yml and "
+            f"re-run.",
             file=sys.stderr,
         )
         return 1

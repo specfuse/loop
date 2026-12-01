@@ -1,12 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0105/T09
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 1.50
 produces:
   - specfuse/loop/loop.py
   - tests/test_parallel_dispatch_oracle.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-12-01T13:00:59.766355+00:00
+duration_seconds: 957.688
+cost_usd: 0.44442
+input_tokens: 10
+output_tokens: 2029
 ---
 
 # T09 — a bad `max_parallel_sessions` stops the run before any unit is dispatched

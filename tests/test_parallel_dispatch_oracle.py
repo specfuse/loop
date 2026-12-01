@@ -226,9 +226,11 @@ class _RunCase(unittest.TestCase):
             rc = loop.run(None, dry_run=False)
             wall = time.monotonic() - started
 
+            events_file = fdir / "events.jsonl"
             events = [
                 json.loads(line) for line in
-                (fdir / "events.jsonl").read_text().splitlines()
+                (events_file.read_text().splitlines()
+                 if events_file.is_file() else [])
                 if line.strip()]
             squashes = []
             for sha in _git(root, "log", "--reverse", "--format=%H").splitlines():
@@ -1321,6 +1323,41 @@ class TestObservable(_RunCase):
               '"files_touched": [], "stop_reason": null}\n'
               % (_FEATURE_ID, uid, stamp, stamp)).encode()
              for uid in _UNIT_IDS])
+
+
+class TestConfigError(_RunCase):
+    """Clause 9, validation: a bad `max_parallel_sessions` stops the run."""
+
+    def _run_with(self, literal: "str | None") -> "tuple[dict, str]":
+        extra = ("" if literal is None
+                 else f"defaults:\n  max_parallel_sessions: {literal}\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(output):
+            result = self._run_gate(
+                max_parallel_sessions=None, extra_config=extra)
+        return result, output.getvalue()
+
+    def test_a_bad_value_stops_the_run_before_any_dispatch(self):
+        for literal in ("0", "-1", '"3"', "true", "2.5"):
+            with self.subTest(value=literal):
+                result, output = self._run_with(literal)
+
+                self.assertNotEqual(result["rc"], 0)
+                for expected in ("CONFIGURATION ERROR",
+                                 ".specfuse/verification.yml",
+                                 "max_parallel_sessions"):
+                    self.assertIn(expected, output)
+                self.assertEqual(result["sessions"].order, [])
+
+    def test_an_absent_key_and_a_valid_value_dispatch(self):
+        for literal in (None, "3"):
+            with self.subTest(value=literal):
+                result, output = self._run_with(literal)
+
+                self.assertEqual(result["rc"], 0, output)
+                self.assertEqual(
+                    sorted(result["sessions"].order), _UNIT_IDS)
 
 
 if __name__ == "__main__":
