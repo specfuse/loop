@@ -1,0 +1,63 @@
+{
+  "gates": [
+    {
+      "gate": 1,
+      "work_units": [
+        {
+          "goal": "T01 \u2014 walking skeleton: a batch's sessions run at once, judged one at a time",
+          "id": "FEAT-LOOP-2026-0105/T01",
+          "planned_cost_usd": 4.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T02 \u2014 a batched session gets the same prompt and pre-created files as a serial one",
+          "id": "FEAT-LOOP-2026-0105/T02",
+          "planned_cost_usd": 3.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T03 \u2014 a member's diff lands on a moved `HEAD`, or falls back to one serial run",
+          "id": "FEAT-LOOP-2026-0105/T03",
+          "planned_cost_usd": 4.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T04 \u2014 only safe units join a batch, and a batch fits the gate's budget",
+          "id": "FEAT-LOOP-2026-0105/T04",
+          "planned_cost_usd": 3.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T06 \u2014 session worktrees live outside the tree and never outlive a run",
+          "id": "FEAT-LOOP-2026-0105/T06",
+          "planned_cost_usd": 3.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T07 \u2014 the progress status names every running session; a batch records its saving",
+          "id": "FEAT-LOOP-2026-0105/T07",
+          "planned_cost_usd": 3.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T05 \u2014 a halt judges the rest of the batch first; an interrupt keeps the work",
+          "id": "FEAT-LOOP-2026-0105/T05",
+          "planned_cost_usd": 4.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T08 \u2014 document parallel sessions",
+          "id": "FEAT-LOOP-2026-0105/T08",
+          "planned_cost_usd": 1.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "G1-CLOSE \u2014 terminal close",
+          "id": "FEAT-LOOP-2026-0105/G1-CLOSE",
+          "planned_cost_usd": 8.0,
+          "type": "close"
+        }
+      ]
+    }
+  ]
+}
