@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0105/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 2
 effort: high
 planned_cost_usd: 4.00
 produces:
@@ -10,6 +10,10 @@ produces:
   - tests/test_parallel_dispatch_oracle.py
 produces_driver_helper:
   - apply_session_diff
+duration_seconds: 2062.681
+cost_usd: 2.041163
+input_tokens: 22
+output_tokens: 8864
 ---
 
 # T03 — a member's diff lands on a moved `HEAD`, or falls back to one serial run

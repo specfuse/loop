@@ -9503,25 +9503,133 @@ def _git_in(root: Path, *args: str) -> str:
         check=True, env=child_env_without_pin_marker()).stdout
 
 
-def _copy_session_changes(worktree: Path, base: str, dest: Path) -> None:
-    """Make every path a session changed in *worktree*, measured against
-    *base*, look the same under *dest*."""
-    changed: set[str] = set()
-    for args in (("diff", "--no-renames", "--name-only", "-z", base),
-                 ("ls-files", "--others", "--exclude-standard", "-z")):
-        changed.update(
-            p for p in _git_in(worktree, *args).split("\0") if p)
-    # Removals first, so a file replaced by a directory frees its name.
-    for rel in sorted(changed):
-        if not os.path.lexists(worktree / rel):
-            (dest / rel).unlink(missing_ok=True)
-    for rel in sorted(changed):
-        source, target = worktree / rel, dest / rel
-        if not os.path.lexists(source):
+def _git_bytes(root: Path, *args: str, index: "Path | None" = None,
+               stdin: "bytes | None" = None) -> bytes:
+    """Run git against the working tree at *root*, on the scratch *index* when
+    given; return its raw stdout bytes.
+
+    Line-ending conversion is off, so a file's bytes pass from a session's
+    worktree to the main tree unchanged whatever `core.autocrlf` says. The
+    squash commit still converts them, as it does on the serial path.
+    """
+    env = child_env_without_pin_marker()
+    if index is not None:
+        env["GIT_INDEX_FILE"] = str(index)
+    return subprocess.run(
+        ["git", "-C", str(root), "--literal-pathspecs",
+         "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", *args],
+        input=stdin, capture_output=True, check=True, env=env).stdout
+
+
+def _nul_paths(raw: bytes) -> "list[str]":
+    return [os.fsdecode(p) for p in raw.split(b"\0") if p]
+
+
+def snapshot_session_tree(worktree: Path) -> str:
+    """The tree object of everything in *worktree*, untracked non-ignored files
+    included, staged in a scratch index as `save_attempt_work` does."""
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(tmp) / "index"
+        _git_bytes(worktree, "read-tree", "HEAD", index=index)
+        _git_bytes(worktree, "add", "-A", index=index)
+        return _git_bytes(
+            worktree, "write-tree", index=index).decode().strip()
+
+
+def _tree_changes_between(root: Path, old: str,
+                          new: str) -> "list[tuple[str, str]]":
+    """(status, path) for every path differing between two trees; a rename is
+    a deletion plus an addition."""
+    fields = _nul_paths(_git_bytes(
+        root, "diff-tree", "-r", "--no-renames", "--name-status", "-z",
+        old, new))
+    return list(zip(fields[::2], fields[1::2], strict=True))
+
+
+def _blocks_checkout(main: Path, changes: "list[tuple[str, str]]") -> bool:
+    """True when writing the added paths would remove a file the merge never
+    saw: an ignored file where a directory must go, or inside a directory that
+    must become a file."""
+    removed = {path for status, path in changes if status == "D"}
+    for status, rel in changes:
+        if status == "D":
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.unlink(missing_ok=True)
-        shutil.copy2(source, target, follow_symlinks=False)
+        for parent in list(Path(rel).parents)[:-1]:
+            target = main / parent
+            if ((target.is_symlink() or target.is_file())
+                    and parent.as_posix() not in removed):
+                return True
+        target = main / rel
+        if target.is_dir() and not target.is_symlink():
+            for found in target.rglob("*"):
+                if ((found.is_symlink() or not found.is_dir())
+                        and found.relative_to(main).as_posix() not in removed):
+                    return True
+    return False
+
+
+def apply_session_diff(worktree: Path, base: str, main: Path) -> bool:
+    """Apply what a session changed in *worktree*, measured against the tree
+    *base*, to the main tree at *main*, whose `HEAD` may have moved since
+    (FEAT-LOOP-2026-0105/T03). False when it will not apply.
+
+    The binary diff is merged three ways into a scratch index holding the main
+    tree's current content of the touched paths. The main tree is written only
+    after the whole merge succeeded, so a failure leaves it exactly as it was.
+    The real index is never touched.
+    """
+    session = snapshot_session_tree(worktree)
+    changes = _tree_changes_between(worktree, base, session)
+    if not changes:
+        return True
+    patch = _git_bytes(
+        worktree, "diff-tree", "-r", "-p", "--no-renames", "--binary",
+        "--full-index", base, session)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            index = Path(tmp) / "index"
+            _git_bytes(main, "read-tree", "HEAD", index=index)
+            tracked = set(_nul_paths(_git_bytes(
+                main, "ls-files", "-z", index=index)))
+            present = [
+                rel for _, rel in changes
+                if rel in tracked or (main / rel).is_symlink()
+                or (main / rel).is_file()]
+            if present:
+                _git_bytes(
+                    main, "update-index", "--add", "--remove", "-z",
+                    "--stdin", index=index,
+                    stdin=b"".join(os.fsencode(p) + b"\0" for p in present))
+            before = _git_bytes(
+                main, "write-tree", index=index).decode().strip()
+            _git_bytes(
+                main, "apply", "--3way", "--cached", "--whitespace=nowarn",
+                "-", index=index, stdin=patch)
+            merged = _git_bytes(
+                main, "write-tree", index=index).decode().strip()
+            result = _tree_changes_between(main, before, merged)
+            if _blocks_checkout(main, result):
+                return False
+            # Removals first, so a file replaced by a directory, or the
+            # reverse, frees its name.
+            for status, rel in result:
+                if status != "D":
+                    continue
+                (main / rel).unlink(missing_ok=True)
+                for parent in list(Path(rel).parents)[:-1]:
+                    try:
+                        (main / parent).rmdir()
+                    except OSError:
+                        break
+            written = [rel for status, rel in result if status != "D"]
+            if written:
+                _git_bytes(
+                    main, "checkout-index", "-f", "-z", "--stdin",
+                    index=index,
+                    stdin=b"".join(os.fsencode(p) + b"\0" for p in written))
+    except subprocess.CalledProcessError:
+        return False
+    return True
 
 
 class _SessionBatch:
@@ -9533,17 +9641,22 @@ class _SessionBatch:
     for the serial walk to reach. The remaining sessions start together, at
     most *limit* at a time, unless fewer than two remain. Only the sessions are
     concurrent: `take` hands one member's stored result to the serial walk,
-    after copying that worktree's changes into the main tree.
+    after applying that worktree's changes to the main tree.
     """
 
     def __init__(self, members: "list[WorkUnit]", limit: int,
                  cost_tracking: bool, feature_dir: Path, cfg: dict) -> None:
+        self._cost_tracking = cost_tracking
         self._main = Path(git("rev-parse", "--show-toplevel"))
         self._base = git("rev-parse", "HEAD")
         # Outside the working tree, so the untracked and ignored snapshots of
         # the main tree never see a session's files.
         self._root = Path(tempfile.mkdtemp(prefix="specfuse-sessions-"))
         self._worktrees: dict[str, Path] = {}
+        # Each worktree's tree as its session found it: the batch base plus
+        # what the pre-dispatch steps wrote, which the serial walk's own
+        # preparation writes into the main tree.
+        self._start_trees: dict[str, str] = {}
         self._futures: "dict[str, concurrent.futures.Future]" = {}
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=limit)
         session = dispatch
@@ -9561,6 +9674,8 @@ class _SessionBatch:
                 # the unit while sessions run.
                 member = _dataclass_replace(wu, attempts=1)
                 if self._prepare(member, feature_dir, cfg):
+                    self._start_trees[wu.wu_id] = snapshot_session_tree(
+                        self._worktrees[wu.wu_id])
                     prepared.append(member)
                 else:
                     self._remove_worktree(self._worktrees.pop(wu.wu_id))
@@ -9596,18 +9711,26 @@ class _SessionBatch:
             capture_output=True, text=True, check=False,
             env=child_env_without_pin_marker())
 
-    def take(self, wu_id: str):
+    def take(self, wu_id: str, on_conflict):
         """A `dispatch_fn` serving *wu_id*'s batched session, once; None when
-        the unit has no unclaimed session."""
+        the unit has no unclaimed session.
+
+        When the session's diff will not apply, its work is discarded,
+        *on_conflict* receives its usage, and the unit is dispatched serially
+        in the main tree as the same attempt.
+        """
         future = self._futures.pop(wu_id, None)
         if future is None:
             return None
 
         def _stored_session(wu, failure_note):
             result = future.result()
-            _copy_session_changes(
-                self._worktrees[wu_id], self._base, self._main)
-            return result
+            if apply_session_diff(self._worktrees[wu_id],
+                                  self._start_trees[wu_id], self._main):
+                return result
+            usage = result[1] if isinstance(result, tuple) else None
+            on_conflict(dict(usage or {}))
+            return dispatch(wu, failure_note, self._cost_tracking)
 
         return _stored_session
 
@@ -9618,6 +9741,19 @@ class _SessionBatch:
             self._remove_worktree(path)
         self._worktrees.clear()
         shutil.rmtree(self._root, ignore_errors=True)
+
+
+def record_apply_conflict(wu: "WorkUnit", attempt: int, cum_usage: dict,
+                          wu_events: list, usage: dict) -> None:
+    """Account for a batched session whose diff would not apply: its cost is
+    spent and recorded, but it consumes no attempt."""
+    cum_usage["cost_usd"] += float(usage.get("cost_usd", 0.0))
+    cum_usage["input_tokens"] += int(usage.get("input_tokens", 0))
+    cum_usage["output_tokens"] += int(usage.get("output_tokens", 0))
+    wu_events.append(emit_attempt_outcome(
+        wu, attempt, "parallel_apply_conflict", usage))
+    print("   PARALLEL APPLY CONFLICT — the batched session's diff does not "
+          "apply to HEAD; dispatching serially")
 
 
 def _form_session_batch(pending: "list[WorkUnit]", cfg: dict,
@@ -14195,8 +14331,10 @@ def run(
                         (wu.file, events_path, feature_dir / PROGRESS_FILENAME)))
                     # Attempt 1 of a batch member is already running in its
                     # own worktree; every retry dispatches here, serially.
-                    batched = (session_batch.take(wu.wu_id)
-                               if session_batch and attempt == 1 else None)
+                    batched = (session_batch.take(wu.wu_id, functools.partial(
+                        record_apply_conflict, wu, attempt, cum_usage,
+                        wu_events))
+                        if session_batch and attempt == 1 else None)
                     try:
                         outcome, payload, usage = execute_unit_attempt(
                             wu, feature_dir, failure_note,

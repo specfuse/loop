@@ -457,7 +457,7 @@ runner-recognised per-test id was found); for `failure_class: tests`,
 sets as the same failure iff they are equal as sets, ahead of the
 `(failure_class, failure_signature)` comparison (FEAT-2026-0116).
 
-`outcome` taxonomy, as `loop.py` actually emits it — thirteen values,
+`outcome` taxonomy, as `loop.py` actually emits it — fourteen values,
 bound to the emitter by `tests/test_attempt_outcome_contract.py`:
 
 | outcome | meaning |
@@ -474,6 +474,7 @@ bound to the emitter by `tests/test_attempt_outcome_contract.py`:
 | `produces_not_in_diff` | `produces:` path exists but is not in the squash, and the RESULT's `produces_unchanged:` did not justify it; refused before verification unless `defaults.fail_fast_deliverables: false` |
 | `squash_commit_failed` | `git commit` for the squash was rejected |
 | `smoke_import_failed` | a declared smoke-import line failed post-squash |
+| `parallel_apply_conflict` | a parallel session's diff did not apply to the moved `HEAD`; its cost is recorded, no attempt is consumed, and the same attempt is dispatched serially, so that attempt emits a second, ordinary outcome (FEAT-LOOP-2026-0105) |
 | `learnings_not_staged` | a closing WU under `autonomy_default: auto` touched `.specfuse/LEARNINGS.md` directly instead of staging to `LEARNINGS-pending.md` (FEAT-2026-0053/T09) |
 
 Extending it is a breaking change for every consumer below and requires a
@@ -517,6 +518,7 @@ consumer that queries only those concludes the record is empty when it is not.
 | `closing_deliverable_missing`, `no_deliverable_files`, `deliverable_missing`, `squash_commit_failed`, `learnings_not_staged` | **`summary`** |
 | `files_changed_mismatch` (pre-0.3.23) | **`unchanged_paths`** only — `failure_*` was added by #182 |
 | `zero_token_skip` | nothing, correctly — no attempt ran |
+| `parallel_apply_conflict` | nothing beyond the outcome name and the session's usage |
 
 **Read every field in that table before concluding a record is undiagnosable.**
 A cross-repo audit reported three separate "missing diagnostic" findings that

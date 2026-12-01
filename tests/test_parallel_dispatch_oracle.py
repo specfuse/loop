@@ -412,12 +412,289 @@ class TestSamePrompt(_RunCase):
         self.assertLessEqual(batched["sessions"].peak, 2)
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0105/T03")
+# What the base commit holds for the change-kind cases. `crlf.txt` carries CRLF
+# endings and a byte that is not UTF-8.
+_BASE_FILES = {
+    "kinds/modified.txt": b"one\r\ntwo\r\n",
+    "kinds/crlf.txt": b"one\r\ncaf\xe9\r\n",
+    "kinds/deleted.txt": b"delete me\n",
+    "kinds/old-name.txt": b"rename me\nline two\nline three\n",
+    "kinds/binary.bin": b"\x00\x01\x02base",
+    "kinds/run.sh": b"#!/bin/sh\n",
+}
+
+
+def _commit_base_files(root: Path, files: "dict[str, bytes]") -> None:
+    # `input` is a common global setting, and converts CRLF on `git add`.
+    _git(root, "config", "core.autocrlf", "input")
+    for rel, data in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    # The base is committed byte for byte, so each case starts from it.
+    _git(root, "-c", "core.autocrlf=false", "add", *files)
+    _git(root, "commit", "-q", "-m", "base files")
+
+
+def _blob(root: Path, spec: str) -> bytes:
+    return subprocess.run(
+        ["git", "-C", str(root), "cat-file", "blob", spec],
+        check=True, capture_output=True).stdout
+
+
+def _change_added(base: Path) -> None:
+    (base / "kinds/added.txt").write_bytes(b"added\n")
+    _git(base, "add", "kinds/added.txt")  # the session staged this one itself
+
+
+def _change_modified(base: Path) -> None:
+    (base / "kinds/modified.txt").write_bytes(b"one\r\nchanged\r\n")
+    (base / "kinds/crlf.txt").write_bytes(b"one\r\ncaf\xe9\r\nthree\r\n")
+
+
+def _change_deleted(base: Path) -> None:
+    (base / "kinds/deleted.txt").unlink()
+
+
+def _change_renamed(base: Path) -> None:
+    (base / "kinds/old-name.txt").rename(base / "kinds/new-name.txt")
+
+
+def _change_binary(base: Path) -> None:
+    (base / "kinds/binary.bin").write_bytes(b"\x00\xff\xfe changed \x00")
+
+
+def _change_mode(base: Path) -> None:
+    (base / "kinds/run.sh").chmod(0o755)
+
+
+def _change_untracked(base: Path) -> None:
+    (base / "kinds/deep/er").mkdir(parents=True)
+    (base / "kinds/deep/er/untracked caf\u00e9.txt").write_bytes(b"new\r\n")
+    (base / "kinds/link").symlink_to("modified.txt")
+
+
 class TestDiffApply(unittest.TestCase):
     """Clause 4."""
 
-    def test_clause(self):
-        self.fail("not written yet")
+    def setUp(self):
+        self._cwd = os.getcwd()
+        self._originals = {n: getattr(loop, n) for n in ("dispatch", "verify")}
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+        for name, original in self._originals.items():
+            setattr(loop, name, original)
+
+    def _land_second_member(self, change):
+        """Run the gate as one batch whose second member also applies *change*;
+        return what the checks need, read before cleanup."""
+        with integration_workspace() as root:
+            os.chdir(root)
+            _scaffold(root, max_parallel_sessions=3)
+            _commit_base_files(root, _BASE_FILES)
+            sessions = _Sessions(root, 0.05)
+            seen: dict = {}
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                result = sessions.dispatch(
+                    wu, failure_note, cost_tracking, cwd=cwd)
+                if wu.wu_id == _UNIT_IDS[1]:
+                    self.assertIsNotNone(cwd)
+                    change(Path(cwd))
+                return result
+
+            def verify(wu, feature_dir, gate_file=None):
+                if wu.wu_id == _UNIT_IDS[1]:
+                    # The main tree as the serial walk judges it.
+                    seen["files"] = {
+                        p.relative_to(root).as_posix(): p.read_bytes()
+                        for p in (root / "kinds").rglob("*") if p.is_file()}
+                    seen["staged"] = _git(
+                        root, "diff", "--cached", "--name-only")
+                return True, "(stub)"
+
+            loop.dispatch = dispatch
+            loop.verify = verify
+            self.assertEqual(loop.run(None, dry_run=False), 0)
+
+            squashes = {}
+            for line in _git(root, "log", "--format=%H %s").splitlines():
+                sha, subject = line.split(" ", 1)
+                if subject.startswith("feat: "):
+                    squashes[subject.removeprefix("feat: ")] = sha
+            first, second = squashes["T01"], squashes["T02"]
+            # `HEAD` had moved past the batch base when the second landed.
+            _git(root, "merge-base", "--is-ancestor", first, f"{second}^")
+            names = _git(
+                root, "-c", "core.quotePath=false", "diff", "--no-renames",
+                "--name-status", f"{second}^", second, "--", "kinds")
+            seen["status"] = sorted(
+                tuple(line.split("\t")) for line in names.splitlines())
+            seen["tree"] = {
+                line.split("\t")[1]: line.split()[0]
+                for line in _git(
+                    root, "-c", "core.quotePath=false", "ls-tree", "-r",
+                    second, "--", "kinds").splitlines()}
+            seen["blobs"] = {
+                rel: _blob(root, f"{second}:{rel}") for rel in seen["tree"]}
+            os.chdir(self._cwd)
+        self.assertEqual(sessions.peak, 3)
+        self.assertEqual(len(sessions.order), 3)
+        self.assertEqual(seen["staged"], "")
+        return seen
+
+    def test_added(self):
+        seen = self._land_second_member(_change_added)
+        self.assertEqual(seen["status"], [("A", "kinds/added.txt")])
+        self.assertEqual(seen["blobs"]["kinds/added.txt"], b"added\n")
+
+    def test_modified(self):
+        seen = self._land_second_member(_change_modified)
+        self.assertEqual(seen["status"], [
+            ("M", "kinds/crlf.txt"), ("M", "kinds/modified.txt")])
+        # The main tree holds the session's bytes; the squash converts line
+        # endings by the repository's own setting, as on the serial path.
+        self.assertEqual(
+            seen["files"]["kinds/crlf.txt"],
+            b"one\r\ncaf\xe9\r\nthree\r\n")
+        self.assertEqual(
+            seen["files"]["kinds/modified.txt"], b"one\r\nchanged\r\n")
+        self.assertEqual(
+            seen["blobs"]["kinds/crlf.txt"].replace(b"\r\n", b"\n"),
+            b"one\ncaf\xe9\nthree\n")
+
+    def test_deleted(self):
+        seen = self._land_second_member(_change_deleted)
+        self.assertEqual(seen["status"], [("D", "kinds/deleted.txt")])
+        self.assertNotIn("kinds/deleted.txt", seen["files"])
+
+    def test_renamed(self):
+        seen = self._land_second_member(_change_renamed)
+        self.assertEqual(seen["status"], [
+            ("A", "kinds/new-name.txt"), ("D", "kinds/old-name.txt")])
+        self.assertEqual(
+            seen["blobs"]["kinds/new-name.txt"],
+            _BASE_FILES["kinds/old-name.txt"])
+
+    def test_binary(self):
+        seen = self._land_second_member(_change_binary)
+        self.assertEqual(seen["status"], [("M", "kinds/binary.bin")])
+        self.assertEqual(
+            seen["blobs"]["kinds/binary.bin"], b"\x00\xff\xfe changed \x00")
+
+    def test_mode_changed(self):
+        seen = self._land_second_member(_change_mode)
+        self.assertEqual(seen["status"], [("M", "kinds/run.sh")])
+        self.assertEqual(seen["tree"]["kinds/run.sh"], "100755")
+
+    def test_untracked(self):
+        seen = self._land_second_member(_change_untracked)
+        new = "kinds/deep/er/untracked caf\u00e9.txt"
+        self.assertEqual(
+            seen["status"], [("A", new), ("A", "kinds/link")])
+        self.assertEqual(seen["files"][new], b"new\r\n")
+        self.assertEqual(seen["tree"]["kinds/link"], "120000")
+
+    def test_failed_apply_leaves_the_main_tree_as_it_was(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _commit_base_files(root, {"shared.txt": b"base\n",
+                                      "other.txt": b"base\n"})
+            worktree = root.parent / f"{root.name}-session"
+            _git(root, "worktree", "add", "-q", "--detach", str(worktree))
+            try:
+                base = loop.snapshot_session_tree(worktree)
+                (worktree / "shared.txt").write_bytes(b"session\n")
+                (worktree / "other.txt").write_bytes(b"session\n")
+                (worktree / "new.txt").write_bytes(b"session\n")
+                (root / "shared.txt").write_bytes(b"landed first\n")
+                _git(root, "commit", "-q", "-am", "move HEAD")
+                (root / "wip.txt").write_bytes(b"operator\n")
+                index = (root / ".git" / "index").read_bytes()
+                status = _git(root, "status", "--porcelain")
+
+                self.assertFalse(
+                    loop.apply_session_diff(worktree, base, root))
+
+                self.assertEqual((root / ".git" / "index").read_bytes(), index)
+                self.assertEqual(_git(root, "status", "--porcelain"), status)
+                self.assertEqual(
+                    (root / "shared.txt").read_bytes(), b"landed first\n")
+                self.assertEqual(
+                    (root / "other.txt").read_bytes(), b"base\n")
+                self.assertFalse((root / "new.txt").exists())
+            finally:
+                _git(root, "worktree", "remove", "--force", str(worktree))
+                os.chdir(self._cwd)
+
+    def test_conflict_falls_back_to_one_serial_run(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _scaffold(root, max_parallel_sessions=3)
+            # Outside every unit's `produces:` list.
+            _commit_base_files(root, {"shared.txt": b"base\n"})
+            sessions = _Sessions(root, 0.05)
+            calls: "list[tuple[str, bool]]" = []
+            statuses: "list[str]" = []
+            applied: "list[bool]" = []
+            original_apply = loop.apply_session_diff
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                calls.append((wu.wu_id, cwd is not None))
+                base = Path(cwd) if cwd else root
+                unit = wu.wu_id.split("/")[-1]
+                text = sessions.dispatch(
+                    wu, failure_note, cost_tracking, cwd=cwd)
+                if unit in ("T01", "T02"):
+                    (base / "shared.txt").write_text(f"edited by {unit}\n")
+                return text, {"cost_usd": 0.25, "input_tokens": 10,
+                              "output_tokens": 5}
+
+            def recording_apply(worktree, base, main):
+                before = _git(main, "status", "--porcelain")
+                ok = original_apply(worktree, base, main)
+                if not ok:
+                    statuses.extend([before, _git(
+                        main, "status", "--porcelain")])
+                applied.append(ok)
+                return ok
+
+            loop.dispatch = dispatch
+            loop.verify = sessions.verify
+            loop.apply_session_diff = recording_apply
+            try:
+                self.assertEqual(loop.run(None, dry_run=False), 0)
+            finally:
+                loop.apply_session_diff = original_apply
+
+            events = [
+                json.loads(line) for line in
+                (fdir / "events.jsonl").read_text().splitlines()
+                if line.strip()]
+            frontmatter = (fdir / _unit_file("T02")).read_text()
+            shared = _git(root, "show", "HEAD:shared.txt")
+            os.chdir(self._cwd)
+
+        self.assertEqual(applied, [True, False, True])
+        self.assertEqual(statuses[1], statuses[0])
+        self.assertEqual(
+            sorted(c for c in calls if c[0] == _UNIT_IDS[1]),
+            [(_UNIT_IDS[1], False), (_UNIT_IDS[1], True)])
+        self.assertEqual(len(calls), 4)
+        outcomes = [
+            e["payload"] for e in events
+            if e["event_type"] == "attempt_outcome"
+            and e["correlation_id"] == _UNIT_IDS[1]]
+        self.assertEqual(
+            [(o["attempt"], o["outcome"]) for o in outcomes],
+            [(1, "parallel_apply_conflict"), (1, "passed")])
+        self.assertEqual(outcomes[0]["cost_usd"], 0.25)
+        self.assertIn("\nstatus: done\n", frontmatter)
+        self.assertIn("\nattempts: 1\n", frontmatter)
+        # The unit's cost covers both sessions.
+        self.assertIn("\ncost_usd: 0.5\n", frontmatter)
+        self.assertEqual(shared, "edited by T02")
 
 
 @unittest.skip("owned by FEAT-LOOP-2026-0105/T04")
