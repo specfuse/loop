@@ -3,6 +3,7 @@ id: FEAT-LOOP-2026-0105/T01
 type: implementation
 status: pending
 attempts: 0
+effort: high
 planned_cost_usd: 4.50
 produces:
   - specfuse/loop/loop.py
