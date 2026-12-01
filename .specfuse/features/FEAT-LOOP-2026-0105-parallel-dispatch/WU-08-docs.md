@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0105/T08
 type: implementation
-status: pending
+status: blocked_human
 attempts: 0
 planned_cost_usd: 1.50
 produces:
@@ -9,6 +9,10 @@ produces:
   - specfuse/loop/data/verification.yml.example
   - docs/methodology.md
   - specfuse/loop/data/docs/methodology.md
+duration_seconds: 34.629
+cost_usd: 0.334687
+input_tokens: 18
+output_tokens: 4233
 ---
 
 # T08 — document parallel sessions
