@@ -47,11 +47,13 @@ code:
     command: "coverage run --source=specfuse -m unittest discover -s tests -v -b"
     # PER-ATTEMPT NARROWING (FEAT-2026-0109/T04, `narrow_command`, optional):
     # the command a per-attempt verification runs INSTEAD of `command` above,
-    # with `{selected_test_modules}` substituted for the dispatched unit's own
-    # declared test paths (its `produces:` entries under tests/, as dotted
-    # module names). `command` still runs whole, under `coverage run`, in the
-    # once-per-gate broad run. An empty selection (no `produces:` path under
-    # tests/) falls back to the full `command` above — fail safe, never open.
+    # with `{selected_test_modules}` substituted, as dotted module names, for
+    # the union of the dispatched unit's `produces:` and `runs_tests:` paths
+    # under `test_roots` (default tests/), plus this gate's `changed_path_map`
+    # and `always` when declared. `command` still runs whole, under
+    # `coverage run`, in the once-per-gate broad run. When that union is empty,
+    # or a changed path is unmapped, the full `command` above runs instead —
+    # fail safe, never open. Preview: `specfuse run --show-narrow <WU-ID>`.
     narrow_command: "python3 -m unittest {selected_test_modules} -v -b"
 
   - name: lint

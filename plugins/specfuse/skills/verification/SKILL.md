@@ -1,6 +1,6 @@
 ---
 name: specfuse-verification
-description: "Run and report Specfuse work-unit verification gates before declaring a task done. Use this skill whenever you are executing a Specfuse work unit and need to confirm the work is actually complete \u2014 running the per-attempt (narrow) tier: the unit's own test modules through the tests gate's narrow_command plus every gate not declaring tier: broad \u2014 and reporting structured evidence. The full suite, coverage and the tier: broad gates are the driver's, once per gate; never run them in-session. Use it even when the work \"looks done\"; declaring complete without running the narrow tier is the single most common failure mode and this skill exists to prevent it."
+description: "Run and report Specfuse work-unit verification gates before declaring a task done. Use this skill whenever you are executing a Specfuse work unit and need to confirm the work is actually complete \u2014 running the per-attempt (narrow) tier: the selected tests through the tests gate's narrow_command plus every gate not declaring tier: broad \u2014 and reporting structured evidence. The full suite, coverage and the tier: broad gates are the driver's, once per gate; never run them in-session. Use it even when the work \"looks done\"; declaring complete without running the narrow tier is the single most common failure mode and this skill exists to prevent it."
 ---
 
 <!--
@@ -50,11 +50,20 @@ gate's last substantive unit passes and before its closing unit dispatches.
 
 | Tier | Who runs it | What it contains |
 |---|---|---|
-| **narrow** (per attempt) | you, then the driver | every gate in your type's set that does **not** declare `tier: broad`; the `tests` gate through its `narrow_command`, with `{selected_test_modules}` = the entries of your `produces:` list under the gate's `narrow_selection.test_roots` (default `tests/`), rendered in its `narrow_selection.format` (default `python_module`, i.e. dotted module names) |
+| **narrow** (per attempt) | you, then the driver | every gate in your type's set that does **not** declare `tier: broad`; the `tests` gate through its `narrow_command`, with `{selected_test_modules}` = `produces:` ∪ `runs_tests:` (each under the gate's `narrow_selection.test_roots`, default `tests/`) ∪ the gate's `changed_path_map` ∪ its `always`, rendered in its `narrow_selection.format` (default `python_module`, i.e. dotted module names) |
 | **broad** (once per gate) | the driver only | the whole set, tiered or not: the full suite under coverage, `coverage`, `security`, `leak-scan`, anything marked `tier: broad` |
 
-So in-session you run, for this repository, `tests` as
-`python3 -m unittest <your produces: test modules> -v -b`, then `lint` and the
+Do not assemble the selection by hand. Run `specfuse run --show-narrow <WU-ID>`
+and execute the commands it prints: it resolves against the current working tree,
+so run it after your edits. It takes no run lock and writes nothing.
+
+- `changed_path_map`, a list of `{paths, tests}` entries, adds the tests your
+  changed paths call for. A changed test under `test_roots` selects itself; an
+  entry with `tests: []` adds nothing; any other changed path matching no
+  entry's `paths` makes the gate run its full `command`.
+- `always` joins a selection that narrows; it never makes an empty one narrow.
+
+So in-session you run, for this repository, `tests` as the printed command, then `lint` and the
 other untiered script gates. You do **not** run `unittest discover`,
 `scripts/smoke-test.sh`, `coverage`, `bandit` or `leak_scan.py --all`. Measured
 before this rule existed: dispatched sessions ran the full suite about four times
@@ -65,10 +74,10 @@ Two fail-safes, both "run the full `tests` command exactly once, at the end":
 
 - the `tests` gate declares no `narrow_command` (a repository that has not
   opted in); or
-- your `produces:` names no path under the gate's configured
-  `narrow_selection.test_roots` (default `tests/`), so the selection is empty and
-  the driver itself falls back to the full command (`GATE-02.md`: "fail safe,
-  never open").
+- the selection is empty, or the gate's `changed_path_map` does not know a
+  changed path, so the driver itself falls back to the full command
+  (`GATE-02.md`: "fail safe, never open"). `--show-narrow` then prints the full
+  command and says why in a `NOTE:`.
 
 Targeted runs while iterating — one module, one class, one test — are cheap
 (~2 s) and encouraged. The rule bounds the *full-suite* run, not the tight loop.
@@ -192,7 +201,7 @@ For each gate:
 
 1. **Resolve the command** from the relevant set in `.specfuse/verification.yml`,
    at the narrow tier: skip `tier: broad` gates, and run `tests` through its
-   `narrow_command` with your `produces:` test modules substituted. Run it exactly
+   `narrow_command` as `specfuse run --show-narrow <WU-ID>` prints it. Run it exactly
    as declared for that tier. Do not substitute a check narrower than the tier (a
    single class when the tier names your modules) and do not widen it to the full
    suite.

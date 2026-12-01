@@ -10,10 +10,13 @@ runs in both the per-attempt (narrow) run and the once-per-gate broad run
 (T06's own code path, not exercised here) — the absent-key default that keeps
 a `verification.yml` with no tier keys anywhere byte-identical to today. A
 gate may also declare `narrow_command`, a template carrying
-`{selected_test_modules}`, to run a cheaper command scoped to the dispatched
-unit's own declared test paths (its `produces:` entries under `tests/`) per
-attempt while `command` still runs whole. An empty selection falls back to
-the gate's full `command` — fail safe, never open.
+`{selected_test_modules}`, to run a cheaper command scoped to the unit's
+selected tests per attempt while `command` still runs whole. The selection is
+the union of the unit's `produces:` and `runs_tests:` paths under
+`test_roots`, changed paths under `test_roots`, the gate's `changed_path_map`
+and `always`; `specfuse run --show-narrow <WU-ID>` prints it. An empty union
+or an unmapped changed path falls back to the gate's full `command` — fail
+safe, never open.
 
 Harness reused from tests/test_lazy_baseline_e2e.py: a real git working tree,
 a scaffolded feature, `loop.dispatch`/`loop._run_gate_set` patched at module

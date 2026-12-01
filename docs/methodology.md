@@ -125,6 +125,16 @@ it mostly does not need. Author-set unless marked driver-owned.
   (`.specfuse/rules/close-discipline.md` §5, FEAT-2026-0101).
 - `produces` — OPTIONAL. Path(s) or glob(s) this unit must yield; the driver's
   presence gate refuses `complete` when one is missing or empty.
+- `runs_tests` — OPTIONAL. Test file path(s) (string or list; no globs or runner
+  selectors) this unit runs without having to change them. Not a deliverable: no
+  presence or diff check reads it. The per-attempt selection is `produces:` ∪
+  `runs_tests:` (each filtered to the gate's `narrow_selection.test_roots`) ∪
+  the gate's `changed_path_map` for the attempt's changed paths ∪ its `always`
+  (only when something else already narrows). A changed path the map does not
+  know, outside `test_roots`, or an empty selection, runs the gate's full
+  `command`. A listed path under `test_roots` that does not exist is a
+  CONFIGURATION ERROR. `specfuse run --show-narrow <WU-ID>` prints the resolved
+  commands; map syntax is in `.specfuse/verification.yml.example`.
 - `produces_driver_helper` — OPTIONAL. Symbol(s) this unit adds to the driver.
   Lint WARNs when the body mentions driver wiring and the field is absent.
 - `prep` — OPTIONAL. A `verification.yml` set run **before dispatch**, fail-fast:

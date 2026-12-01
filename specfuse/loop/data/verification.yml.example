@@ -90,14 +90,18 @@
 # `tier` and most gates need only one or the other, not both.
 #
 # PER-GATE `narrow_selection` (optional, FEAT-2026-0110). Controls how a
-# dispatched unit's own `produces:` entries are turned into the
+# dispatched unit's tests are selected and turned into the
 # `{selected_test_modules}` a `narrow_command` substitutes — for repos whose
-# tests are not Python modules under `tests/`. Four keys, each independently
+# tests are not Python modules under `tests/`. The selection is the union of
+# the unit's `produces:` and `runs_tests:` paths under `test_roots`, the
+# gate's `changed_path_map` and its `always`. Preview it with
+# `specfuse run --show-narrow <WU-ID>`. Four shape keys, each independently
 # defaulted (an absent `narrow_selection` block, or an absent key within one
 # that IS declared, resolves to the value shown):
-#   test_roots: ["tests/"]     # produces: entries under one of these roots
-#                               # are what gets selected; entries elsewhere are
-#                               # ignored by this gate's narrow tier.
+#   test_roots: ["tests/"]     # paths under these roots (from produces: and
+#                               # runs_tests:, and changed paths that select
+#                               # themselves) are what gets selected; others
+#                               # are not selected as tests.
 #   format: python_module      # how a selected path is turned into an item:
 #                               #   python_module — dotted module name
 #                               #     (src/foo/bar.py -> src.foo.bar)
@@ -110,8 +114,28 @@
 #                               # template before joining; default is verbatim.
 #   separator: " "              # how rendered items are joined before
 #                               # replacing {selected_test_modules}.
-# An empty selection (no produces: entry under any test_root) falls back to
-# the gate's full `command` — fail safe, never open.
+# Two more keys declare tests beyond the unit's own. Neither has a default:
+#   changed_path_map:           # a list of entries, each
+#     - paths: [<pathspec>, ...]
+#       tests: [<test path or pathspec>, ...]
+#                               # Changed paths are the attempt's tracked
+#                               # changes against HEAD plus untracked,
+#                               # non-ignored files, minus the feature's own
+#                               # folder. A changed test under test_roots
+#                               # selects itself; a changed path matching an
+#                               # entry's `paths` selects every test that
+#                               # entry's `tests` lists. `tests: []` means
+#                               # "known, adds no tests". Any other changed
+#                               # path makes the gate run its full `command`.
+#   always: [<test path or pathspec>]
+#                               # joins every selection that narrows; never
+#                               # makes an empty selection narrow.
+# `paths`, `tests` and `always` items are git pathspecs, matched as a gate's
+# `inputs:` are. A `tests` or `always` item matching no test file is a
+# CONFIGURATION ERROR.
+#
+# An empty selection (nothing from any source) falls back to the gate's full
+# `command` — fail safe, never open.
 #
 # Example for a Maven repo (#3281), where tests are JUnit classes under
 # src/test/java rather than tests/, selected by class name, space-separated
@@ -123,6 +147,21 @@
 #       test_roots: ["src/test/java/"]
 #       format: class_name
 #       separator: ","
+#       changed_path_map:       # example from a Maven code generator (#3562)
+#         - paths: ["src/main/resources/specfuse-generator/csharp/**"]
+#           tests:
+#             - "src/test/java/**/CSharp*Test.java"
+#             - "src/test/java/**/CSharp*ExecutionTest.java"
+#         - paths: ["src/main/java/**/models/async/**"]
+#           tests:
+#             - "src/test/java/**/*Event*Test.java"
+#             - "src/test/java/**/Async*Test.java"
+#         - paths: ["src/test/java/**"]
+#           tests:
+#             - "src/test/java/**/*ContractTest.java"
+#         - paths: ["docs/**"]
+#           tests: []
+#       always: []
 
 # TOP-LEVEL `defaults:` block (optional). Project-wide fallbacks a work unit's
 # own frontmatter can override.
@@ -207,8 +246,9 @@ code:
     command: "coverage run -m pytest -q"
     # PER-ATTEMPT NARROWING (optional): the command a per-attempt verification
     # runs INSTEAD of `command` above, with `{selected_test_modules}`
-    # substituted for the dispatched unit's own declared test paths (its
-    # `produces:` entries under your test directory). `command` still runs
+    # substituted for the attempt's selected tests: the unit's `produces:` and
+    # `runs_tests:` paths under your test directory, plus this gate's
+    # `narrow_selection.changed_path_map` and `always`. `command` still runs
     # whole, under `coverage run`, in the once-per-gate broad run. An empty
     # selection falls back to the full `command` above — fail safe, never open.
     # narrow_command: "python3 -m pytest {selected_test_modules} -q"
