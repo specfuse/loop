@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+#
+# Copyright 2026 Specfuse contributors
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+#
+"""Feature oracle for parallel dispatch (FEAT-LOOP-2026-0105, gate 1).
+
+One class per clause 1-8 of the gate's Definition of done. Each drives a real
+`loop.run()` in a temporary git repository with only the `claude -p` boundary
+stubbed (`loop.dispatch` / `loop.verify`, the seam of
+`tests/test_fix_unit_insertion_e2e.py`). `max_parallel_sessions` is written to
+the repository's `.specfuse/verification.yml` and read by the driver itself.
+A skipped class names the work unit that owns its clause.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from tests._loop_loader import load_loop
+from tests._workspace import integration_workspace
+
+loop = load_loop()
+
+_FEATURE_ID = "FEAT-2026-9916"
+_SLUG = "parallel-dispatch"
+_BRANCH = f"feat/{_FEATURE_ID}-{_SLUG}"
+_UNITS = ("T01", "T02", "T03")
+_UNIT_IDS = [f"{_FEATURE_ID}/{u}" for u in _UNITS]
+_SESSION_SECONDS = 2.0
+
+_COMPLETE_RESULT = """```result
+status: complete
+summary: done
+```
+"""
+
+# What the serial walk writes for the three-unit gate, as (unit, event type).
+# `None` is the feature-level correlation id.
+_PER_UNIT_SERIAL_EVENTS = (
+    "agent_session_started",
+    "agent_session_finished",
+    "task_started",
+    "attempt_outcome",
+    "task_completed",
+)
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def _worktree_count(root: Path) -> int:
+    return len(_git(root, "worktree", "list").splitlines())
+
+
+def _unit_file(unit: str) -> str:
+    return f"WU-{unit[1:]}-{unit}.md"
+
+
+def _scaffold(root: Path, *, max_parallel_sessions: "int | None") -> Path:
+    fdir = root / ".specfuse" / "features" / f"{_FEATURE_ID}-{_SLUG}"
+    fdir.mkdir(parents=True)
+    if max_parallel_sessions is not None:
+        cfg = root / ".specfuse" / "verification.yml"
+        cfg.write_text(
+            cfg.read_text()
+            + f"defaults:\n  max_parallel_sessions: {max_parallel_sessions}\n")
+    (root / ".specfuse" / "roadmap.md").write_text(
+        f"---\nproject: {_SLUG}\n---\n\n# Roadmap\n\n"
+        "| Feature ID | Title | Status | Folder | Detail |\n"
+        "|------------|-------|--------|--------|--------|\n"
+        f"| {_FEATURE_ID} | Parallel dispatch fixture | active | {_SLUG} | — |\n"
+    )
+    graph = "".join(
+        f"      - id: {_FEATURE_ID}/{u}\n"
+        f"        file: {_unit_file(u)}\n"
+        "        depends_on: []\n"
+        for u in _UNITS)
+    (fdir / "PLAN.md").write_text(
+        "---\n"
+        f"feature_id: {_FEATURE_ID}\n"
+        "title: Parallel dispatch fixture\n"
+        f"slug: {_SLUG}\n"
+        f"branch: {_BRANCH}\n"
+        "roadmap_goal: run independent sessions at once\n"
+        "autonomy_default: auto\n"
+        "status: active\n"
+        "---\n\n"
+        f"# Plan: {_SLUG}\n\n"
+        "```yaml\n"
+        "gates:\n"
+        "  - gate: 1\n"
+        "    file: GATE-01.md\n"
+        "    work_units:\n"
+        f"{graph}"
+        "```\n"
+    )
+    (fdir / "GATE-01.md").write_text(
+        "---\ngate: 1\nstatus: open\n---\n\n# Gate 1\n")
+    for u in _UNITS:
+        (fdir / _unit_file(u)).write_text(
+            f"---\nid: {_FEATURE_ID}/{u}\ntype: implementation\n"
+            "model: claude-haiku-4-5-20251001\nstatus: pending\nattempts: 0\n"
+            "planned_cost_usd: 1.0\n"
+            f"---\n\n# {u}\n\nDo the thing.\n"
+        )
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "scaffold parallel-dispatch fixture")
+    return fdir
+
+
+class _Sessions:
+    """The stubbed agent boundary: writes `src/<unit>.py`, sleeps, and counts
+    how many sessions are inside it at once."""
+
+    def __init__(self, root: Path, seconds: float):
+        self.root = root
+        self.seconds = seconds
+        self.lock = threading.Lock()
+        self.running = 0
+        self.peak = 0
+        self.order: list[str] = []
+        self.worktree_counts: list[int] = []
+
+    def _session(self, wu, base: Path) -> str:
+        with self.lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+            self.order.append(wu.wu_id)
+            self.worktree_counts.append(_worktree_count(self.root))
+        try:
+            unit = wu.wu_id.split("/")[-1].lower()
+            target = base / "src" / f"{unit}.py"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(f"# deliverable for {wu.wu_id}\n")
+            time.sleep(self.seconds)
+        finally:
+            with self.lock:
+                self.running -= 1
+        return _COMPLETE_RESULT
+
+    def dispatch(self, wu, failure_note, cost_tracking=True, *, cwd=None):
+        return self._session(wu, Path(cwd) if cwd else Path.cwd())
+
+    def dispatch_without_cwd(self, wu, failure_note, cost_tracking=True):
+        return self._session(wu, Path.cwd())
+
+    def verify(self, wu, feature_dir, gate_file=None):
+        with self.lock:
+            self.worktree_counts.append(_worktree_count(self.root))
+        return True, "(stub)"
+
+
+class _RunCase(unittest.TestCase):
+    def setUp(self):
+        self._cwd = os.getcwd()
+        self._originals = {n: getattr(loop, n) for n in ("dispatch", "verify")}
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+        for name, original in self._originals.items():
+            setattr(loop, name, original)
+
+    def _run_gate(self, *, max_parallel_sessions, seconds=0.05,
+                  accepts_cwd=True) -> dict:
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _scaffold(root, max_parallel_sessions=max_parallel_sessions)
+            sessions = _Sessions(root, seconds)
+            loop.dispatch = (sessions.dispatch if accepts_cwd
+                             else sessions.dispatch_without_cwd)
+            loop.verify = sessions.verify
+
+            started = time.monotonic()
+            rc = loop.run(None, dry_run=False)
+            wall = time.monotonic() - started
+
+            events = [
+                json.loads(line) for line in
+                (fdir / "events.jsonl").read_text().splitlines()
+                if line.strip()]
+            squashes = []
+            for sha in _git(root, "log", "--reverse", "--format=%H").splitlines():
+                message = _git(root, "log", "-1", "--format=%B", sha)
+                if not message.startswith("feat: "):
+                    continue
+                trailer = next(
+                    line.split(":", 1)[1].strip()
+                    for line in message.splitlines()
+                    if line.startswith("Feature:"))
+                files = _git(root, "show", "--name-only", "--format=",
+                             sha).splitlines()
+                squashes.append((trailer, files))
+            statuses = []
+            for u in _UNITS:
+                text = (fdir / _unit_file(u)).read_text()
+                statuses.append(next(
+                    line.split(":", 1)[1].strip()
+                    for line in text.splitlines()
+                    if line.startswith("status:")))
+            result = {
+                "rc": rc,
+                "wall": wall,
+                "sessions": sessions,
+                "events": events,
+                "squashes": squashes,
+                "statuses": statuses,
+                "worktrees_after": _worktree_count(root),
+                "branches": _git(root, "branch", "--format=%(refname:short)"
+                                 ).splitlines(),
+                "feature_dir_rel": fdir.relative_to(root).as_posix(),
+            }
+            os.chdir(self._cwd)
+        return result
+
+
+class TestOffMeansUnchanged(_RunCase):
+    """Clause 1."""
+
+    def _assert_serial(self, result: dict) -> None:
+        self.assertEqual(result["rc"], 0)
+        self.assertEqual(result["statuses"], ["done"] * 3)
+        self.assertEqual(result["sessions"].order, _UNIT_IDS)
+        self.assertEqual(result["sessions"].peak, 1)
+        self.assertEqual(set(result["sessions"].worktree_counts), {1})
+        self.assertEqual(result["worktrees_after"], 1)
+        self.assertEqual(
+            [e for e in result["events"]
+             if e["event_type"].startswith("parallel_batch")], [])
+        per_unit = [
+            (e["correlation_id"], e["event_type"]) for e in result["events"]
+            if e["correlation_id"] in _UNIT_IDS
+            and e["event_type"] in _PER_UNIT_SERIAL_EVENTS]
+        self.assertEqual(
+            per_unit,
+            [(uid, kind) for uid in _UNIT_IDS
+             for kind in _PER_UNIT_SERIAL_EVENTS])
+
+    def test_key_absent_runs_serially(self):
+        self._assert_serial(self._run_gate(max_parallel_sessions=None))
+
+    def test_dispatch_without_cwd_runs_serially(self):
+        self._assert_serial(
+            self._run_gate(max_parallel_sessions=3, accepts_cwd=False))
+
+    def test_event_sequence_is_the_same_in_every_off_case(self):
+        sequences = [
+            [(e["correlation_id"], e["event_type"])
+             for e in self._run_gate(**kwargs)["events"]]
+            for kwargs in (
+                {"max_parallel_sessions": None},
+                {"max_parallel_sessions": 1},
+                {"max_parallel_sessions": 3, "accepts_cwd": False},
+            )]
+        self.assertEqual(sequences[1], sequences[0])
+        self.assertEqual(sequences[2], sequences[0])
+
+
+class TestConcurrentSessions(_RunCase):
+    """Clause 2."""
+
+    def test_three_units_run_at_once_and_land_one_at_a_time(self):
+        result = self._run_gate(
+            max_parallel_sessions=3, seconds=_SESSION_SECONDS)
+
+        self.assertEqual(result["rc"], 0)
+        self.assertEqual(result["sessions"].peak, 3)
+        self.assertLess(result["wall"], 0.75 * 3 * _SESSION_SECONDS)
+        self.assertEqual(result["statuses"], ["done"] * 3)
+        self.assertEqual([uid for uid, _ in result["squashes"]], _UNIT_IDS)
+        feature_prefix = result["feature_dir_rel"] + "/"
+        for unit, (_, files) in zip(_UNITS, result["squashes"],
+                                     strict=True):
+            self.assertEqual(
+                [f for f in files if not f.startswith(feature_prefix)],
+                [f"src/{unit.lower()}.py"])
+            self.assertEqual(
+                [f for f in files
+                 if Path(f).name.startswith("WU-")],
+                [feature_prefix + _unit_file(unit)])
+        self.assertEqual(result["worktrees_after"], 1)
+        self.assertEqual(sorted(result["branches"]), sorted(["main", _BRANCH]))
+
+    def test_the_same_gate_at_one_runs_one_session_at_a_time(self):
+        result = self._run_gate(max_parallel_sessions=1, seconds=0.2)
+
+        self.assertEqual(result["rc"], 0)
+        self.assertEqual(result["sessions"].peak, 1)
+        self.assertEqual(result["statuses"], ["done"] * 3)
+
+
+@unittest.skip("owned by FEAT-LOOP-2026-0105/T02")
+class TestSamePrompt(unittest.TestCase):
+    """Clause 3."""
+
+    def test_clause(self):
+        self.fail("not written yet")
+
+
+@unittest.skip("owned by FEAT-LOOP-2026-0105/T03")
+class TestDiffApply(unittest.TestCase):
+    """Clause 4."""
+
+    def test_clause(self):
+        self.fail("not written yet")
+
+
+@unittest.skip("owned by FEAT-LOOP-2026-0105/T04")
+class TestEligibility(unittest.TestCase):
+    """Clause 5."""
+
+    def test_clause(self):
+        self.fail("not written yet")
+
+
+@unittest.skip("owned by FEAT-LOOP-2026-0105/T05")
+class TestHaltFinishesBatch(unittest.TestCase):
+    """Clause 6."""
+
+    def test_clause(self):
+        self.fail("not written yet")
+
+
+@unittest.skip("owned by FEAT-LOOP-2026-0105/T06")
+class TestNoWorktreeOutlivesRun(unittest.TestCase):
+    """Clause 7."""
+
+    def test_clause(self):
+        self.fail("not written yet")
+
+
+@unittest.skip("owned by FEAT-LOOP-2026-0105/T07")
+class TestObservable(unittest.TestCase):
+    """Clause 8."""
+
+    def test_clause(self):
+        self.fail("not written yet")
+
+
+if __name__ == "__main__":
+    unittest.main()

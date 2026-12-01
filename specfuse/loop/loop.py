@@ -680,6 +680,21 @@ def resolve_max_parallel(verification_cfg: dict) -> int:
     return value
 
 
+def resolve_max_parallel_sessions(verification_cfg: dict) -> int:
+    """How many agent sessions may run at once (FEAT-LOOP-2026-0105/T01).
+
+    Reads `defaults.max_parallel_sessions` from verification.yml. Defaults to
+    1, which dispatches one work unit at a time. Anything that is not an
+    integer >= 1 means 1. Distinct from `defaults.max_parallel`, which runs
+    one gate set's verification gates concurrently.
+    """
+    value = ((verification_cfg or {}).get("defaults") or {}).get(
+        "max_parallel_sessions", 1)
+    if type(value) is not int or value < 1:
+        return 1
+    return value
+
+
 def _max_parallel_kwargs(verification_cfg: dict) -> dict:
     """The `_run_gate_set` keyword for *verification_cfg*: empty at 1, so a
     caller that did not opt in makes the same call as before."""
@@ -6290,7 +6305,8 @@ def format_reverification_worklist(wu: WorkUnit, feature_dir: Path) -> str:
 
 def dispatch(wu: WorkUnit, failure_note: str | None,
              cost_tracking: bool = True, *,
-             dispatch_skills: bool | None = None) -> tuple[str, dict | None]:
+             dispatch_skills: bool | None = None,
+             cwd: "Path | None" = None) -> tuple[str, dict | None]:
     """Run a fresh agent session for this WU.
 
     When `cost_tracking` is True (default), requests JSON output from
@@ -6298,6 +6314,8 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
     (result_text, usage_dict_or_None). On any JSON parse failure or
     unexpected shape, usage is None — the result_text is still returned so
     the RESULT-block parser and verify() can do their normal work.
+
+    `cwd` is the directory the session runs in; None inherits the driver's.
     """
     preamble = (PROMPT_PREAMBLE + "\n\n" + CAVEMAN_DIRECTIVE
                 if wu.effort in _CAVEMAN_EFFORT else PROMPT_PREAMBLE)
@@ -6339,7 +6357,8 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
     # narrow tier in-session, so it must not inherit the driver's pin marker.
     # See `child_env_without_pin_marker`.
     proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
-                          check=False, env=child_env_without_pin_marker())
+                          check=False, env=child_env_without_pin_marker(),
+                          cwd=cwd)
     raw = proc.stdout or ""
     if not cost_tracking:
         return raw, None
@@ -9460,6 +9479,125 @@ def _accepts_gate_file(fn) -> bool:
         p.name == "gate_file" or p.kind is inspect.Parameter.VAR_KEYWORD
         for p in params.values()
     )
+
+
+def _accepts_cwd(fn) -> bool:
+    """True if calling *fn* with a `cwd=` keyword would not raise TypeError
+    (FEAT-LOOP-2026-0105/T01). Structural, like `_accepts_gate_file`: a
+    `dispatch` stub without the keyword keeps the serial path.
+    """
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.name == "cwd" or p.kind is inspect.Parameter.VAR_KEYWORD
+        for p in params.values()
+    )
+
+
+def _git_in(root: Path, *args: str) -> str:
+    """Run git against the working tree at *root*; return its raw stdout."""
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True,
+        check=True, env=child_env_without_pin_marker()).stdout
+
+
+def _copy_session_changes(worktree: Path, base: str, dest: Path) -> None:
+    """Make every path a session changed in *worktree*, measured against
+    *base*, look the same under *dest*."""
+    changed: set[str] = set()
+    for args in (("diff", "--no-renames", "--name-only", "-z", base),
+                 ("ls-files", "--others", "--exclude-standard", "-z")):
+        changed.update(
+            p for p in _git_in(worktree, *args).split("\0") if p)
+    # Removals first, so a file replaced by a directory frees its name.
+    for rel in sorted(changed):
+        if not os.path.lexists(worktree / rel):
+            (dest / rel).unlink(missing_ok=True)
+    for rel in sorted(changed):
+        source, target = worktree / rel, dest / rel
+        if not os.path.lexists(source):
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.unlink(missing_ok=True)
+        shutil.copy2(source, target, follow_symlinks=False)
+
+
+class _SessionBatch:
+    """Attempt-1 sessions of several work units, run at once
+    (FEAT-LOOP-2026-0105/T01).
+
+    Each member gets a detached worktree of the same `HEAD` and its session
+    starts immediately, at most *limit* at a time. Only the sessions are
+    concurrent: `take` hands one member's stored result to the serial walk,
+    after copying that worktree's changes into the main tree.
+    """
+
+    def __init__(self, members: "list[WorkUnit]", limit: int,
+                 cost_tracking: bool) -> None:
+        self._main = Path(git("rev-parse", "--show-toplevel"))
+        self._base = git("rev-parse", "HEAD")
+        # Outside the working tree, so the untracked and ignored snapshots of
+        # the main tree never see a session's files.
+        self._root = Path(tempfile.mkdtemp(prefix="specfuse-sessions-"))
+        self._worktrees: dict[str, Path] = {}
+        self._futures: "dict[str, concurrent.futures.Future]" = {}
+        self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=limit)
+        session = dispatch
+        try:
+            for index, wu in enumerate(members):
+                path = self._root / str(index)
+                _git_in(self._main, "worktree", "add", "--detach",
+                        str(path), self._base)
+                self._worktrees[wu.wu_id] = path
+            for wu in members:
+                # A copy: the walk mutates the unit while sessions run.
+                self._futures[wu.wu_id] = self._pool.submit(
+                    session, _dataclass_replace(wu), None, cost_tracking,
+                    cwd=self._worktrees[wu.wu_id])
+        except BaseException:
+            self.close()
+            raise
+
+    def take(self, wu_id: str):
+        """A `dispatch_fn` serving *wu_id*'s batched session, once; None when
+        the unit has no unclaimed session."""
+        future = self._futures.pop(wu_id, None)
+        if future is None:
+            return None
+
+        def _stored_session(wu, failure_note):
+            result = future.result()
+            _copy_session_changes(
+                self._worktrees[wu_id], self._base, self._main)
+            return result
+
+        return _stored_session
+
+    def close(self) -> None:
+        """Wait for running sessions, then remove every worktree."""
+        self._pool.shutdown(wait=True, cancel_futures=True)
+        for path in self._worktrees.values():
+            subprocess.run(
+                ["git", "-C", str(self._main), "worktree", "remove",
+                 "--force", str(path)],
+                capture_output=True, text=True, check=False,
+                env=child_env_without_pin_marker())
+        self._worktrees.clear()
+        shutil.rmtree(self._root, ignore_errors=True)
+
+
+def _form_session_batch(pending: "list[WorkUnit]", cfg: dict,
+                        cost_tracking: bool) -> "_SessionBatch | None":
+    """Start a batch over the ready frontier, or None to walk it serially."""
+    limit = resolve_max_parallel_sessions(cfg)
+    if limit < 2 or not _accepts_cwd(dispatch):
+        return None
+    members = [u for u in pending if u.type == "implementation"]
+    if len(members) < 2:
+        return None
+    return _SessionBatch(members, limit, cost_tracking)
 
 
 def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
@@ -13352,6 +13490,7 @@ def run(
                 f"Feature: {feature_id}",
             )
 
+    session_batch: "_SessionBatch | None" = None
     try:
         if not dry_run:
             _progress.begin_run(
@@ -13474,10 +13613,17 @@ def run(
         # `attribute_failure_to_baseline` in the attempt-failure path below.
 
         while True:
+            if session_batch:  # the previous walk judged all of it
+                session_batch.close()
+                session_batch = None
             pending = ready(units, done_ids)
             if not pending:
                 break
-            for wu in pending:  # sequential v1; the frontier is independent -> fan-out later
+            if not dry_run:
+                session_batch = _form_session_batch(pending, cfg, cost_tracking)
+            # Judged one at a time, in plan order; only a batch's attempt-1
+            # sessions run ahead of this walk.
+            for wu in pending:
                 _progress.clear_unit()
                 # Per-gate cost budget brake — halt-between-WUs.
                 # Mirrors MAX_ATTEMPTS' shape (a brake, not an estimator). Fires
@@ -14001,9 +14147,14 @@ def run(
                     _progress.start_heartbeat(heartbeat_seconds, functools.partial(
                         heartbeat_files_touched, head_before,
                         (wu.file, events_path, feature_dir / PROGRESS_FILENAME)))
+                    # Attempt 1 of a batch member is already running in its
+                    # own worktree; every retry dispatches here, serially.
+                    batched = (session_batch.take(wu.wu_id)
+                               if session_batch and attempt == 1 else None)
                     try:
                         outcome, payload, usage = execute_unit_attempt(
                             wu, feature_dir, failure_note,
+                            **({"dispatch_fn": batched} if batched else {}),
                             cost_tracking=cost_tracking,
                             head_before=head_before, prerun_cfg=cfg,
                             gate_file=gate.file,
@@ -15541,6 +15692,8 @@ def run(
         )
         return 1
     finally:
+        if session_batch:  # a halt left the walk with the batch open
+            session_batch.close()
         # Before the lock is released, so no second driver's status is
         # overwritten.
         _progress.end_run()

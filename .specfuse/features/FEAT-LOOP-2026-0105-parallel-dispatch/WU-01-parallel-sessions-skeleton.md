@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0105/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 effort: high
 planned_cost_usd: 4.50
 produces:
@@ -10,6 +10,14 @@ produces:
   - tests/test_parallel_dispatch_oracle.py
 produces_driver_helper:
   - resolve_max_parallel_sessions
+model: sonnet
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-12-01T04:43:55.639319+00:00
+duration_seconds: 696.998
+cost_usd: 1.108991
+input_tokens: 8
+output_tokens: 3731
 ---
 
 # T01 — walking skeleton: a batch's sessions run at once, judged one at a time
