@@ -1,13 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0105/T05
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 effort: high
 planned_cost_usd: 4.50
 produces:
   - specfuse/loop/loop.py
   - tests/test_parallel_dispatch_oracle.py
+model: sonnet
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-12-01T07:12:43.224596+00:00
+duration_seconds: 1234.807
+cost_usd: 1.319645
+input_tokens: 14
+output_tokens: 4637
 ---
 
 # T05 — a halt judges the rest of the batch first; an interrupt keeps the work

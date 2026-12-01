@@ -10,7 +10,6 @@ One class per clause 1-8 of the gate's Definition of done. Each drives a real
 stubbed (`loop.dispatch` / `loop.verify`, the seam of
 `tests/test_fix_unit_insertion_e2e.py`). `max_parallel_sessions` is written to
 the repository's `.specfuse/verification.yml` and read by the driver itself.
-A skipped class names the work unit that owns its clause.
 """
 
 from __future__ import annotations
@@ -21,6 +20,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -91,7 +91,9 @@ def _unit_frontmatter(unit: str, overrides: str) -> str:
 
 def _scaffold(root: Path, *, max_parallel_sessions: "int | None",
               unit_frontmatter: "dict[str, str] | None" = None,
-              gate_budget: "float | None" = None) -> Path:
+              gate_budget: "float | None" = None,
+              units: "tuple[str, ...]" = _UNITS,
+              depends_on: "dict[str, tuple[str, ...]] | None" = None) -> Path:
     fdir = root / ".specfuse" / "features" / f"{_FEATURE_ID}-{_SLUG}"
     fdir.mkdir(parents=True)
     if max_parallel_sessions is not None:
@@ -108,8 +110,11 @@ def _scaffold(root: Path, *, max_parallel_sessions: "int | None",
     graph = "".join(
         f"      - id: {_FEATURE_ID}/{u}\n"
         f"        file: {_unit_file(u)}\n"
-        "        depends_on: []\n"
-        for u in _UNITS)
+        "        depends_on: ["
+        + ", ".join(f"{_FEATURE_ID}/{d}"
+                    for d in (depends_on or {}).get(u, ()))
+        + "]\n"
+        for u in units)
     (fdir / "PLAN.md").write_text(
         "---\n"
         f"feature_id: {_FEATURE_ID}\n"
@@ -133,7 +138,7 @@ def _scaffold(root: Path, *, max_parallel_sessions: "int | None",
               else f"cost_budget_usd: {gate_budget}\n")
     (fdir / "GATE-01.md").write_text(
         f"---\ngate: 1\nstatus: open\n{budget}---\n\n# Gate 1\n")
-    for u in _UNITS:
+    for u in units:
         (fdir / _unit_file(u)).write_text(
             f"---\n{_unit_frontmatter(u, (unit_frontmatter or {}).get(u, ''))}"
             f"---\n\n# {u}\n\nDo the thing.\n"
@@ -850,12 +855,221 @@ class TestSelectParallelBatch(unittest.TestCase):
         self.assertEqual(self._select([{}, {}], None), (["T1", "T2"], []))
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0105/T05")
-class TestHaltFinishesBatch(unittest.TestCase):
+_BLOCKED_RESULT = """```result
+status: blocked
+blocked_reason: the fixture cannot finish
+```
+"""
+
+
+def _events(feature_dir: Path) -> "list[dict]":
+    return [json.loads(line) for line in
+            (feature_dir / "events.jsonl").read_text().splitlines()
+            if line.strip()]
+
+
+def _status(feature_dir: Path, unit: str) -> str:
+    return loop.read_frontmatter(feature_dir / _unit_file(unit))[0]["status"]
+
+
+class TestHaltFinishesBatch(_RunCase):
     """Clause 6."""
 
-    def test_clause(self):
-        self.fail("not written yet")
+    def test_a_blocked_member_halts_after_the_others_are_judged(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _scaffold(root, max_parallel_sessions=3)
+            sessions = _Sessions(root, 0.05)
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                result = sessions.dispatch(
+                    wu, failure_note, cost_tracking, cwd=cwd)
+                return _BLOCKED_RESULT if wu.wu_id == _UNIT_IDS[0] else result
+
+            loop.dispatch = dispatch
+            loop.verify = sessions.verify
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                rc = loop.run(None, dry_run=False)
+            events = _events(fdir)
+            statuses = [_status(fdir, u) for u in _UNITS]
+            landed = _git(root, "log", "--format=%s").splitlines()
+            os.chdir(self._cwd)
+
+        self.assertEqual(rc, 1)
+        self.assertEqual(statuses, ["blocked_human", "done", "done"])
+        self.assertIn("feat: T02", landed)
+        self.assertIn("feat: T03", landed)
+        [escalation] = [
+            e for e in events if e["event_type"] == "human_escalation"]
+        self.assertEqual(escalation["correlation_id"], _UNIT_IDS[0])
+        self.assertEqual(
+            {e["correlation_id"]: e["payload"]["outcome"] for e in events
+             if e["event_type"] == "attempt_outcome"},
+            dict(zip(_UNIT_IDS, ["blocked", "passed", "passed"],
+                     strict=True)))
+        self.assertIn(
+            "Parallel batch outcomes:\n"
+            f"  {_UNIT_IDS[0]}: blocked\n"
+            f"  {_UNIT_IDS[1]}: passed\n"
+            f"  {_UNIT_IDS[2]}: passed\n", stdout.getvalue())
+
+    def test_the_budget_brake_stops_the_next_batch_not_the_running_one(self):
+        units = ("T01", "T02", "T03", "T04")
+        ids = [f"{_FEATURE_ID}/{u}" for u in units]
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _scaffold(
+                root, max_parallel_sessions=3, gate_budget=2.0, units=units,
+                depends_on={"T03": ("T01", "T02"), "T04": ("T01", "T02")})
+            sessions = _Sessions(root, 0.05)
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                # The first member alone overspends the gate.
+                return sessions.dispatch(
+                    wu, failure_note, cost_tracking, cwd=cwd), {
+                        "cost_usd": 2.5, "input_tokens": 10}
+
+            loop.dispatch = dispatch
+            loop.verify = sessions.verify
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                rc = loop.run(None, dry_run=False)
+            events = _events(fdir)
+            statuses = [_status(fdir, u) for u in units]
+            os.chdir(self._cwd)
+
+        self.assertEqual(rc, 1)
+        self.assertEqual(statuses, ["done", "done", "pending", "pending"])
+        self.assertEqual(sorted(sessions.order), ids[:2])
+        self.assertEqual(
+            [e["payload"]["members"] for e in events
+             if e["event_type"] == "parallel_batch"], [ids[:2]])
+        [escalation] = [
+            e for e in events if e["event_type"] == "human_escalation"]
+        self.assertEqual(
+            (escalation["payload"]["reason"],
+             escalation["payload"]["next_wu_id"]),
+            ("gate_budget_exceeded", ids[2]))
+        self.assertIn(f"  {ids[1]}: passed\n", stdout.getvalue())
+
+    def test_a_driver_restart_halt_waits_for_the_batch(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _scaffold(
+                root, max_parallel_sessions=3,
+                units=("T01", "T02", "T03", "T04"),
+                depends_on={"T04": ("T01",)})
+            sessions = _Sessions(root, 0.05)
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                if wu.wu_id == _UNIT_IDS[0]:
+                    # Undeclared, so eligibility could not leave it out.
+                    helper = Path(cwd) / "specfuse" / "loop" / "helper.py"
+                    helper.parent.mkdir(parents=True)
+                    helper.write_text("# driver edit\n")
+                return sessions.dispatch(
+                    wu, failure_note, cost_tracking, cwd=cwd)
+
+            loop.dispatch = dispatch
+            loop.verify = sessions.verify
+            with mock.patch.dict(os.environ):
+                os.environ.pop(loop.PINNED_BUILD_ENV_VAR, None)
+                rc = loop.run(None, dry_run=False)
+            statuses = [_status(fdir, u) for u in (*_UNITS, "T04")]
+            os.chdir(self._cwd)
+
+        self.assertEqual(rc, loop.EXIT_DRIVER_RESTART_REQUIRED)
+        self.assertEqual(statuses, ["done"] * 3 + ["pending"])
+
+    def test_a_preexisting_failure_halt_waits_for_the_batch(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _scaffold(root, max_parallel_sessions=3)
+            sessions = _Sessions(root, 0.05)
+
+            def verify(wu, feature_dir, gate_file=None):
+                if wu.wu_id == _UNIT_IDS[0]:
+                    return False, "### tests: FAIL\n"
+                return True, "(stub)"
+
+            loop.dispatch = sessions.dispatch
+            loop.verify = verify
+            with mock.patch.object(
+                    loop, "attribute_failure_to_baseline",
+                    return_value=([{
+                        "gate": "tests", "failure_class": "tests",
+                        "failure_signature": "fixture"}], False)):
+                rc = loop.run(None, dry_run=False)
+            events = _events(fdir)
+            statuses = [_status(fdir, u) for u in _UNITS]
+            os.chdir(self._cwd)
+
+        self.assertEqual(rc, 1)
+        self.assertEqual(statuses[1:], ["done", "done"])
+        self.assertEqual(sorted(sessions.order), _UNIT_IDS)
+        [escalation] = [
+            e for e in events if e["event_type"] == "human_escalation"]
+        self.assertEqual(
+            escalation["payload"]["reason"], "preexisting_gate_failure")
+        self.assertEqual(
+            [e["correlation_id"] for e in events
+             if e["event_type"] == "task_completed"], _UNIT_IDS[1:])
+
+    def test_an_interrupt_keeps_every_members_work(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _scaffold(root, max_parallel_sessions=3)
+            sessions = _Sessions(root, 0.05)
+            others_wrote = threading.Barrier(3, timeout=30)
+
+            def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
+                unit = wu.wu_id.split("/")[-1].lower()
+                target = Path(cwd) / "src" / f"{unit}.py"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(f"# deliverable for {wu.wu_id}\n")
+                others_wrote.wait()
+                if wu.wu_id == _UNIT_IDS[0]:
+                    raise KeyboardInterrupt
+                time.sleep(1.0)
+                return _COMPLETE_RESULT
+
+            loop.dispatch = dispatch
+            loop.verify = sessions.verify
+            with self.assertRaises(KeyboardInterrupt):
+                loop.run(None, dry_run=False)
+
+            for unit, wu_id in zip(_UNITS, _UNIT_IDS, strict=True):
+                self.assertEqual(
+                    _git(root, "show",
+                         f"{loop.attempt_work_ref(wu_id, 1)}:"
+                         f"src/{unit.lower()}.py"),
+                    f"# deliverable for {wu_id}")
+            self.assertEqual(_registered_worktrees(root), [root.resolve()])
+            self.assertFalse(_sessions_dir(root).exists())
+            os.chdir(self._cwd)
+
+    def test_stopping_a_real_session_kills_its_process(self):
+        sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+        processes = loop._SessionProcesses()
+        with tempfile.TemporaryDirectory() as tmp:
+            done: "list[subprocess.CompletedProcess]" = []
+            thread = threading.Thread(
+                target=lambda: done.append(processes.run(sleeper, "", tmp)),
+                daemon=True)
+            thread.start()
+            deadline = time.monotonic() + 10
+            while tmp not in processes._running:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.01)
+            processes.stop([tmp])
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+            # One that registers after the stop is killed too.
+            late = processes.run(sleeper, "", tmp)
+
+        self.assertNotEqual(done[0].returncode, 0)
+        self.assertNotEqual(late.returncode, 0)
 
 
 def _sessions_dir(root: Path) -> Path:

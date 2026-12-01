@@ -6307,6 +6307,71 @@ def format_reverification_worklist(wu: WorkUnit, feature_dir: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _kill_session_tree(proc: "subprocess.Popen") -> None:
+    """Kill *proc* and everything it spawned. Best-effort."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                       capture_output=True, check=False)
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        proc.kill()
+
+
+class _SessionProcesses:
+    """The processes of sessions running in their own worktrees, by `cwd`, so
+    an interrupted batch can stop them (FEAT-LOOP-2026-0105/T05)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._running: "dict[str, subprocess.Popen]" = {}
+        # A session still starting when its directory was stopped is killed
+        # as it registers. Batch worktree paths are never reused.
+        self._stopped: "set[str]" = set()
+
+    def run(self, cmd: list, prompt: str,
+            cwd: "Path") -> "subprocess.CompletedProcess":
+        """`subprocess.run` for a session in *cwd*, stoppable by `stop`.
+
+        The session leads its own process group, as a gate does, so stopping
+        it also stops what its tools spawned.
+        """
+        spawn_kwargs = (
+            {"creationflags": getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+            if sys.platform == "win32" else {"start_new_session": True})
+        key = str(cwd)
+        with subprocess.Popen(  # nosec B603
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True,
+                env=child_env_without_pin_marker(), cwd=cwd,
+                **spawn_kwargs) as proc:
+            with self._lock:
+                self._running[key] = proc
+                if key in self._stopped:
+                    _kill_session_tree(proc)
+            try:
+                out, err = proc.communicate(prompt)
+            except BaseException:
+                _kill_session_tree(proc)
+                raise
+            finally:
+                with self._lock:
+                    self._running.pop(key, None)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+    def stop(self, cwds: list) -> None:
+        with self._lock:
+            for key in map(str, cwds):
+                self._stopped.add(key)
+                if key in self._running:
+                    _kill_session_tree(self._running[key])
+
+
+_session_processes = _SessionProcesses()
+
+
 def dispatch(wu: WorkUnit, failure_note: str | None,
              cost_tracking: bool = True, *,
              dispatch_skills: bool | None = None,
@@ -6360,9 +6425,12 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
     # Same reasoning as the gate runner: a dispatched agent runs the project's
     # narrow tier in-session, so it must not inherit the driver's pin marker.
     # See `child_env_without_pin_marker`.
-    proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
-                          check=False, env=child_env_without_pin_marker(),
-                          cwd=cwd)
+    if cwd is None:
+        proc = subprocess.run(
+            cmd, input=prompt, capture_output=True, text=True, check=False,
+            env=child_env_without_pin_marker())
+    else:
+        proc = _session_processes.run(cmd, prompt, cwd)
     raw = proc.stdout or ""
     if not cost_tracking:
         return raw, None
@@ -9761,6 +9829,8 @@ class _SessionBatch:
         self._walking: "str | None" = None
         self._judged: "set[str]" = set()
         self._reported = False
+        # Each member's last attempt outcome, once every member is judged.
+        self.outcomes: "dict[str, str | None]" = {}
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=limit)
         session = dispatch
         try:
@@ -9797,7 +9867,7 @@ class _SessionBatch:
                     self._worktrees[member.wu_id])
                 self._started.append(self._futures[member.wu_id])
         except BaseException:
-            self.close()
+            self.abort()
             raise
 
     def _run_session(self, session, member: "WorkUnit",
@@ -9829,6 +9899,7 @@ class _SessionBatch:
         self._reported = True
         wall_seconds = time.monotonic() - self._launched_clock
         outcomes: "dict[str, str | None]" = dict.fromkeys(self.members)
+        self.outcomes = outcomes
         for event in _progress._events_since(events_path, self._launched_at):
             unit = event.get("correlation_id")
             if (unit in outcomes
@@ -9897,6 +9968,61 @@ class _SessionBatch:
         """Block until no batched session is running. A session dispatched
         outside the batch calls this first, so it runs alone."""
         concurrent.futures.wait(self._started)
+
+    def outstanding(self, besides: "str | None" = None) -> bool:
+        """True while a member other than *besides* is still to be judged."""
+        return any(m not in self._judged and m != besides
+                   for m in self.members)
+
+    def abort(self) -> None:
+        """The walk is being left with members unjudged: stop the running
+        sessions, keep each unjudged member's work under its attempt ref, then
+        close (FEAT-LOOP-2026-0105/T05)."""
+        try:
+            # Cancel first, so stopping one session cannot start a queued one.
+            self._pool.shutdown(wait=False, cancel_futures=True)
+            _session_processes.stop(list(self._worktrees.values()))
+            self._pool.shutdown(wait=True)
+            for wu_id in self.members:
+                if wu_id not in self._judged:
+                    self._save_member_work(wu_id)
+        finally:
+            self.close()
+
+    def _save_member_work(self, wu_id: str) -> None:
+        """Save what *wu_id*'s session changed in its worktree, which only ever
+        holds attempt 1. Best-effort: it must not replace the exception that
+        is ending the run."""
+        worktree = self._worktrees.get(wu_id)
+        if worktree is None:
+            return
+        ref = attempt_work_ref(wu_id, 1)
+        try:
+            paths = [rel for _, rel in _tree_changes_between(
+                worktree, self._start_trees[wu_id],
+                snapshot_session_tree(worktree))]
+            if not paths:
+                return
+            previous = os.getcwd()
+            os.chdir(worktree)
+            try:
+                saved = save_attempt_work(
+                    self._base, ref, paths,
+                    f"{wu_id} attempt 1 (interrupted)\n\n"
+                    f"Saved by the loop driver before removing the session "
+                    f"worktree.")
+            finally:
+                os.chdir(previous)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            saved = False
+            print(f"could not save {wu_id}'s session work: {exc}",
+                  file=sys.stderr)
+        if saved:
+            print(f"saved {wu_id}'s session work: git diff "
+                  f"{self._base[:12]} {ref}")
+        else:
+            print(f"{wu_id}'s session work was NOT saved to {ref}",
+                  file=sys.stderr)
 
     def close(self) -> None:
         """Wait for running sessions, then remove every worktree."""
@@ -9989,6 +10115,14 @@ def _form_session_batch(
         return None, excluded
     return _SessionBatch(
         members, limit, cost_tracking, feature_dir, cfg), excluded
+
+
+def format_batch_summary(outcomes: "dict[str, str | None]") -> str:
+    """What a halt prints about the batch members it judged first."""
+    return "\n".join(
+        ["Parallel batch outcomes:",
+         *(f"  {wu_id}: {outcome or 'no attempt outcome'}"
+           for wu_id, outcome in outcomes.items())])
 
 
 def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
@@ -13896,6 +14030,17 @@ def run(
             )
 
     session_batch: "_SessionBatch | None" = None
+    # Every judged batch member's outcome, for a halt's printed summary.
+    batch_outcomes: "dict[str, str | None]" = {}
+    # A member's judging ended in a halt that waits for the rest of its batch.
+    halt_after_batch = False
+
+    def _print_batch_summary() -> None:
+        if session_batch:
+            batch_outcomes.update(session_batch.outcomes)
+        if batch_outcomes:
+            print("\n" + format_batch_summary(batch_outcomes))
+
     try:
         if not dry_run:
             _progress.begin_run(
@@ -14017,15 +14162,28 @@ def run(
         # first time a unit's own verification fails — see
         # `attribute_failure_to_baseline` in the attempt-failure path below.
 
+        def _brake_due() -> bool:
+            """True when the budget or driver-restart brake would halt before
+            the next unit."""
+            if gate.status == "awaiting_review":
+                return False
+            gate_dict = {"file": gate.file.name, "work_units": gate.refs}
+            return (_should_halt_for_budget(feat_fm, gate_dict, feature_dir)
+                    or (bool(driver_edits)
+                        and not os.environ.get(PINNED_BUILD_ENV_VAR)))
+
         while True:
             if session_batch:  # the previous walk judged all of it
                 session_batch.walk(None, events_path, feature_id)
+                batch_outcomes.update(session_batch.outcomes)
                 session_batch.close()
                 session_batch = None
             pending = ready(units, done_ids)
             if not pending:
                 break
-            if not dry_run:
+            # The brakes act before a batch launches, never between the
+            # members of a running one (FEAT-LOOP-2026-0105/T05).
+            if not dry_run and not _brake_due():
                 session_batch, batch_excluded = _form_session_batch(
                     pending, cfg, cost_tracking, feature_dir, feat_fm,
                     {"file": gate.file.name, "work_units": gate.refs})
@@ -14040,6 +14198,18 @@ def run(
             for wu in pending:
                 if session_batch:
                     session_batch.walk(wu.wu_id, events_path, feature_id)
+                in_batch = bool(session_batch) and (
+                    wu.wu_id in session_batch.members)
+                # A halt finishes the batch first: while members are still to
+                # be judged, a unit that is or would meet a halt is passed
+                # over. The next walk reaches it, and halts there.
+                if session_batch and not in_batch and (
+                        halt_after_batch
+                        or (session_batch.outstanding()
+                            and (_brake_due() or wu.type in (
+                                HUMAN_WU_TYPE, "close",
+                                "close-intermediate")))):
+                    continue
                 _progress.clear_unit()
                 # Per-gate cost budget brake — halt-between-WUs.
                 # Mirrors MAX_ATTEMPTS' shape (a brake, not an estimator). Fires
@@ -14050,7 +14220,8 @@ def run(
                 # overshoot via the spent vs budget numbers in the next review.
                 if not dry_run and gate.status != "awaiting_review":
                     gate_dict = {"file": gate.file.name, "work_units": gate.refs}
-                    if _should_halt_for_budget(feat_fm, gate_dict, feature_dir):
+                    if not in_batch and _should_halt_for_budget(
+                            feat_fm, gate_dict, feature_dir):
                         budget = gate_budget_usd(gate.file)
                         spent = gate_spent_usd(feat_fm, gate_dict, feature_dir)
                         backend.set_gate(gate, "awaiting_review")
@@ -14070,6 +14241,7 @@ def run(
                         print(f"\nGate {gate.number} budget exceeded: spent "
                               f"${spent:.4f} >= budget ${budget:.4f}. "
                               f"Halted before {wu.wu_id}.")
+                        _print_batch_summary()
                         return 1
 
                     # Driver-restart halt (FEAT-2026-0075/T06): sibling of the
@@ -14109,7 +14281,8 @@ def run(
                                     "pinned_tree": os.environ[PINNED_BUILD_ENV_VAR],
                                     "next_pin_tree": _next_tree,
                                 })])
-                    elif driver_edits:
+                    elif driver_edits and not in_batch:
+                        _print_batch_summary()
                         _edit_wu_id, _edit_paths = driver_edits[-1]
                         _remaining_ids = [
                             w.wu_id for w in pending[pending.index(wu):]]
@@ -14131,6 +14304,7 @@ def run(
                 # check has to precede the branch that would spawn one. Skipped
                 # in dry_run, which dispatches nothing anyway.
                 if not dry_run and wu.type == HUMAN_WU_TYPE:
+                    _print_batch_summary()
                     return halt_for_human_unit(
                         wu=wu,
                         backend=backend,
@@ -14221,6 +14395,7 @@ def run(
                             f"failed — awaiting_review\n\nFeature: {feature_id}",
                         )
                         print(f"\n{escalation_message}")
+                        _print_batch_summary()
                         return 1
                     elif _broad_ran:
                         flush_events(events_path, _broad_events)
@@ -15704,7 +15879,10 @@ def run(
                                     f"\n\nFeature: {feature_id}",
                                 )
                                 print(f"\n{escalation_message}")
-                                return 1
+                                if not session_batch:
+                                    return 1
+                                halt_after_batch = True
+                                break
                             if _attr_fresh:
                                 commit_bookkeeping(
                                     [gate.file],
@@ -15863,7 +16041,13 @@ def run(
                     print(f"\n{_spinout_brief}")
                     blocked = True
 
+            if halt_after_batch:
+                session_batch.walk(None, events_path, feature_id)
+                _print_batch_summary()
+                return 1
+
         if blocked:
+            _print_batch_summary()
             print("\nGate halted: work unit(s) need human attention.")
             return 1
 
@@ -16116,8 +16300,11 @@ def run(
         print(f"\nloop.py: {exc} — halting the gate.", file=sys.stderr)
         return 1
     finally:
-        if session_batch:  # a halt left the walk with the batch open
-            session_batch.close()
+        if session_batch:  # a halt or an exception left the batch open
+            if session_batch.outstanding():
+                session_batch.abort()
+            else:
+                session_batch.close()
         # Before the lock is released, so no second driver's status is
         # overwritten.
         _progress.end_run()
