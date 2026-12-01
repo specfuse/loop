@@ -42,6 +42,7 @@ the body, re-checked client-side, is the sole authority.
 from __future__ import annotations
 
 import calendar
+import hashlib
 import json
 import math
 import re
@@ -58,6 +59,25 @@ from specfuse.monitor.redaction import redact_artifact
 # harvester findings, not generic operator escalations, and keeping their
 # own label lets `gh issue list` scope to exactly this lifecycle's issues.
 FINDING_LABEL = "monitoring-finding"
+
+# GitHub rejects a label name longer than this (HTTP 422, #3656).
+_LABEL_MAX = 50
+
+
+def _label(prefix: str, value: str) -> str:
+    """`prefix:value`, shortened to fit GitHub's label limit (#3656).
+
+    A name that fits is returned unchanged. A longer one keeps as much of
+    `value` as fits and ends in 8 hex characters of its SHA-256, so the label
+    is the same every cycle and two long names sharing a prefix stay distinct.
+    Nothing reads these labels back: a finding is found by its body marker.
+    """
+    label = f"{prefix}:{value}"
+    if len(label) <= _LABEL_MAX:
+        return label
+    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:8]
+    keep = _LABEL_MAX - len(prefix) - 1 - len(digest) - 1
+    return f"{prefix}:{value[:keep]}-{digest}"
 
 #: Leads the comment `record_finding` posts when it reopens a closed finding.
 #: `specfuse.agent.providers.findings_diagnose` reads it to re-diagnose a
@@ -435,10 +455,17 @@ def record_finding(
             messages=ids or None, seen=seen,
         )
         title = _render_title(artifact)
-        labels = [FINDING_LABEL, f"component:{artifact.component}", f"check:{artifact.check_type}"]
-        if ensure_label is not None:
-            for label in labels[1:]:
-                ensure_label(label)
+        labels = [FINDING_LABEL]
+        for label in (_label("component", artifact.component), _label("check", artifact.check_type)):
+            if ensure_label is not None:
+                # #3656: these labels only help a person sort issues. One that
+                # cannot be created is left off, so the finding is still filed
+                # and the environment's watermark is not held back for it.
+                try:
+                    ensure_label(label)
+                except Exception:  # noqa: BLE001 — a cosmetic label never blocks filing
+                    continue
+            labels.append(label)
         label_args = [arg for label in labels for arg in ("--label", label)]
         result = runner(
             [
