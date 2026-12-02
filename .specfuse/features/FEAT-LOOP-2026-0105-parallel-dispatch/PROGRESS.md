@@ -19,3 +19,4 @@
 - **FEAT-LOOP-2026-0105/T10**: T10 makes the clause-2 wall assertion compare the batched run to a serial run of the same fixture (`max_parallel_sessions=1`), so machine load no longer decides it.
   - note: The test now runs the fixture twice, about 12 s of wall time, under the ~15 s limit. The serial wall is the batched wall plus roughly 3 s, so keeping the 0.75 ratio leaves wide margin.
 - **FEAT-LOOP-2026-0105/T11**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0105/G1-CLOSE**: attempt 1 outcome=passed
