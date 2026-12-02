@@ -26,9 +26,35 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+## [0.35.0+umbrella.0.17.0] - 2026-12-01
+
 ### Added
 
 - Inside a Herdr terminal (`HC_TERMINAL_ID` set) the driver reports its state to Herdr with OSC 7501 on `/dev/tty`, never stdout: `working` while it runs, `done` when the feature is complete, `blocked` at any other stop. Nested processes stay quiet; `SPECFUSE_HERDR=0`/`1` forces it off/on; `--dry-run` and `--watch` report nothing. `--hold` (or `SPECFUSE_HERDR_HOLD=1`) keeps a stopped driver in the foreground, still shown in Herdr, until Enter. See `docs/concepts/running-under-herdr.md` (#3638)
+- A batched session whose diff does not apply onto the moved HEAD writes an attempt_outcome with outcome parallel_apply_conflict carrying the session's cost, leaves the main tree untouched, and runs that unit serially once without counting an attempt against max_attempts. (FEAT-LOOP-2026-0105)
+- A driver run with defaults.max_parallel_sessions above 1 writes one parallel_batch event per batch, listing the member units and every ready unit left out with its reason (type, shared_produces, driver_surface or budget). (FEAT-LOOP-2026-0105)
+- A parallel batch ends with a parallel_batch_finished event recording its members, each member's outcome, wall_seconds and sum_session_seconds, so a run's own events.jsonl shows the time the batch saved. (FEAT-LOOP-2026-0105)
+- At start-up the driver removes any session worktree a killed run left under the git common dir's specfuse-sessions/ directory and prints one line per worktree removed; an interrupted batch saves each session's work under refs/specfuse/attempts/<WU-ID>/<N>. (FEAT-LOOP-2026-0105)
+- defaults.max_parallel_sessions in .specfuse/verification.yml (default 1, off) runs the attempt-1 sessions of independent eligible units at once in separate worktrees while the driver still judges, guards and squashes them one at a time in plan order; it is separate from defaults.max_parallel (which runs one gate set's gates concurrently), and a value that is not an integer of at least 1 is a CONFIGURATION ERROR naming the file and the key. (FEAT-LOOP-2026-0105)
+- A gate's `narrow_selection.always` lists tests that join every per-attempt selection that narrows; it never makes an empty selection narrow. (FEAT-LOOP-2026-0254)
+- A gate's `narrow_selection.changed_path_map`, a list of `{paths: [...], tests: [...]}` entries, maps changed paths to the tests they call for; a changed path that matches no entry and does not select itself makes the gate run its full command. (FEAT-LOOP-2026-0254)
+- A work unit may declare `runs_tests:` (a path or list of paths). Paths under a narrowing gate's `narrow_selection.test_roots` join the per-attempt test selection and are not deliverables; a missing one is a CONFIGURATION ERROR. (FEAT-LOOP-2026-0254)
+- Each per-attempt `gate_result` event of a gate declaring `narrow_command` carries a `selection` object: `narrowed`, the items from `produces`, `runs_tests`, `changed_path_map` and `always`, and the `unmapped` paths. (FEAT-LOOP-2026-0254)
+- `specfuse run --show-narrow <WU-ID>` prints the command each narrow-tier gate declaring `narrow_command` would run on the current working tree, takes no run lock and writes nothing. The verification skill and dispatch prompt tell sessions to run what it prints. (FEAT-LOOP-2026-0254)
+
+### Fixed
+
+- The judge evidence diff capture no longer exceeds its character cap when the cap leaves less room than the elision marker needs, or when the diff stat itself has to be truncated: the body is dropped instead of appended. (#3639)
+- specfuse monitor run files a finding for a component whose name is longer than 40 characters: its component: label is shortened with a hash suffix to fit GitHub's 50-character limit, and a label that cannot be created is left off instead of failing the filing and holding back the environment's watermark. (#3656)
+- A blocked attempt's work is saved under refs/specfuse/attempts/<WU-ID>/<N> before the driver's reset, and its attempt_outcome lists the files the session changed instead of an empty list. (#3657)
+- specfuse monitor run no longer files duplicate finding issues when gh issue list fails: the lookup raises FindingListingError carrying gh's stderr, the filing is skipped and the window retried, and when duplicates already exist an open issue, then the oldest, is the one a fingerprint resolves to. (#3661)
+- specfuse monitor prints one line naming the label, the finding and the gh error when it files a finding without a component: or check: label it could not create. (#3668)
+- The parallel-dispatch oracle's stub sessions wait for a batch to gather before counting, so its concurrency assertions no longer race on slow CI runners. (#3674)
+
+### Changed
+
+- A `.specfuse/verification.yml` the parser rejects is now reported by per-attempt verification and `--show-narrow` as a CONFIGURATION ERROR naming the file and line, with the list shape when the rejected line is on or under `changed_path_map`, instead of ending in a `MiniYAMLError` traceback. (FEAT-LOOP-2026-0254)
+- When unmapped changed paths force a gate to run its full command, the fallback note names them (at most 10, plus a count of the rest). (FEAT-LOOP-2026-0254)
 
 ## [0.34.0+umbrella.0.17.0] - 2026-11-27
 
