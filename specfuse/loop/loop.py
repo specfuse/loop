@@ -5081,15 +5081,33 @@ def commit_bookkeeping(paths: list, message: str) -> str | None:
     return git("rev-parse", "HEAD")
 
 
+def _prune_emptied_dirs(root: Path, deleted: Path) -> None:
+    """Remove *deleted*'s parent directories that its deletion left empty.
+
+    Walks up from the deleted file's directory and stops at the first one
+    that still holds anything, or at *root*, which is never removed. A
+    directory that still holds a tracked file, a file the operator had before
+    dispatch, or a kept ignored path is not empty, so it stays (#3679).
+    """
+    parent = deleted.parent
+    while parent != root and root in parent.parents:
+        try:
+            parent.rmdir()
+        except OSError:
+            return
+        parent = parent.parent
+
+
 def _clean_attempt_untracked(
     untracked_before: "set[str] | frozenset[str]", events_path: Path,
 ) -> None:
     """Delete untracked files that appeared since the *untracked_before* snapshot.
 
-    Helper for `reset_preserving_events`; see its docstring for why. Deletes
-    FILES only — empty directories are left behind, which is harmless (git
-    does not track directories) and avoids racing the driver's own mid-run
-    scratch dirs.
+    Helper for `reset_preserving_events`; see its docstring for why. Each
+    directory a deletion leaves empty is removed too (`_prune_emptied_dirs`,
+    #3679): git does not track directories, but a gate that scans for ones it
+    does not expect does, and an attempt's leftover empty folder failed the
+    baseline probe and was blamed on the integration branch.
 
     Never deletes: paths in *untracked_before* (the operator's, per #150),
     *events_path* (driver-managed, and untracked on a fresh branch), any file
@@ -5119,6 +5137,7 @@ def _clean_attempt_untracked(
                 continue
             if target.is_file() or target.is_symlink():
                 target.unlink()
+                _prune_emptied_dirs(root, target)
         except OSError:
             continue
 
@@ -5178,6 +5197,7 @@ def _clean_attempt_ignored(
                 continue
             if target.is_file() or target.is_symlink():
                 target.unlink()
+                _prune_emptied_dirs(root, target)
         except OSError:
             continue
 
