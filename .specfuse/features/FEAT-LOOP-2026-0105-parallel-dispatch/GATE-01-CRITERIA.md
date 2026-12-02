@@ -129,3 +129,27 @@
 - **criterion:** `grep -c "max_parallel_sessions" docs/methodology.md specfuse/loop/data/docs/methodology.md`
 - **state:** `unverified`
 - **covers:** .specfuse/verification.yml.example, specfuse/loop/data/verification.yml.example, docs/methodology.md, specfuse/loop/data/docs/methodology.md
+
+### T10#1
+
+- **criterion:** The proof still catches serial dispatch: with the batched run forced serial
+- **state:** `unverified`
+- **covers:** tests/test_parallel_dispatch_oracle.py
+
+### T10#2
+
+- **criterion:** `python3 -m unittest tests.test_parallel_dispatch_oracle.TestConcurrentSessions -b` passes
+- **state:** `unverified`
+- **covers:** tests/test_parallel_dispatch_oracle.py
+
+### T11#1
+
+- **criterion:** With the batched run forced serial (`accepts_cwd=False`), the ratio assertion fails. Show it
+- **state:** `unverified`
+- **covers:** tests/test_parallel_dispatch_oracle.py
+
+### T11#2
+
+- **criterion:** `python3 -m unittest tests.test_parallel_dispatch_oracle.TestConcurrentSessions -b` passes
+- **state:** `unverified`
+- **covers:** tests/test_parallel_dispatch_oracle.py
