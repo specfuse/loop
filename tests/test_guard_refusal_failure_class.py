@@ -78,11 +78,15 @@ ALREADY_CLASSIFIED_OUTCOMES = {
 #                     dispatch. Not an `assert_*` guard; its own halt class is
 #                     tracked separately by #758.
 #   passed          — not a failure.
+#   parallel_apply_conflict — a batched session's diff did not apply to the
+#                     moved HEAD (FEAT-LOOP-2026-0105). No guard refused it and
+#                     no attempt is consumed; the unit is re-run serially.
 NON_GUARD_OUTCOMES = {
     "zero_token_skip",
     "blocked",
     "prep_halted",
     "passed",
+    "parallel_apply_conflict",
 }
 
 
