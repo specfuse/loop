@@ -35,6 +35,12 @@
 # still runs whole in the broad run; that is orthogonal to `tier` and most
 # gates need only one or the other, not both.
 
+# Parallel agent sessions (FEAT-LOOP-2026-0105). Up to three eligible,
+# independent work units run their first-attempt sessions at once, each in its
+# own worktree; judging stays serial. See verification.yml.example.
+defaults:
+  max_parallel_sessions: 3
+
 code:
   - name: tests
     # -b buffers stdout/stderr per test and prints it only on failure, so the
