@@ -1,10 +1,26 @@
 ---
 id: FEAT-LOOP-2026-0105/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 8.00
 auto_close_disabled: true
+judge_edit_acknowledged:
+  paths:
+    - .specfuse/verification.yml.example
+    - produces_driver_helper
+    - specfuse/loop/data/verification.yml.example
+    - specfuse/loop/loop.py
+  reason: "Validated that tests seem to be working as expected"
+re_arm_count: 1
+re_arm_history:
+  -
+    timestamp: 2026-12-02T00:42:09+00:00
+    prior_status: blocked_human
+    prior_attempts: 0
+    prior_cost_usd: 0.0
+    prior_duration_seconds: 0.0
+    reason: "Validated that tests seem to be working as expected"
 ---
 
 # G1-CLOSE — terminal close

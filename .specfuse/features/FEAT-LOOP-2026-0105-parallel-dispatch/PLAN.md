@@ -7,6 +7,7 @@ roadmap_goal: A gate with three independent units finishes in about the time of 
 autonomy_default: auto
 status: active
 planned_cost_usd: 36.00
+github_issue: 3666
 ---
 
 # Plan: Parallel dispatch of the ready frontier
