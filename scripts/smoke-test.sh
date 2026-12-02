@@ -49,12 +49,16 @@ echo "==> [scaffold] Dry-running the loop driver"
 # The declared commands say `python3` because that is what a target project's
 # driver invokes. This script substitutes "$PYTHON" so the gates run under the
 # virtualenv interpreter that actually has the dependencies.
+#
+# Each gate's stdin is /dev/null (#3681). The loop reads the gate list on its
+# own stdin, so a gate that inherits it can drain the list: the tests gate did,
+# the loop ended after it, and every later gate went unrun, CI included.
 
 while IFS=$'\t' read -r gate command; do
   [ -n "$gate" ] || continue
   echo "==> [gate: $gate] ${command%% *}"
   # shellcheck disable=SC2086  # commands are declared, not user input
-  eval "${command/#python3 /$PYTHON }"
+  eval "${command/#python3 /$PYTHON }" </dev/null
 done < <("$PYTHON" -m specfuse.loop.gate_commands .specfuse/verification.yml)
 
 echo
