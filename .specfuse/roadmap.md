@@ -133,6 +133,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0252 | Show a running unit's progress, and notify when the driver stops | done | `.specfuse/features/FEAT-LOOP-2026-0252-run-progress/` | [→ archive](roadmap-archive.md#feat-loop-2026-0252) |
 | FEAT-LOOP-2026-0253 | Run independent verification gates in parallel, and reuse a passing gate whose inputs are unchanged | done | `.specfuse/features/FEAT-LOOP-2026-0253-gate-parallel-cache/` | [→ archive](roadmap-archive.md#feat-loop-2026-0253) |
 | FEAT-LOOP-2026-0254 | Project-declared test selection for the per-attempt tier | done | `.specfuse/features/FEAT-LOOP-2026-0254-project-declared-test-selection/` | [→ archive](roadmap-archive.md#feat-loop-2026-0254) |
+| FEAT-LOOP-2026-0255 | Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next | planned | — | [→ detail](#feat-loop-2026-0255) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -1049,6 +1050,17 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Goal.** Add a cost-denominated cap (e.g. `budgets.max_cost_usd_per_run`) budgeted on the `total_cost_usd` that `specfuse/agent/invoke.py` already parses from each session's envelope. The run summary reports the same dollar figure the cap is compared against. Existing `max_tokens_per_run` policies keep working, with a documented migration path; `derive-agent-policy`, `policy_proposals` and `policy_review` propose and review the new field.
 
 **Benefits.** The cap is expressed in the unit operators reason about, the summary and the cap agree on one number, and no recalibration is needed when caching behaviour changes. Related: #3522, PR #3524.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0255"></a>
+## FEAT-LOOP-2026-0255 — Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next
+
+**Why.** Releases of this repository are not planned or recorded on GitHub milestones, so there is no single view of what the next release holds or of which issues a past release shipped. The generator already does both: its release script puts every issue a release closed on the `vX.Y.Z` milestone with a comment linking the release, and the next milestone is opened early and filled ahead of time. That tagger is a 400-line script living only in the generator, so this repository would otherwise copy it and the two would drift.
+
+**Goal.** A shipped module, `python3 -m specfuse.loop.release_milestone <X.Y.Z>` (idempotent, with `--dry-run`), puts every issue a release shipped on its `vX.Y.Z` milestone and comments the release link, counting an issue the same way the generator does today (PR closing reference, closing keyword, a `fix(...)` subject's `(#N)`, or a feature reaching `done` that names it in `github_issue`). This repository's `release.yml` runs it after publishing. Each feature carries a tracking issue in `PLAN.md`'s `github_issue`, which `/pick-feature` creates and places on the open milestone, so the milestone shows planned features as well as bugs. The generator then calls the shared module instead of its own script.
+
+**Benefits.** One implementation of release tagging for every Specfuse repository instead of two; the next release's scope is visible on one milestone page before it ships; every shipped issue links to the release that carried it without a manual step.
 
 **Status: planned.**
 
