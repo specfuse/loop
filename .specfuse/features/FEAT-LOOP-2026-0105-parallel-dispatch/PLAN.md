@@ -5,7 +5,7 @@ slug: parallel-dispatch
 branch: feat/FEAT-LOOP-2026-0105-parallel-dispatch
 roadmap_goal: A gate with three independent units finishes in about the time of its slowest unit, because their agent sessions run at once while the driver still judges each one serially through the unchanged verify, guards and squash path.
 autonomy_default: auto
-status: active
+status: done
 planned_cost_usd: 36.00
 github_issue: 3666
 ---

@@ -43,6 +43,29 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0105"></a>
+## FEAT-LOOP-2026-0105 — Parallel dispatch of the ready frontier
+
+**Why.** Dispatch is strictly serial: `ready()` computes the frontier of units whose dependencies are met and then walks it one at a time (`loop.py` comment: "sequential v1; the frontier is independent, fan-out later"). Most gates have two to four independent units waiting on each other for no reason. The C-compiler write-up ran 16 agents with lock files.
+
+**Goal.** Independent units in a gate run concurrently, one git worktree per unit, squashed in dependency order, with shared verification runs deduplicated. The single `.loop.lock` becomes per-unit claims.
+
+**Benefits.** Agent time per gate drops toward the longest unit rather than the sum; the only change that bends the active-time curve for large features.
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- Set `defaults.max_parallel_sessions: 3` in this repository's `.specfuse/verification.yml` in
+  its own commit.
+- In the generator (or an application repository), run one feature whose gate has two or more
+  independent units with `max_parallel_sessions: 3`. From its `events.jsonl`, report each
+  `parallel_batch_finished` event's `wall_seconds` against `sum_session_seconds`, the number of
+  `parallel_apply_conflict` outcomes, and the units decision 5 left out and why.
+- After one killed run (Ctrl-C mid-batch), confirm `git worktree list` shows only the main
+  tree once the next run starts, and that each killed session's work is under
+  `refs/specfuse/attempts/`.
+
 <a id="feat-loop-2026-0254"></a>
 ## FEAT-LOOP-2026-0254 — Project-declared test selection for the per-attempt tier
 
