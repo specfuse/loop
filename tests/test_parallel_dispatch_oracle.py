@@ -312,14 +312,18 @@ class TestOffMeansUnchanged(_RunCase):
 class TestConcurrentSessions(_RunCase):
     """Clause 2."""
 
+    # Long enough that the batch's own overhead (worktree add/remove, diff
+    # apply) is small next to the time it saves, even on a loaded machine.
+    _PROOF_SESSION_SECONDS = 5.0
+
     def test_three_units_run_at_once_and_land_one_at_a_time(self):
         # Same fixture run serially: start-up and the serial judge/commit
         # overhead are in both walls, so machine load cancels out.
         serial = self._run_gate(
-            max_parallel_sessions=1, seconds=_SESSION_SECONDS)
+            max_parallel_sessions=1, seconds=self._PROOF_SESSION_SECONDS)
         self.assertEqual(serial["rc"], 0)
         result = self._run_gate(
-            max_parallel_sessions=3, seconds=_SESSION_SECONDS)
+            max_parallel_sessions=3, seconds=self._PROOF_SESSION_SECONDS)
 
         self.assertEqual(result["rc"], 0)
         self.assertEqual(result["sessions"].peak, 3)

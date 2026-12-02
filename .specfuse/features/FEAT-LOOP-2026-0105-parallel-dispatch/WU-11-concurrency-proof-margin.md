@@ -1,11 +1,20 @@
 ---
 id: FEAT-LOOP-2026-0105/T11
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 1.00
 produces:
   - tests/test_parallel_dispatch_oracle.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.34.0
+started_at: 2026-12-01T23:53:59.801416+00:00
+duration_seconds: 2584.7
+cost_usd: 0.289123
+input_tokens: 2
+output_tokens: 83
 ---
 
 # T11 — the concurrency proof has room for the batch's own overhead
