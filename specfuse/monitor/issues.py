@@ -46,6 +46,7 @@ import hashlib
 import json
 import math
 import re
+import sys
 import time
 from datetime import datetime, timezone
 from dataclasses import dataclass
@@ -436,6 +437,16 @@ def _closed_epoch(closed_at: Optional[str]) -> Optional[float]:
         return None
 
 
+def _first_error_line(exc: BaseException) -> str:
+    """The first line of what went wrong: `gh`'s stderr when the failure
+    carries it, otherwise the exception's own message."""
+    text = getattr(exc, "stderr", None) or str(exc) or type(exc).__name__
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[0] if lines else type(exc).__name__
+
+
 def record_finding(
     fingerprint: str,
     artifact: FailureArtifact,
@@ -493,7 +504,13 @@ def record_finding(
                 # and the environment's watermark is not held back for it.
                 try:
                     ensure_label(label)
-                except Exception:  # noqa: BLE001 — a cosmetic label never blocks filing
+                except Exception as exc:  # noqa: BLE001 — a cosmetic label never blocks filing
+                    # #3668: say so, or a person filtering by label misses it.
+                    print(
+                        f"specfuse monitor: finding {fingerprint[:12]} filed "
+                        f"without label {label!r}: {_first_error_line(exc)}",
+                        file=sys.stderr,
+                    )
                     continue
             labels.append(label)
         label_args = [arg for label in labels for arg in ("--label", label)]
