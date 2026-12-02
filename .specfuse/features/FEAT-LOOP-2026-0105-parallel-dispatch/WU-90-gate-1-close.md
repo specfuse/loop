@@ -21,6 +21,16 @@ re_arm_history:
     prior_cost_usd: 0.0
     prior_duration_seconds: 0.0
     reason: "Validated that tests seem to be working as expected"
+cumulative_cost_usd: 0.0
+cumulative_duration_seconds: 0.0
+cumulative_input_tokens: 0
+cumulative_output_tokens: 0
+cumulative_attempts: 0
+cost_usd: 0.0
+duration_seconds: 0.0
+input_tokens: 0
+output_tokens: 0
+folded_through_re_arm: 1
 ---
 
 # G1-CLOSE — terminal close
