@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: open
+status: awaiting_review
 feature_oracle: "python3 -m unittest tests.test_parallel_dispatch_oracle -v -b"
 cost_budget_usd: 36.00
 baseline:
