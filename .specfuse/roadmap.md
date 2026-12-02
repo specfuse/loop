@@ -103,7 +103,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0102 | Gate dependencies: a gate declares `needs:` so shared work runs once per pass | done | `.specfuse/features/FEAT-LOOP-2026-0102-gate-needs-dependencies/` | [→ archive](roadmap-archive.md#feat-loop-2026-0102) |
 | FEAT-LOOP-2026-0103 | Keep the diff on guard failures: repair, do not restart | done | `.specfuse/features/FEAT-LOOP-2026-0103-keep-diff-on-guard-refusal/` | [→ archive](roadmap-archive.md#feat-loop-2026-0103) |
 | FEAT-LOOP-2026-0104 | Re-plan after two failures instead of a third identical attempt | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0104) |
-| FEAT-LOOP-2026-0105 | Parallel dispatch of the ready frontier | planned | — | [→ detail](#feat-loop-2026-0105) |
+| FEAT-LOOP-2026-0105 | Parallel dispatch of the ready frontier | done | `.specfuse/features/FEAT-LOOP-2026-0105-parallel-dispatch/` | [→ archive](roadmap-archive.md#feat-loop-2026-0105) |
 | FEAT-LOOP-2026-0106 | Progress lines and a bounded LEARNINGS: retrospectives become optional | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0106) |
 | FEAT-LOOP-2026-0107 | Single-session mode for small features | planned | — | [→ detail](#feat-loop-2026-0107) |
 | FEAT-LOOP-2026-0108 | Agent lane run hygiene: one worktree per item, foreground gates, honest CI and PR state, real cost accounting | done | `.specfuse/features/FEAT-LOOP-2026-0108-agent-lane-run-hygiene/` | [→ archive](roadmap-archive.md#feat-loop-2026-0108) |
@@ -979,17 +979,6 @@ carries tuned values, which is the case FEAT-LOOP-2026-0076's sample did not con
 **Scope boundary — recorded decisions, deliberately not built.** 0050's *second* carried-forward follow-up ("one real operator reply, verbatim, fed to `parse_reply_answers`") stays open: it needs a human to type something, and an agent replying to its own question issue and recording that as an operator reply would manufacture evidence that reads as verified rather than as absent. T04's reply is scripted and the close is forbidden to claim otherwise. Also out: the question set, D1's semantics and `parse_reply_answers`' grammar, all of which ship unchanged — this feature connects them rather than redesigning them; human gate-1 review of any folder it drafts; and the `blocked`/`unreadable` dispositions, which keep escalating as they do today.
 
 **Status: planned.** Successor to FEAT-LOOP-2026-0050; the seams and the exact re-run condition are enumerated in that feature's `RETROSPECTIVE.md` § Hedged-verdict follow-up record.
-
-<a id="feat-loop-2026-0105"></a>
-## FEAT-LOOP-2026-0105 — Parallel dispatch of the ready frontier
-
-**Why.** Dispatch is strictly serial: `ready()` computes the frontier of units whose dependencies are met and then walks it one at a time (`loop.py` comment: "sequential v1; the frontier is independent, fan-out later"). Most gates have two to four independent units waiting on each other for no reason. The C-compiler write-up ran 16 agents with lock files.
-
-**Goal.** Independent units in a gate run concurrently, one git worktree per unit, squashed in dependency order, with shared verification runs deduplicated. The single `.loop.lock` becomes per-unit claims.
-
-**Benefits.** Agent time per gate drops toward the longest unit rather than the sum; the only change that bends the active-time curve for large features.
-
-**Status: planned.**
 
 <a id="feat-loop-2026-0107"></a>
 ## FEAT-LOOP-2026-0107 — Single-session mode for small features

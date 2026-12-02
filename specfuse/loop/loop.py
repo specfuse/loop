@@ -60,7 +60,9 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import types
+import uuid
 from dataclasses import dataclass, field, replace as _dataclass_replace
 from pathlib import Path
 
@@ -135,7 +137,9 @@ from .arm_eval import (
 from .arm_txn import apply_arm_transaction, plan_arm_transaction
 from .build_provenance import head_tree_hash
 from .cost import wu_lifetime_cost_usd
-from .driver_edit import changed_paths_for_commit, driver_paths_in
+from .driver_edit import (
+    changed_paths_for_commit, driver_paths_in, is_driver_module_path,
+)
 from .plan_baseline import load_plan_graph, write_baseline_if_absent
 
 SPECFUSE_DIR = Path(".specfuse")
@@ -675,6 +679,21 @@ def resolve_max_parallel(verification_cfg: dict) -> int:
     means 1.
     """
     value = ((verification_cfg or {}).get("defaults") or {}).get("max_parallel", 1)
+    if type(value) is not int or value < 1:
+        return 1
+    return value
+
+
+def resolve_max_parallel_sessions(verification_cfg: dict) -> int:
+    """How many agent sessions may run at once (FEAT-LOOP-2026-0105/T01).
+
+    Reads `defaults.max_parallel_sessions` from verification.yml. Defaults to
+    1, which dispatches one work unit at a time. Anything that is not an
+    integer >= 1 means 1. Distinct from `defaults.max_parallel`, which runs
+    one gate set's verification gates concurrently.
+    """
+    value = ((verification_cfg or {}).get("defaults") or {}).get(
+        "max_parallel_sessions", 1)
     if type(value) is not int or value < 1:
         return 1
     return value
@@ -6288,9 +6307,75 @@ def format_reverification_worklist(wu: WorkUnit, feature_dir: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _kill_session_tree(proc: "subprocess.Popen") -> None:
+    """Kill *proc* and everything it spawned. Best-effort."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                       capture_output=True, check=False)
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        proc.kill()
+
+
+class _SessionProcesses:
+    """The processes of sessions running in their own worktrees, by `cwd`, so
+    an interrupted batch can stop them (FEAT-LOOP-2026-0105/T05)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._running: "dict[str, subprocess.Popen]" = {}
+        # A session still starting when its directory was stopped is killed
+        # as it registers. Batch worktree paths are never reused.
+        self._stopped: "set[str]" = set()
+
+    def run(self, cmd: list, prompt: str,
+            cwd: "Path") -> "subprocess.CompletedProcess":
+        """`subprocess.run` for a session in *cwd*, stoppable by `stop`.
+
+        The session leads its own process group, as a gate does, so stopping
+        it also stops what its tools spawned.
+        """
+        spawn_kwargs = (
+            {"creationflags": getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+            if sys.platform == "win32" else {"start_new_session": True})
+        key = str(cwd)
+        with subprocess.Popen(  # nosec B603
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True,
+                env=child_env_without_pin_marker(), cwd=cwd,
+                **spawn_kwargs) as proc:
+            with self._lock:
+                self._running[key] = proc
+                if key in self._stopped:
+                    _kill_session_tree(proc)
+            try:
+                out, err = proc.communicate(prompt)
+            except BaseException:
+                _kill_session_tree(proc)
+                raise
+            finally:
+                with self._lock:
+                    self._running.pop(key, None)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+    def stop(self, cwds: list) -> None:
+        with self._lock:
+            for key in map(str, cwds):
+                self._stopped.add(key)
+                if key in self._running:
+                    _kill_session_tree(self._running[key])
+
+
+_session_processes = _SessionProcesses()
+
+
 def dispatch(wu: WorkUnit, failure_note: str | None,
              cost_tracking: bool = True, *,
-             dispatch_skills: bool | None = None) -> tuple[str, dict | None]:
+             dispatch_skills: bool | None = None,
+             cwd: "Path | None" = None) -> tuple[str, dict | None]:
     """Run a fresh agent session for this WU.
 
     When `cost_tracking` is True (default), requests JSON output from
@@ -6298,6 +6383,8 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
     (result_text, usage_dict_or_None). On any JSON parse failure or
     unexpected shape, usage is None — the result_text is still returned so
     the RESULT-block parser and verify() can do their normal work.
+
+    `cwd` is the directory the session runs in; None inherits the driver's.
     """
     preamble = (PROMPT_PREAMBLE + "\n\n" + CAVEMAN_DIRECTIVE
                 if wu.effort in _CAVEMAN_EFFORT else PROMPT_PREAMBLE)
@@ -6338,8 +6425,12 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
     # Same reasoning as the gate runner: a dispatched agent runs the project's
     # narrow tier in-session, so it must not inherit the driver's pin marker.
     # See `child_env_without_pin_marker`.
-    proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
-                          check=False, env=child_env_without_pin_marker())
+    if cwd is None:
+        proc = subprocess.run(
+            cmd, input=prompt, capture_output=True, text=True, check=False,
+            env=child_env_without_pin_marker())
+    else:
+        proc = _session_processes.run(cmd, prompt, cwd)
     raw = proc.stdout or ""
     if not cost_tracking:
         return raw, None
@@ -7137,7 +7228,8 @@ def order_gate_set(gate_set: list, verification_cfg: "dict | None" = None) -> li
 
     The same applies to a gate `inputs:` that is not a non-empty list of
     non-empty strings, and to a `defaults.max_parallel` in *verification_cfg*
-    that is not an integer >= 1 (FEAT-LOOP-2026-0253/T04).
+    that is not an integer >= 1 (FEAT-LOOP-2026-0253/T04), and likewise to
+    `defaults.max_parallel_sessions` (FEAT-LOOP-2026-0105/T09).
     """
     defaults = (verification_cfg or {}).get("defaults") or {}
     if "max_parallel" in defaults:
@@ -7145,6 +7237,13 @@ def order_gate_set(gate_set: list, verification_cfg: "dict | None" = None) -> li
         if type(limit) is not int or limit < 1:
             raise ValueError(
                 f"`defaults.max_parallel` must be an integer >= 1, got {limit!r}"
+            )
+    if "max_parallel_sessions" in defaults:
+        limit = defaults["max_parallel_sessions"]
+        if type(limit) is not int or limit < 1:
+            raise ValueError(
+                f"`defaults.max_parallel_sessions` must be an integer >= 1, "
+                f"got {limit!r}"
             )
     for gate in gate_set:
         if "inputs" not in gate:
@@ -9462,6 +9561,578 @@ def _accepts_gate_file(fn) -> bool:
     )
 
 
+def _accepts_cwd(fn) -> bool:
+    """True if calling *fn* with a `cwd=` keyword would not raise TypeError
+    (FEAT-LOOP-2026-0105/T01). Structural, like `_accepts_gate_file`: a
+    `dispatch` stub without the keyword keeps the serial path.
+    """
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.name == "cwd" or p.kind is inspect.Parameter.VAR_KEYWORD
+        for p in params.values()
+    )
+
+
+def _git_in(root: Path, *args: str) -> str:
+    """Run git against the working tree at *root*; return its raw stdout."""
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True,
+        check=True, env=child_env_without_pin_marker()).stdout
+
+
+def _git_bytes(root: Path, *args: str, index: "Path | None" = None,
+               stdin: "bytes | None" = None) -> bytes:
+    """Run git against the working tree at *root*, on the scratch *index* when
+    given; return its raw stdout bytes.
+
+    Line-ending conversion is off, so a file's bytes pass from a session's
+    worktree to the main tree unchanged whatever `core.autocrlf` says. The
+    squash commit still converts them, as it does on the serial path.
+    """
+    env = child_env_without_pin_marker()
+    if index is not None:
+        env["GIT_INDEX_FILE"] = str(index)
+    return subprocess.run(
+        ["git", "-C", str(root), "--literal-pathspecs",
+         "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", *args],
+        input=stdin, capture_output=True, check=True, env=env).stdout
+
+
+def _nul_paths(raw: bytes) -> "list[str]":
+    return [os.fsdecode(p) for p in raw.split(b"\0") if p]
+
+
+def snapshot_session_tree(worktree: Path) -> str:
+    """The tree object of everything in *worktree*, untracked non-ignored files
+    included, staged in a scratch index as `save_attempt_work` does."""
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(tmp) / "index"
+        _git_bytes(worktree, "read-tree", "HEAD", index=index)
+        _git_bytes(worktree, "add", "-A", index=index)
+        return _git_bytes(
+            worktree, "write-tree", index=index).decode().strip()
+
+
+def _tree_changes_between(root: Path, old: str,
+                          new: str) -> "list[tuple[str, str]]":
+    """(status, path) for every path differing between two trees; a rename is
+    a deletion plus an addition."""
+    fields = _nul_paths(_git_bytes(
+        root, "diff-tree", "-r", "--no-renames", "--name-status", "-z",
+        old, new))
+    return list(zip(fields[::2], fields[1::2], strict=True))
+
+
+def _blocks_checkout(main: Path, changes: "list[tuple[str, str]]") -> bool:
+    """True when writing the added paths would remove a file the merge never
+    saw: an ignored file where a directory must go, or inside a directory that
+    must become a file."""
+    removed = {path for status, path in changes if status == "D"}
+    for status, rel in changes:
+        if status == "D":
+            continue
+        for parent in list(Path(rel).parents)[:-1]:
+            target = main / parent
+            if ((target.is_symlink() or target.is_file())
+                    and parent.as_posix() not in removed):
+                return True
+        target = main / rel
+        if target.is_dir() and not target.is_symlink():
+            for found in target.rglob("*"):
+                if ((found.is_symlink() or not found.is_dir())
+                        and found.relative_to(main).as_posix() not in removed):
+                    return True
+    return False
+
+
+def apply_session_diff(worktree: Path, base: str, main: Path) -> bool:
+    """Apply what a session changed in *worktree*, measured against the tree
+    *base*, to the main tree at *main*, whose `HEAD` may have moved since
+    (FEAT-LOOP-2026-0105/T03). False when it will not apply.
+
+    The binary diff is merged three ways into a scratch index holding the main
+    tree's current content of the touched paths. The main tree is written only
+    after the whole merge succeeded, so a failure leaves it exactly as it was.
+    The real index is never touched.
+    """
+    session = snapshot_session_tree(worktree)
+    changes = _tree_changes_between(worktree, base, session)
+    if not changes:
+        return True
+    patch = _git_bytes(
+        worktree, "diff-tree", "-r", "-p", "--no-renames", "--binary",
+        "--full-index", base, session)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            index = Path(tmp) / "index"
+            _git_bytes(main, "read-tree", "HEAD", index=index)
+            tracked = set(_nul_paths(_git_bytes(
+                main, "ls-files", "-z", index=index)))
+            present = [
+                rel for _, rel in changes
+                if rel in tracked or (main / rel).is_symlink()
+                or (main / rel).is_file()]
+            if present:
+                _git_bytes(
+                    main, "update-index", "--add", "--remove", "-z",
+                    "--stdin", index=index,
+                    stdin=b"".join(os.fsencode(p) + b"\0" for p in present))
+            before = _git_bytes(
+                main, "write-tree", index=index).decode().strip()
+            _git_bytes(
+                main, "apply", "--3way", "--cached", "--whitespace=nowarn",
+                "-", index=index, stdin=patch)
+            merged = _git_bytes(
+                main, "write-tree", index=index).decode().strip()
+            result = _tree_changes_between(main, before, merged)
+            if _blocks_checkout(main, result):
+                return False
+            # Removals first, so a file replaced by a directory, or the
+            # reverse, frees its name.
+            for status, rel in result:
+                if status != "D":
+                    continue
+                (main / rel).unlink(missing_ok=True)
+                for parent in list(Path(rel).parents)[:-1]:
+                    try:
+                        (main / parent).rmdir()
+                    except OSError:
+                        break
+            written = [rel for status, rel in result if status != "D"]
+            if written:
+                _git_bytes(
+                    main, "checkout-index", "-f", "-z", "--stdin",
+                    index=index,
+                    stdin=b"".join(os.fsencode(p) + b"\0" for p in written))
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
+#: Under the git common dir: outside every working tree, so the untracked and
+#: ignored snapshots of the main tree never list a session's files.
+_SESSIONS_DIRNAME = "specfuse-sessions"
+#: Held in a run's directory while its driver lives. The common dir is shared
+#: by every linked worktree, so one tree's driver lock does not cover it.
+_SESSION_OWNER_LOCK = ".owner.lock"
+
+
+def _session_worktree_root(main: Path) -> Path:
+    common = _git_in(main, "rev-parse", "--git-common-dir").strip()
+    return (main / common).resolve() / _SESSIONS_DIRNAME
+
+
+def _remove_session_worktree(main: Path, path: Path) -> str:
+    """`git worktree remove --force`; return git's error, "" on success."""
+    done = subprocess.run(
+        ["git", "-C", str(main), "worktree", "remove", "--force", str(path)],
+        capture_output=True, text=True, check=False,
+        env=child_env_without_pin_marker())
+    if done.returncode == 0:
+        return ""
+    return done.stderr.strip() or "git worktree remove failed"
+
+
+def _prune_worktrees(main: Path) -> None:
+    subprocess.run(
+        ["git", "-C", str(main), "worktree", "prune"],
+        capture_output=True, text=True, check=False,
+        env=child_env_without_pin_marker())
+
+
+def _discard_session_run_dir(run_dir: Path, lock) -> None:
+    """Release *lock*, then drop the run's directory and the sessions
+    directory, each only if nothing else is left in it."""
+    lock.close()
+    with contextlib.suppress(OSError):
+        (run_dir / _SESSION_OWNER_LOCK).unlink()
+    for directory in (run_dir, run_dir.parent):
+        with contextlib.suppress(OSError):
+            directory.rmdir()
+
+
+def sweep_session_worktrees(main: "Path | None" = None) -> "list[Path]":
+    """Remove the session worktrees a dead run left behind, printing one line
+    per removal; return the paths removed (FEAT-LOOP-2026-0105/T06).
+
+    Only a worktree this repository registers at
+    `specfuse-sessions/<run-id>/<unit>` is touched. A run whose owner lock is
+    held belongs to a live driver in a linked worktree and is left alone.
+    """
+    try:
+        main = main or Path(_git_in(
+            Path.cwd(), "rev-parse", "--show-toplevel").strip())
+        sessions = _session_worktree_root(main)
+        listing = _git_in(main, "worktree", "list", "--porcelain")
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    runs: "dict[Path, list[Path]]" = {}
+    for line in listing.splitlines():
+        if line.startswith("worktree "):
+            path = Path(line.removeprefix("worktree ")).resolve()
+            if path.parent.parent == sessions:
+                runs.setdefault(path.parent, []).append(path)
+    removed: "list[Path]" = []
+    for run_dir, paths in sorted(runs.items()):
+        try:
+            lock = _filelock.acquire_tree_lock(run_dir, _SESSION_OWNER_LOCK)
+        except BlockingIOError:
+            continue
+        for path in paths:
+            error = _remove_session_worktree(main, path)
+            if error:
+                print(f"could not remove stale session worktree {path}: "
+                      f"{error}", file=sys.stderr)
+            else:
+                print(f"removed stale session worktree {path}")
+                removed.append(path)
+        _discard_session_run_dir(run_dir, lock)
+    if runs:
+        _prune_worktrees(main)
+    return removed
+
+
+class BatchSessionError(RuntimeError):
+    """A batched session raised instead of returning a result."""
+
+
+class _SessionBatch:
+    """Attempt-1 sessions of several work units, run at once
+    (FEAT-LOOP-2026-0105/T01).
+
+    Each member gets a detached worktree of the same `HEAD`, where
+    `prepare_unit_dispatch` runs for it; a member whose `prep` halts is dropped
+    for the serial walk to reach. The remaining sessions start together, at
+    most *limit* at a time, unless fewer than two remain. Only the sessions are
+    concurrent: `take` hands one member's stored result to the serial walk,
+    after applying that worktree's changes to the main tree.
+    """
+
+    def __init__(self, members: "list[WorkUnit]", limit: int,
+                 cost_tracking: bool, feature_dir: Path, cfg: dict) -> None:
+        self._cost_tracking = cost_tracking
+        self._main = Path(git("rev-parse", "--show-toplevel"))
+        self._base = git("rev-parse", "HEAD")
+        self._root = (_session_worktree_root(self._main)
+                      / f"{os.getpid()}-{uuid.uuid4().hex[:8]}")
+        self._owner_lock = None
+        self._worktrees: dict[str, Path] = {}
+        # The units whose sessions started; empty when no batch formed.
+        self.members: "list[str]" = []
+        # Each worktree's tree as its session found it: the batch base plus
+        # what the pre-dispatch steps wrote, which the serial walk's own
+        # preparation writes into the main tree.
+        self._start_trees: dict[str, str] = {}
+        self._futures: "dict[str, concurrent.futures.Future]" = {}
+        # Every started session, claimed or not.
+        self._started: "list[concurrent.futures.Future]" = []
+        # For `parallel_batch_finished`: the launch, each session's own
+        # duration, and which members the serial walk has finished judging.
+        self._launched_at: "dt.datetime | None" = None
+        self._launched_clock = 0.0
+        self._session_seconds: "dict[str, float]" = {}
+        self._walking: "str | None" = None
+        self._judged: "set[str]" = set()
+        self._reported = False
+        # Each member's last attempt outcome, once every member is judged.
+        self.outcomes: "dict[str, str | None]" = {}
+        self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=limit)
+        session = dispatch
+        try:
+            self._owner_lock = _filelock.acquire_tree_lock(
+                self._root, _SESSION_OWNER_LOCK)
+            for wu in members:
+                path = self._root / re.sub(r"[^A-Za-z0-9._-]+", "-", wu.wu_id)
+                # Recorded first, so `close` also removes a half-made one.
+                self._worktrees[wu.wu_id] = path
+                _git_in(self._main, "worktree", "add", "--detach",
+                        str(path), self._base)
+            # Every member is prepared before any session starts: preparing
+            # changes the process's working directory.
+            prepared: "list[WorkUnit]" = []
+            for wu in members:
+                # A copy: preparing appends to the body, and the walk mutates
+                # the unit while sessions run.
+                member = _dataclass_replace(wu, attempts=1)
+                if self._prepare(member, feature_dir, cfg):
+                    self._start_trees[wu.wu_id] = snapshot_session_tree(
+                        self._worktrees[wu.wu_id])
+                    prepared.append(member)
+                else:
+                    self._remove_worktree(self._worktrees.pop(wu.wu_id))
+            if len(prepared) < 2:
+                self.close()
+                return
+            self.members = [member.wu_id for member in prepared]
+            self._launched_at = dt.datetime.now(dt.timezone.utc)
+            self._launched_clock = time.monotonic()
+            for member in prepared:
+                self._futures[member.wu_id] = self._pool.submit(
+                    self._run_session, session, member, cost_tracking,
+                    self._worktrees[member.wu_id])
+                self._started.append(self._futures[member.wu_id])
+        except BaseException:
+            self.abort()
+            raise
+
+    def _run_session(self, session, member: "WorkUnit",
+                     cost_tracking: bool, worktree: Path):
+        """One member's session, timed and shown in the progress status.
+
+        Timed here because the walk's `agent_seconds` for a member is only
+        how long it waited for the stored result.
+        """
+        _progress.batch_session_started(member.wu_id)
+        started = time.monotonic()
+        try:
+            return session(member, None, cost_tracking, cwd=worktree)
+        finally:
+            self._session_seconds[member.wu_id] = time.monotonic() - started
+            _progress.batch_session_finished(member.wu_id)
+
+    def walk(self, wu_id: "str | None", events_path: Path,
+             feature_id: str) -> None:
+        """The serial walk moves to *wu_id* (None: it left its units), so the
+        unit it was on is judged. Once every member is, write
+        `parallel_batch_finished`, once."""
+        if self._walking in self.members:
+            self._judged.add(self._walking)
+        self._walking = wu_id
+        if (self._reported or not self.members
+                or len(self._judged) < len(self.members)):
+            return
+        self._reported = True
+        wall_seconds = time.monotonic() - self._launched_clock
+        outcomes: "dict[str, str | None]" = dict.fromkeys(self.members)
+        self.outcomes = outcomes
+        for event in _progress._events_since(events_path, self._launched_at):
+            unit = event.get("correlation_id")
+            if (unit in outcomes
+                    and event.get("event_type") == "attempt_outcome"):
+                outcomes[unit] = event["payload"]["outcome"]
+        flush_events(events_path, [build_event(
+            "parallel_batch_finished", feature_id, {
+                "members": self.members,
+                "outcomes": outcomes,
+                "wall_seconds": round(wall_seconds, 3),
+                "sum_session_seconds": round(
+                    sum(self._session_seconds.values()), 3),
+            })])
+
+    def _prepare(self, wu: "WorkUnit", feature_dir: Path,
+                 cfg: dict) -> bool:
+        """Run the pre-dispatch steps for *wu* inside its worktree; False when
+        its `prep` halted."""
+        previous = os.getcwd()
+        if feature_dir.is_absolute():
+            feature_dir = (self._worktrees[wu.wu_id]
+                           / feature_dir.resolve().relative_to(self._main))
+        os.chdir(self._worktrees[wu.wu_id])
+        try:
+            return not prepare_unit_dispatch(wu, feature_dir, cfg)["halted"]
+        finally:
+            os.chdir(previous)
+
+    def _remove_worktree(self, path: Path) -> None:
+        error = _remove_session_worktree(self._main, path)
+        if error and path.exists():
+            # This batch made it, so deleting what git would not is safe.
+            print(f"removing session worktree {path} by hand: {error}",
+                  file=sys.stderr)
+            shutil.rmtree(path, ignore_errors=True)
+
+    def take(self, wu_id: str, on_conflict):
+        """A `dispatch_fn` serving *wu_id*'s batched session, once; None when
+        the unit has no unclaimed session.
+
+        When the session's diff will not apply, its work is discarded,
+        *on_conflict* receives its usage, and the unit is dispatched serially
+        in the main tree as the same attempt.
+        """
+        future = self._futures.pop(wu_id, None)
+        if future is None:
+            return None
+
+        def _stored_session(wu, failure_note):
+            try:
+                result = future.result()
+            except Exception as exc:
+                raise BatchSessionError(
+                    f"the batched session of {wu_id} raised "
+                    f"{type(exc).__name__}: {exc}") from exc
+            if apply_session_diff(self._worktrees[wu_id],
+                                  self._start_trees[wu_id], self._main):
+                return result
+            usage = result[1] if isinstance(result, tuple) else None
+            on_conflict(dict(usage or {}))
+            return dispatch(wu, failure_note, self._cost_tracking)
+
+        return _stored_session
+
+    def wait(self) -> None:
+        """Block until no batched session is running. A session dispatched
+        outside the batch calls this first, so it runs alone."""
+        concurrent.futures.wait(self._started)
+
+    def outstanding(self, besides: "str | None" = None) -> bool:
+        """True while a member other than *besides* is still to be judged."""
+        return any(m not in self._judged and m != besides
+                   for m in self.members)
+
+    def abort(self) -> None:
+        """The walk is being left with members unjudged: stop the running
+        sessions, keep each unjudged member's work under its attempt ref, then
+        close (FEAT-LOOP-2026-0105/T05)."""
+        try:
+            # Cancel first, so stopping one session cannot start a queued one.
+            self._pool.shutdown(wait=False, cancel_futures=True)
+            _session_processes.stop(list(self._worktrees.values()))
+            self._pool.shutdown(wait=True)
+            for wu_id in self.members:
+                if wu_id not in self._judged:
+                    self._save_member_work(wu_id)
+        finally:
+            self.close()
+
+    def _save_member_work(self, wu_id: str) -> None:
+        """Save what *wu_id*'s session changed in its worktree, which only ever
+        holds attempt 1. Best-effort: it must not replace the exception that
+        is ending the run."""
+        worktree = self._worktrees.get(wu_id)
+        if worktree is None:
+            return
+        ref = attempt_work_ref(wu_id, 1)
+        try:
+            paths = [rel for _, rel in _tree_changes_between(
+                worktree, self._start_trees[wu_id],
+                snapshot_session_tree(worktree))]
+            if not paths:
+                return
+            previous = os.getcwd()
+            os.chdir(worktree)
+            try:
+                saved = save_attempt_work(
+                    self._base, ref, paths,
+                    f"{wu_id} attempt 1 (interrupted)\n\n"
+                    f"Saved by the loop driver before removing the session "
+                    f"worktree.")
+            finally:
+                os.chdir(previous)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            saved = False
+            print(f"could not save {wu_id}'s session work: {exc}",
+                  file=sys.stderr)
+        if saved:
+            print(f"saved {wu_id}'s session work: git diff "
+                  f"{self._base[:12]} {ref}")
+        else:
+            print(f"{wu_id}'s session work was NOT saved to {ref}",
+                  file=sys.stderr)
+
+    def close(self) -> None:
+        """Wait for running sessions, then remove every worktree."""
+        try:
+            self._pool.shutdown(wait=True, cancel_futures=True)
+        finally:
+            for path in self._worktrees.values():
+                self._remove_worktree(path)
+            self._worktrees.clear()
+            _prune_worktrees(self._main)
+            if self._owner_lock is not None:
+                _discard_session_run_dir(self._root, self._owner_lock)
+                self._owner_lock = None
+
+
+def record_apply_conflict(wu: "WorkUnit", attempt: int, cum_usage: dict,
+                          wu_events: list, usage: dict) -> None:
+    """Account for a batched session whose diff would not apply: its cost is
+    spent and recorded, but it consumes no attempt."""
+    cum_usage["cost_usd"] += float(usage.get("cost_usd", 0.0))
+    cum_usage["input_tokens"] += int(usage.get("input_tokens", 0))
+    cum_usage["output_tokens"] += int(usage.get("output_tokens", 0))
+    wu_events.append(emit_attempt_outcome(
+        wu, attempt, "parallel_apply_conflict", usage))
+    print("   PARALLEL APPLY CONFLICT — the batched session's diff does not "
+          "apply to HEAD; dispatching serially")
+
+
+def select_parallel_batch(
+    pending: "list[WorkUnit]", remaining_usd: "float | None",
+) -> "tuple[list[WorkUnit], list[dict]]":
+    """Split the ready frontier *pending*, in plan order, into the units that
+    may share a batch and those left for the serial walk
+    (FEAT-LOOP-2026-0105/T04).
+
+    A unit joins when it passes, in order: its type is `implementation` or
+    `qa_*`; no earlier member claims one of its `produces:` paths; none of
+    them is on the driver's importable surface; and *remaining_usd*, the
+    gate's unspent budget (None when it declares none), covers the members'
+    summed `planned_cost_usd` plus its own, which it must then declare.
+
+    Returns `(members, excluded)`; each `excluded` entry is
+    `{"wu_id", "reason"}` and names the first rule the unit failed. Only a
+    member claims paths or budget. Fewer than two members is not a batch,
+    which is the caller's to enforce.
+    """
+    members: "list[WorkUnit]" = []
+    excluded: "list[dict]" = []
+    claimed: "set[str]" = set()
+    planned = 0.0
+    for wu in pending:
+        cost = None
+        if remaining_usd is not None:
+            cost = read_frontmatter(wu.file)[0].get("planned_cost_usd")
+        if wu.type != "implementation" and not wu.type.startswith("qa_"):
+            reason = "type"
+        elif claimed.intersection(wu.produces):
+            reason = "shared_produces"
+        elif any(is_driver_module_path(p) for p in wu.produces):
+            reason = "driver_surface"
+        elif remaining_usd is not None and (
+                isinstance(cost, bool) or not isinstance(cost, (int, float))
+                or planned + cost > remaining_usd):
+            reason = "budget"
+        else:
+            members.append(wu)
+            claimed.update(wu.produces)
+            planned += cost or 0.0
+            continue
+        excluded.append({"wu_id": wu.wu_id, "reason": reason})
+    return members, excluded
+
+
+def _form_session_batch(
+    pending: "list[WorkUnit]", cfg: dict, cost_tracking: bool,
+    feature_dir: Path, feat_fm: dict, gate_dict: dict,
+) -> "tuple[_SessionBatch | None, list[dict]]":
+    """Start a batch over the ready frontier, or None to walk it serially.
+
+    The second value lists the units `select_parallel_batch` left out.
+    """
+    limit = resolve_max_parallel_sessions(cfg)
+    if limit < 2 or not _accepts_cwd(dispatch):
+        return None, []
+    remaining = gate_budget_usd(feature_dir / gate_dict["file"])
+    if remaining is not None:
+        remaining -= gate_spent_usd(feat_fm, gate_dict, feature_dir)
+    members, excluded = select_parallel_batch(pending, remaining)
+    if len(members) < 2:
+        return None, excluded
+    return _SessionBatch(
+        members, limit, cost_tracking, feature_dir, cfg), excluded
+
+
+def format_batch_summary(outcomes: "dict[str, str | None]") -> str:
+    """What a halt prints about the batch members it judged first."""
+    return "\n".join(
+        ["Parallel batch outcomes:",
+         *(f"  {wu_id}: {outcome or 'no attempt outcome'}"
+           for wu_id, outcome in outcomes.items())])
+
+
 def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
     """One `gate_result` event per gate `verify()` ran for this attempt
     (FEAT-LOOP-2026-0250/T01), read from `wu.last_gate_results`. Empty when
@@ -9482,6 +10153,32 @@ def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
             payload["selection"] = gr["selection"]
         events.append(build_event("gate_result", wu.wu_id, payload))
     return events
+
+
+def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
+    """Do everything that precedes a unit's session, in the working directory.
+
+    Runs the declared `prep`/`oracles`, appends the oracle capture to
+    `wu.body`, pre-creates the dispatch skeleton and appends the
+    re-verification worklist. Returns `run_pre_dispatch`'s outcome dict; when
+    it is halted, nothing after `prep` ran. The serial path and the batch
+    launcher both call this, so their sessions get the same prompt and files.
+    """
+    # Deferred: both modules import this one.
+    from specfuse.loop.prerun import run_pre_dispatch
+    from specfuse.loop.prerun_capture import format_oracle_capture
+
+    prerun_outcome = run_pre_dispatch(wu, feature_dir, cfg)
+    if prerun_outcome["halted"]:
+        return prerun_outcome
+    oracle_section = format_oracle_capture(prerun_outcome["oracle_results"])
+    if oracle_section:
+        wu.body = wu.body + "\n\n" + oracle_section
+    precreate_dispatch_skeleton(wu, feature_dir)
+    worklist_section = format_reverification_worklist(wu, feature_dir)
+    if worklist_section:
+        wu.body = wu.body + "\n\n" + worklist_section
+    return prerun_outcome
 
 
 def execute_unit_attempt(
@@ -9551,27 +10248,14 @@ def execute_unit_attempt(
     cfg=None)` with no `gate_file` parameter and no `**kwargs`, so it is left
     untouched.
 
-    Deferred imports (not module-level): `specfuse.loop.prerun` imports
-    `_run_gate_set` from this module, so importing it at module load time
-    would be circular. Imported here, at call time, instead.
     """
-    from specfuse.loop.prerun import run_pre_dispatch
-    from specfuse.loop.prerun_capture import format_oracle_capture
-
     cfg = prerun_cfg if prerun_cfg is not None else load_verification()
-    prerun_outcome = run_pre_dispatch(wu, feature_dir, cfg)
+    prerun_outcome = prepare_unit_dispatch(wu, feature_dir, cfg)
     if prerun_outcome["halted"]:
         return "prep_halted", prerun_outcome, None
-    oracle_section = format_oracle_capture(prerun_outcome["oracle_results"])
-    if oracle_section:
-        wu.body = wu.body + "\n\n" + oracle_section
 
     if verify_fn is None:
         verify_fn = verify
-    precreate_dispatch_skeleton(wu, feature_dir)
-    worklist_section = format_reverification_worklist(wu, feature_dir)
-    if worklist_section:
-        wu.body = wu.body + "\n\n" + worklist_section
     _progress.agent_session_started()
     _agent_t0 = time.monotonic()
     try:
@@ -13225,7 +13909,7 @@ def run(
     # corrupting the recovery surface (see specfuse/loop#35). Validating once
     # here collapses that into "bad config, no work started."
     try:
-        load_verification()
+        startup_cfg = load_verification()
     except _miniyaml.MiniYAMLError as exc:
         print(
             f"loop.py: .specfuse/verification.yml is malformed — {exc}",
@@ -13233,6 +13917,18 @@ def run(
         )
         print(
             "Fix the file and re-run. No WUs were touched.",
+            file=sys.stderr,
+        )
+        return 1
+    # `verify()` first orders a gate set after a session has already run, so
+    # the session limit is validated here too (FEAT-LOOP-2026-0105/T09).
+    try:
+        order_gate_set([], startup_cfg)
+    except ValueError as exc:
+        print(
+            f"CONFIGURATION ERROR: {exc} in .specfuse/verification.yml. "
+            f"This is not a work-unit failure — fix verification.yml and "
+            f"re-run.",
             file=sys.stderr,
         )
         return 1
@@ -13290,6 +13986,7 @@ def run(
             )
             return 1
         require_git_ready()
+        sweep_session_worktrees()
         # --prepare / --prepare-only: create the feature branch + commit the
         # folder up front so the guards below pass (the do-it-for-me path
         # draft-feature can't take). --prepare-only stops after, so you can
@@ -13351,6 +14048,18 @@ def run(
                 f"chore(loop): {feature_id} build pin recorded\n\n"
                 f"Feature: {feature_id}",
             )
+
+    session_batch: "_SessionBatch | None" = None
+    # Every judged batch member's outcome, for a halt's printed summary.
+    batch_outcomes: "dict[str, str | None]" = {}
+    # A member's judging ended in a halt that waits for the rest of its batch.
+    halt_after_batch = False
+
+    def _print_batch_summary() -> None:
+        if session_batch:
+            batch_outcomes.update(session_batch.outcomes)
+        if batch_outcomes:
+            print("\n" + format_batch_summary(batch_outcomes))
 
     try:
         if not dry_run:
@@ -13473,11 +14182,54 @@ def run(
         # first time a unit's own verification fails — see
         # `attribute_failure_to_baseline` in the attempt-failure path below.
 
+        def _brake_due() -> bool:
+            """True when the budget or driver-restart brake would halt before
+            the next unit."""
+            if gate.status == "awaiting_review":
+                return False
+            gate_dict = {"file": gate.file.name, "work_units": gate.refs}
+            return (_should_halt_for_budget(feat_fm, gate_dict, feature_dir)
+                    or (bool(driver_edits)
+                        and not os.environ.get(PINNED_BUILD_ENV_VAR)))
+
         while True:
+            if session_batch:  # the previous walk judged all of it
+                session_batch.walk(None, events_path, feature_id)
+                batch_outcomes.update(session_batch.outcomes)
+                session_batch.close()
+                session_batch = None
             pending = ready(units, done_ids)
             if not pending:
                 break
-            for wu in pending:  # sequential v1; the frontier is independent -> fan-out later
+            # The brakes act before a batch launches, never between the
+            # members of a running one (FEAT-LOOP-2026-0105/T05).
+            if not dry_run and not _brake_due():
+                session_batch, batch_excluded = _form_session_batch(
+                    pending, cfg, cost_tracking, feature_dir, feat_fm,
+                    {"file": gate.file.name, "work_units": gate.refs})
+                if session_batch and session_batch.members:
+                    flush_events(events_path, [build_event(
+                        "parallel_batch", feature_id, {
+                            "members": session_batch.members,
+                            "excluded": batch_excluded,
+                        })])
+            # Judged one at a time, in plan order; only a batch's attempt-1
+            # sessions run ahead of this walk.
+            for wu in pending:
+                if session_batch:
+                    session_batch.walk(wu.wu_id, events_path, feature_id)
+                in_batch = bool(session_batch) and (
+                    wu.wu_id in session_batch.members)
+                # A halt finishes the batch first: while members are still to
+                # be judged, a unit that is or would meet a halt is passed
+                # over. The next walk reaches it, and halts there.
+                if session_batch and not in_batch and (
+                        halt_after_batch
+                        or (session_batch.outstanding()
+                            and (_brake_due() or wu.type in (
+                                HUMAN_WU_TYPE, "close",
+                                "close-intermediate")))):
+                    continue
                 _progress.clear_unit()
                 # Per-gate cost budget brake — halt-between-WUs.
                 # Mirrors MAX_ATTEMPTS' shape (a brake, not an estimator). Fires
@@ -13488,7 +14240,8 @@ def run(
                 # overshoot via the spent vs budget numbers in the next review.
                 if not dry_run and gate.status != "awaiting_review":
                     gate_dict = {"file": gate.file.name, "work_units": gate.refs}
-                    if _should_halt_for_budget(feat_fm, gate_dict, feature_dir):
+                    if not in_batch and _should_halt_for_budget(
+                            feat_fm, gate_dict, feature_dir):
                         budget = gate_budget_usd(gate.file)
                         spent = gate_spent_usd(feat_fm, gate_dict, feature_dir)
                         backend.set_gate(gate, "awaiting_review")
@@ -13508,6 +14261,7 @@ def run(
                         print(f"\nGate {gate.number} budget exceeded: spent "
                               f"${spent:.4f} >= budget ${budget:.4f}. "
                               f"Halted before {wu.wu_id}.")
+                        _print_batch_summary()
                         return 1
 
                     # Driver-restart halt (FEAT-2026-0075/T06): sibling of the
@@ -13547,7 +14301,8 @@ def run(
                                     "pinned_tree": os.environ[PINNED_BUILD_ENV_VAR],
                                     "next_pin_tree": _next_tree,
                                 })])
-                    elif driver_edits:
+                    elif driver_edits and not in_batch:
+                        _print_batch_summary()
                         _edit_wu_id, _edit_paths = driver_edits[-1]
                         _remaining_ids = [
                             w.wu_id for w in pending[pending.index(wu):]]
@@ -13569,6 +14324,7 @@ def run(
                 # check has to precede the branch that would spawn one. Skipped
                 # in dry_run, which dispatches nothing anyway.
                 if not dry_run and wu.type == HUMAN_WU_TYPE:
+                    _print_batch_summary()
                     return halt_for_human_unit(
                         wu=wu,
                         backend=backend,
@@ -13659,6 +14415,7 @@ def run(
                             f"failed — awaiting_review\n\nFeature: {feature_id}",
                         )
                         print(f"\n{escalation_message}")
+                        _print_batch_summary()
                         return 1
                     elif _broad_ran:
                         flush_events(events_path, _broad_events)
@@ -14001,9 +14758,18 @@ def run(
                     _progress.start_heartbeat(heartbeat_seconds, functools.partial(
                         heartbeat_files_touched, head_before,
                         (wu.file, events_path, feature_dir / PROGRESS_FILENAME)))
+                    # Attempt 1 of a batch member is already running in its
+                    # own worktree; every retry dispatches here, serially.
+                    batched = (session_batch.take(wu.wu_id, functools.partial(
+                        record_apply_conflict, wu, attempt, cum_usage,
+                        wu_events))
+                        if session_batch and attempt == 1 else None)
+                    if session_batch and not batched:
+                        session_batch.wait()
                     try:
                         outcome, payload, usage = execute_unit_attempt(
                             wu, feature_dir, failure_note,
+                            **({"dispatch_fn": batched} if batched else {}),
                             cost_tracking=cost_tracking,
                             head_before=head_before, prerun_cfg=cfg,
                             gate_file=gate.file,
@@ -15133,7 +15899,10 @@ def run(
                                     f"\n\nFeature: {feature_id}",
                                 )
                                 print(f"\n{escalation_message}")
-                                return 1
+                                if not session_batch:
+                                    return 1
+                                halt_after_batch = True
+                                break
                             if _attr_fresh:
                                 commit_bookkeeping(
                                     [gate.file],
@@ -15292,7 +16061,13 @@ def run(
                     print(f"\n{_spinout_brief}")
                     blocked = True
 
+            if halt_after_batch:
+                session_batch.walk(None, events_path, feature_id)
+                _print_batch_summary()
+                return 1
+
         if blocked:
+            _print_batch_summary()
             print("\nGate halted: work unit(s) need human attention.")
             return 1
 
@@ -15540,7 +16315,16 @@ def run(
             file=sys.stderr,
         )
         return 1
+    except BatchSessionError as exc:
+        traceback.print_exception(exc.__cause__)
+        print(f"\nloop.py: {exc} — halting the gate.", file=sys.stderr)
+        return 1
     finally:
+        if session_batch:  # a halt or an exception left the batch open
+            if session_batch.outstanding():
+                session_batch.abort()
+            else:
+                session_batch.close()
         # Before the lock is released, so no second driver's status is
         # overwritten.
         _progress.end_run()
