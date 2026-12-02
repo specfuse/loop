@@ -150,25 +150,42 @@ def _scaffold(root: Path, *, max_parallel_sessions: "int | None",
 
 class _Sessions:
     """The stubbed agent boundary: writes `src/<unit>.py`, sleeps, and counts
-    how many sessions are inside it at once."""
+    how many sessions are inside it at once.
 
-    def __init__(self, root: Path, seconds: float):
+    With `gather` set, a batched session (one given a `cwd`) waits, up to
+    `gather_timeout` seconds, until that many batched sessions have entered
+    before it sleeps, so the count does not depend on how fast the batch
+    launches them (#3674). A serial session (no `cwd`) never waits, so a run
+    forced serial still counts one at a time."""
+
+    def __init__(self, root: Path, seconds: float, *,
+                 gather: "int | None" = None, gather_timeout: float = 10.0):
         self.root = root
         self.seconds = seconds
+        self.gather = gather
+        self.gather_timeout = gather_timeout
         self.lock = threading.Lock()
+        self.entered = threading.Condition(self.lock)
+        self.batched_entered = 0
         self.running = 0
         self.peak = 0
         self.order: list[str] = []
         self.worktree_counts: list[int] = []
         self.running_at_start: "dict[str, int]" = {}
 
-    def _session(self, wu, base: Path) -> str:
+    def _session(self, wu, base: Path, *, batched: bool = False) -> str:
         with self.lock:
             self.running += 1
             self.peak = max(self.peak, self.running)
             self.order.append(wu.wu_id)
             self.running_at_start[wu.wu_id] = self.running
             self.worktree_counts.append(_worktree_count(self.root))
+            if batched and self.gather:
+                self.batched_entered += 1
+                self.entered.notify_all()
+                self.entered.wait_for(
+                    lambda: self.batched_entered >= self.gather,
+                    timeout=self.gather_timeout)
         try:
             unit = wu.wu_id.split("/")[-1].lower()
             target = base / "src" / f"{unit}.py"
@@ -185,7 +202,8 @@ class _Sessions:
         return _COMPLETE_RESULT
 
     def dispatch(self, wu, failure_note, cost_tracking=True, *, cwd=None):
-        return self._session(wu, Path(cwd) if cwd else Path.cwd())
+        return self._session(wu, Path(cwd) if cwd else Path.cwd(),
+                             batched=cwd is not None)
 
     def dispatch_without_cwd(self, wu, failure_note, cost_tracking=True):
         return self._session(wu, Path.cwd())
@@ -208,7 +226,8 @@ class _RunCase(unittest.TestCase):
 
     def _run_gate(self, *, max_parallel_sessions, seconds=0.05,
                   accepts_cwd=True, unit_frontmatter=None,
-                  extra_config="", gate_budget=None) -> dict:
+                  extra_config="", gate_budget=None,
+                  gather: "int | None" = None) -> dict:
         with integration_workspace() as root:
             os.chdir(root)
             if extra_config:
@@ -217,7 +236,7 @@ class _RunCase(unittest.TestCase):
             fdir = _scaffold(root, max_parallel_sessions=max_parallel_sessions,
                              unit_frontmatter=unit_frontmatter,
                              gate_budget=gate_budget)
-            sessions = _Sessions(root, seconds)
+            sessions = _Sessions(root, seconds, gather=gather)
             loop.dispatch = (sessions.dispatch if accepts_cwd
                              else sessions.dispatch_without_cwd)
             loop.verify = sessions.verify
@@ -537,7 +556,7 @@ class TestDiffApply(unittest.TestCase):
             os.chdir(root)
             _scaffold(root, max_parallel_sessions=3)
             _commit_base_files(root, _BASE_FILES)
-            sessions = _Sessions(root, 0.05)
+            sessions = _Sessions(root, 0.05, gather=3)
             seen: dict = {}
 
             def dispatch(wu, failure_note, cost_tracking=True, *, cwd=None):
@@ -752,7 +771,8 @@ class TestEligibility(_RunCase):
         first = "produces:\n  - src/t01.py\n"
 
         left_out = self._run_gate(
-            unit_frontmatter={"T01": first, "T02": failing}, **kwargs)
+            unit_frontmatter={"T01": first, "T02": failing}, gather=2,
+            **kwargs)
         self.assertEqual(left_out["rc"], 0)
         self.assertEqual(
             _batch_payloads(left_out),
@@ -764,7 +784,8 @@ class TestEligibility(_RunCase):
         self.assertEqual(len(left_out["sessions"].order), 3)
 
         control = self._run_gate(
-            unit_frontmatter={"T01": first, "T02": admitted}, **kwargs)
+            unit_frontmatter={"T01": first, "T02": admitted}, gather=3,
+            **kwargs)
         self.assertEqual(control["rc"], 0)
         self.assertEqual(
             _batch_payloads(control),
