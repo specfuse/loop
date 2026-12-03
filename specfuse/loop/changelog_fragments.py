@@ -52,7 +52,7 @@ def _validate(entry_class: str, trace: str, summary: str) -> None:
             f"{', '.join(ENTRY_CLASSES)}"
         )
     if not _TRACE_RE.match(trace):
-        raise ValueError(f"trace {trace!r} is not a FEAT-YYYY-NNNN or #<issue-number> trace")
+        raise ValueError(f"trace {trace!r} is not a FEAT-YYYY-NNNN, INIT-YYYY-NNNN/FNN or #<issue-number> trace")
     if not summary.strip():
         raise ValueError("summary must not be empty")
     if "\n" in summary or "\r" in summary:

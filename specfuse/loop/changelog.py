@@ -12,8 +12,8 @@ drifting; this module owns the structure once.
 
 Four entry classes — `added` / `changed` / `fixed` / `breaking` — `breaking`
 is its own class, not a flag on the others, because "will this break me" must
-be answerable by reading one heading. Every entry carries a `FEAT-YYYY-NNNN`
-or `#<issue-number>` trace; an entry without one is a finding, not silently
+be answerable by reading one heading. Every entry carries a `FEAT-YYYY-NNNN`,
+`INIT-YYYY-NNNN/FNN` or `#<issue-number>` trace; an entry without one is a finding, not silently
 dropped, because it would otherwise be the only record of what happened with
 no way back to the retrospective or issue that explains it.
 
@@ -38,8 +38,13 @@ _RELEASED_HEADING_RE = re.compile(r"^##\s+\[(?P<version>[^\]]+)\]\s*-\s*(?P<date
 _ANY_H2_RE = re.compile(r"^##\s+")
 _CLASS_HEADING_RE = re.compile(r"^###\s+(?P<name>\S.*?)\s*$")
 _ENTRY_RE = re.compile(r"^-\s+(?P<summary>.+?)\s+\((?P<trace>[^()]+)\)\s*$")
+# A trace names a feature (or one of its units) or an issue. A feature is a
+# component-local FEAT-YYYY-NNNN or an initiative's INIT-YYYY-NNNN/FNN, the two
+# namespaces `lint_plan.CORRELATION_ID_RE` accepts; a bare INIT-YYYY-NNNN is
+# not a feature (#3687).
 _TRACE_RE = re.compile(
-    r"^(" + ids.FEATURE_ID_PATTERN + r"(?:/[A-Za-z0-9-]+)?|#\d+)$"
+    r"^((?:" + ids.FEATURE_ID_PATTERN + r"|INIT-\d{4}-\d{4}/F\d{2})"
+    r"(?:/[A-Za-z0-9-]+)?|#\d+)$"
 )
 
 
