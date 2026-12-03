@@ -2,7 +2,7 @@
 # Copyright 2026 Specfuse contributors
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 #
-"""List the fix issues a release shipped, to be marked with its `vX.Y.Z` milestone.
+"""Mark the issues a release shipped with its `vX.Y.Z` milestone, and say so on each.
 
 The release range is the first-parent commits after the previous release commit
 whose version differs, up to and including this release's commit. A candidate is
@@ -17,7 +17,17 @@ an issue any of these links to a commit in the range:
 A candidate shipped only when it is an issue (not a pull request), was closed as
 completed, and closed no later than an hour after the release commit.
 
-Only ``--dry-run`` exists so far; it makes read calls only.
+Each shipped issue gets one comment linking the release, then the milestone (created
+if absent). The comment's marker, not the milestone, says an issue was commented,
+and it is posted first, so an interrupted run neither skips nor repeats it. Open
+issues left on the milestone are named as slipped, the milestone is closed, and the
+next minor one is opened when no `vX.Y.Z` milestone is open. No call is retried (a
+repeated comment or new milestone would repeat its effect); re-running is safe.
+``--dry-run`` makes read calls only.
+
+`.specfuse/release.yml` may set `release_name` and `release_url` (a template with
+`{version}` and `{tag}`); they default to the repository name and its GitHub release
+page.
 
 Exit 0 = every candidate handled; 1 = a GitHub call failed (each named);
 2 = usage or setup error. GitHub is reached with ``gh api`` through an injectable
@@ -31,9 +41,11 @@ import json
 import re
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable, Optional
 
+from specfuse.loop import _miniyaml
 from specfuse.loop.escalation import _default_runner
 
 RELEASE_SUBJECT = re.compile(r"^chore\(release\): (?:\S+ )?v?(\d+\.\d+\.\d+)\b")
@@ -49,6 +61,9 @@ KEYED_ID = re.compile(r"^FEAT-[A-Z][A-Z0-9]*-(\d{4}-\d{4})$")
 # clock skew and a close that lags its merge.
 CLOSE_SLACK = timedelta(hours=1)
 GRAPHQL_CHUNK = 40
+PAGE_SIZE = 100
+MILESTONE_TITLE = re.compile(r"v\d+\.\d+\.\d+")
+RELEASE_CONFIG = ".specfuse/release.yml"
 
 
 class SetupError(Exception):
@@ -196,7 +211,23 @@ def origin_repo() -> str:
     return m.group(1)
 
 
-def _gh_api(runner: Callable, args: list[str], what: str) -> dict:
+def wording(repo: str) -> tuple[str, str]:
+    """(release name, release URL template) from the repository's release config."""
+    path = Path(_git("rev-parse", "--show-toplevel").strip()) / RELEASE_CONFIG
+    data: dict = {}
+    if path.exists():
+        try:
+            data = _miniyaml.parse(path.read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError, _miniyaml.MiniYAMLError) as e:
+            raise SetupError(f"cannot read {RELEASE_CONFIG}: {e}") from e
+        if not isinstance(data, dict):
+            raise SetupError(f"cannot read {RELEASE_CONFIG}: not a mapping")
+    name = data.get("release_name") or repo.rpartition("/")[2]
+    url = data.get("release_url") or f"https://github.com/{repo}/releases/tag/{{tag}}"
+    return str(name), str(url)
+
+
+def _gh_api(runner: Callable, args: list[str], what: str):
     try:
         result = runner(["gh", "api", *args], check=False)
     except OSError as e:
@@ -254,19 +285,61 @@ def eligible(issue: dict, released_at: datetime) -> Optional[str]:
     return None
 
 
-def list_candidates(
-    runner: Callable, repo: str, version: str, found: dict[int, list[str]],
-    prs: list[int], released_at: datetime,
-) -> int:
-    tag = f"v{version}"
-    failures: list[str] = []
-    listed = 0
+def _paged(runner: Callable, path: str) -> list[dict]:
+    """Every item of a list endpoint."""
+    items: list[dict] = []
+    joiner = "&" if "?" in path else "?"
+    page = 1
+    while True:
+        url = f"{path}{joiner}per_page={PAGE_SIZE}&page={page}"
+        batch = _gh_api(runner, [url], url)
+        items += batch
+        if len(batch) < PAGE_SIZE:
+            return items
+        page += 1
+
+
+def _write(runner: Callable, method: str, path: str, *fields: str) -> dict:
+    """One write, sent once: `fields` are the `-f`/`-F` flags and their values."""
+    return _gh_api(runner, ["-X", method, path, *fields], f"-X {method} {path}")
+
+
+def marker(tag: str) -> str:
+    return f"<!-- specfuse-release: {tag} -->"
+
+
+def comment_body(tag: str, name: str, url: str, moved_from: Optional[str]) -> str:
+    text = f"Shipped in {name} [{tag}]({url})."
+    if moved_from:
+        text += f" (Moved from milestone {moved_from}: this release carries the later fix.)"
+    return f"{text}\n\n{marker(tag)}"
+
+
+def has_comment(runner: Callable, repo: str, number: int, tag: str) -> bool:
+    comments = _paged(runner, f"repos/{repo}/issues/{number}/comments")
+    return any(marker(tag) in (c.get("body") or "") for c in comments)
+
+
+def create_milestone(runner: Callable, repo: str, title: str, description: str,
+                     due_on: Optional[str] = None) -> dict:
+    fields = ["-f", f"title={title}", "-f", f"description={description}"]
+    if due_on:
+        fields += ["-f", f"due_on={due_on}"]
+    return _write(runner, "POST", f"repos/{repo}/milestones", *fields)
+
+
+def shipped_issues(
+    runner: Callable, repo: str, found: dict[int, list[str]], prs: list[int],
+    released_at: datetime, failures: list[str],
+) -> list[tuple[int, dict, str]]:
+    """(number, issue, reasons) of every candidate that shipped; prints the skipped."""
     try:
         for pr, linked in sorted(closing_issues(runner, repo, prs).items()):
             for n in linked:
                 found.setdefault(n, []).append(f"#{pr} closes it (GitHub)")
     except ApiError as e:
         failures.append(str(e))
+    shipped = []
     for number in sorted(found):
         try:
             issue = read_issue(runner, repo, number)
@@ -278,9 +351,125 @@ def list_candidates(
         if why_not:
             print(f"skip #{number}: {why_not} ({reasons})")
             continue
-        print(f"would tag {tag}: #{number} {issue.get('title', '')} ({reasons})")
-        listed += 1
+        shipped.append((number, issue, reasons))
+    return shipped
+
+
+def tag_issue(
+    runner: Callable, repo: str, tag: str, words: tuple[str, str],
+    milestone: Optional[dict], number: int, issue: dict, reasons: str, dry_run: bool,
+) -> bool:
+    """Comment on one shipped issue, then set its milestone; False if nothing to do."""
+    current = (issue.get("milestone") or {}).get("title")
+    on_tag = current == tag
+    # A dry run reads comments only where they decide the outcome.
+    commented = (on_tag or not dry_run) and has_comment(runner, repo, number, tag)
+    if on_tag and commented:
+        print(f"ok #{number}: already on {tag}")
+        return False
+    verb = "comment on" if on_tag else f"move from {current} to" if current else "tag"
+    target = f"#{number}" if on_tag else f"{tag}: #{number}"
+    if not dry_run:
+        if not commented:
+            name, url = words
+            url = url.replace("{version}", tag[1:]).replace("{tag}", tag)
+            body = comment_body(tag, name, url, None if on_tag else current)
+            _write(runner, "POST", f"repos/{repo}/issues/{number}/comments",
+                   "-f", f"body={body}")
+        if not on_tag:
+            _write(runner, "PATCH", f"repos/{repo}/issues/{number}",
+                   "-F", f"milestone={milestone['number']}")
+    prefix = "would " if dry_run else ""
+    print(f"{prefix}{verb} {target} {issue.get('title', '')} ({reasons})")
+    return True
+
+
+def list_candidates(
+    runner: Callable, repo: str, version: str, found: dict[int, list[str]],
+    prs: list[int], released_at: datetime,
+) -> int:
+    """The dry run: what `apply_release` would tag, with read calls only."""
+    tag = f"v{version}"
+    failures: list[str] = []
+    listed = 0
+    for number, issue, reasons in shipped_issues(
+            runner, repo, found, prs, released_at, failures):
+        try:
+            listed += tag_issue(
+                runner, repo, tag, ("", ""), None, number, issue, reasons, True)
+        except ApiError as e:
+            failures.append(f"#{number}: {e}")
     print(f"{tag}: {len(found)} candidate(s), {listed} would be tagged")
+    return _report(failures)
+
+
+def apply_release(
+    runner: Callable, repo: str, version: str, found: dict[int, list[str]],
+    prs: list[int], released_at: datetime, words: tuple[str, str],
+) -> int:
+    """Tag what shipped, close the release's milestone and keep a next one open."""
+    tag = f"v{version}"
+    name = words[0]
+    failures: list[str] = []
+    shipped = shipped_issues(runner, repo, found, prs, released_at, failures)
+    try:
+        milestones = _paged(runner, f"repos/{repo}/milestones?state=all")
+    except ApiError as e:
+        return _report([*failures, f"list milestones: {e}"])
+    milestone = next((m for m in milestones if m["title"] == tag), None)
+    if milestone is None and shipped:
+        due_on = released_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            milestone = create_milestone(
+                runner, repo, tag, f"Issues shipped in {name} {version}.", due_on)
+        except ApiError as e:
+            return _report([*failures, f"create milestone {tag}: {e}"])
+        milestones.append(milestone)
+        print(f"created milestone {tag}")
+
+    tagged = 0
+    for number, issue, reasons in shipped:
+        try:
+            tagged += tag_issue(
+                runner, repo, tag, words, milestone, number, issue, reasons, False)
+        except ApiError as e:
+            failures.append(f"#{number}: {e}")
+
+    if milestone is not None:
+        number = milestone["number"]
+        try:
+            for issue in _paged(runner, f"repos/{repo}/issues?milestone={number}&state=open"):
+                if "pull_request" not in issue:
+                    print(f"slipped #{issue['number']}: still open on {tag}; move it by hand")
+        except ApiError as e:
+            failures.append(f"open issues on {tag}: {e}")
+        if milestone.get("state") != "closed":
+            try:
+                _write(runner, "PATCH", f"repos/{repo}/milestones/{number}",
+                       "-f", "state=closed")
+                milestone["state"] = "closed"
+                print(f"closed milestone {tag}")
+            except ApiError as e:
+                failures.append(f"close milestone {tag}: {e}")
+
+    major, minor, _ = version.split(".")
+    following = f"v{major}.{int(minor) + 1}.0"
+    release_open = any(
+        m.get("state") == "open" and MILESTONE_TITLE.fullmatch(m["title"])
+        for m in milestones)
+    # A closed milestone of that title (an old release re-run) cannot be created again.
+    if not release_open and all(m["title"] != following for m in milestones):
+        try:
+            create_milestone(runner, repo, following, f"{name} release after {version}.")
+            print(f"created milestone {following}")
+        except ApiError as e:
+            failures.append(f"create milestone {following}: {e}")
+
+    print(f"{tag}: {len(found)} candidate(s), {len(shipped)} shipped, {tagged} tagged now")
+    return _report(failures)
+
+
+def _report(failures: list[str]) -> int:
     for failure in failures:
         print(f"FAILED {failure}")
     return 1 if failures else 0
@@ -289,7 +478,7 @@ def list_candidates(
 def main(argv: Optional[list[str]] = None, runner: Optional[Callable] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="release_milestone",
-        description="List the issues a release shipped, for its vX.Y.Z milestone.",
+        description="Put the issues a release shipped on its vX.Y.Z milestone.",
     )
     parser.add_argument("version", help="the release, X.Y.Z (no leading v)")
     parser.add_argument("--dry-run", action="store_true",
@@ -302,17 +491,18 @@ def main(argv: Optional[list[str]] = None, runner: Optional[Callable] = None) ->
     try:
         if not re.fullmatch(r"\d+\.\d+\.\d+", args.version):
             raise SetupError(f"version {args.version!r} is not X.Y.Z")
-        if not args.dry_run:
-            raise SetupError("writing is not implemented yet; pass --dry-run")
         prev, release = release_range(args.version, args.start)
         repo = args.repo or origin_repo()
         released_at = _parse_time(_git("log", "-1", "--format=%cI", release).strip())
         found, prs = collect(prev, release)
+        words = wording(repo)
     except SetupError as e:
         print(f"release_milestone: {e}", file=sys.stderr)
         return 2
     print(f"release {args.version} ({release[:9]}), since {prev[:9]}")
-    return list_candidates(runner, repo, args.version, found, prs, released_at)
+    if args.dry_run:
+        return list_candidates(runner, repo, args.version, found, prs, released_at)
+    return apply_release(runner, repo, args.version, found, prs, released_at, words)
 
 
 if __name__ == "__main__":

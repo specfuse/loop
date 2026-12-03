@@ -10,12 +10,15 @@ Every test runs against a temporary git repository and a stub `gh` runner.
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from specfuse.loop import release_milestone
@@ -266,16 +269,292 @@ class TestCandidates(GitRepoCase):
             {"state_reason": "completed", "closed_at": "2026-03-01T12:59:00Z"}, None)
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0255/T03")
-class TestWrites(GitRepoCase):
-    def test_pending(self):
-        self.fail("not implemented")
+class FakeGitHub:
+    """A stateful `gh api` stub: writes change what later reads return."""
+
+    def __init__(self, issue_numbers=(), milestones=()):
+        self.issues = {n: {"number": n, "title": f"issue {n}", "state": "closed",
+                           "milestone": None} for n in issue_numbers}
+        self.comments = {n: [] for n in issue_numbers}
+        self.milestones: list[dict] = []
+        for title, state in milestones:
+            self.add_milestone(title, state)
+        self.calls: list[list[str]] = []
+        self.fail: set[tuple[str, str]] = set()  # (method, path)
+
+    def add_milestone(self, title: str, state: str = "open", **fields) -> dict:
+        ms = {"number": len(self.milestones) + 1, "title": title, "state": state, **fields}
+        self.milestones.append(ms)
+        return ms
+
+    def put_issue(self, number: int, milestone: str | None = None, **fields) -> None:
+        issue = {"number": number, "title": f"issue {number}", "state": "closed",
+                 "milestone": None, **fields}
+        if milestone:
+            issue["milestone"] = next(m for m in self.milestones if m["title"] == milestone)
+        self.issues[number] = issue
+        self.comments.setdefault(number, [])
+
+    def writes(self) -> list[tuple[str, str]]:
+        return [(c[3], c[4]) for c in self.calls if c[2] == "-X"]
+
+    def __call__(self, args, check=True):
+        self.calls.append(list(args))
+        rest = list(args[2:])
+        method = "GET"
+        if rest[0] == "-X":
+            method, rest = rest[1], rest[2:]
+        path, _, query = rest[0].partition("?")
+        fields = dict(v.split("=", 1) for v in rest[2::2])
+        if path == "graphql":
+            return self.ok(args, {"data": {"repository": {"p0": None}}})
+        if (method, path) in self.fail:
+            return subprocess.CompletedProcess(args, 1, "", "gh: Server Error (HTTP 502)")
+        params = dict(p.split("=", 1) for p in query.split("&") if p)
+        parts = path.removeprefix(f"repos/{REPO}/").split("/")
+        if parts == ["milestones"]:
+            if method == "POST":
+                return self.ok(args, self.add_milestone(**fields))
+            return self.ok(args, self.page(self.milestones, params))
+        if parts[0] == "milestones":
+            ms = self.milestones[int(parts[1]) - 1]
+            ms.update(fields)
+            return self.ok(args, ms)
+        if parts == ["issues"]:
+            found = [i for i in self.issues.values() if i["state"] == params["state"]
+                     and (i["milestone"] or {}).get("number") == int(params["milestone"])]
+            return self.ok(args, self.page(found, params))
+        number = int(parts[1])
+        if parts[2:] == ["comments"]:
+            if method == "POST":
+                self.comments[number].append({"body": fields["body"]})
+                return self.ok(args, {})
+            return self.ok(args, self.page(self.comments[number], params))
+        if method == "PATCH":
+            self.issues[number]["milestone"] = self.milestones[int(fields["milestone"]) - 1]
+        return self.ok(args, self.issues[number])
+
+    @staticmethod
+    def page(items: list, params: dict) -> list:
+        size, page = int(params.get("per_page", 30)), int(params.get("page", 1))
+        return items[(page - 1) * size:page * size]
+
+    @staticmethod
+    def ok(args, payload):
+        return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0255/T03")
-class TestWording(GitRepoCase):
-    def test_pending(self):
-        self.fail("not implemented")
+class ReleasedCase(GitRepoCase):
+    def released(self, *numbers: int) -> None:
+        """0.2.0 after 0.1.0, closing `numbers`."""
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2026-03-01T14:00:00+02:00"}):
+            self.commit("chore(release): 0.1.0")
+            self.commit("docs: y\n\n" + "\n".join(f"closes #{n}" for n in numbers))
+            self.commit("chore(release): 0.2.0")
+
+
+def posts(number: int) -> tuple[str, str]:
+    return ("POST", f"repos/{REPO}/issues/{number}/comments")
+
+
+def patches(number: int) -> tuple[str, str]:
+    return ("PATCH", f"repos/{REPO}/issues/{number}")
+
+
+NEW_MILESTONE = ("POST", f"repos/{REPO}/milestones")
+
+
+def close_of(number: int) -> tuple[str, str]:
+    return ("PATCH", f"repos/{REPO}/milestones/{number}")
+
+
+class TestWrites(ReleasedCase):
+    def test_writes_in_order(self):
+        self.released(21, 22)
+        gh = FakeGitHub([21, 22])
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(gh.writes(), [
+            NEW_MILESTONE, posts(21), patches(21), posts(22), patches(22),
+            close_of(1), NEW_MILESTONE])
+        tag, following = gh.milestones
+        self.assertEqual((tag["title"], tag["state"]), ("v0.2.0", "closed"))
+        self.assertEqual(tag["due_on"], "2026-03-01T12:00:00Z")
+        self.assertEqual((following["title"], following["state"]), ("v0.3.0", "open"))
+        self.assertEqual(following["description"], "widget release after 0.2.0.")
+        for n in (21, 22):
+            self.assertEqual(gh.issues[n]["milestone"]["title"], "v0.2.0")
+            self.assertIn("<!-- specfuse-release: v0.2.0 -->", gh.comments[n][0]["body"])
+        self.assertIn("v0.2.0: 2 candidate(s), 2 shipped, 2 tagged now", out)
+
+    def test_issue_on_another_release_moves(self):
+        self.released(21)
+        gh = FakeGitHub(milestones=[("v0.1.0", "closed")])
+        gh.put_issue(21, "v0.1.0")
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(gh.issues[21]["milestone"]["title"], "v0.2.0")
+        self.assertIn("Moved from milestone v0.1.0", gh.comments[21][0]["body"])
+        self.assertIn("move from v0.1.0 to v0.2.0: #21", out)
+
+    def test_planned_issue_gets_its_comment_only(self):
+        self.released(21)
+        gh = FakeGitHub(milestones=[("v0.2.0", "open")])
+        gh.put_issue(21, "v0.2.0")
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(gh.writes(), [posts(21), close_of(1), NEW_MILESTONE])
+        self.assertNotIn("Moved from", gh.comments[21][0]["body"])
+
+    def test_second_run_writes_nothing(self):
+        self.released(21, 22)
+        gh = FakeGitHub([21, 22])
+        # The marker must be found past the first page of comments.
+        gh.comments[22] = [{"body": "noise"}] * 100
+        self.assertEqual(self.run_main(["0.2.0"], gh)[0], 0)
+        gh.calls.clear()
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(gh.writes(), [])
+        self.assertIn("ok #21: already on v0.2.0", out)
+        self.assertIn("v0.2.0: 2 candidate(s), 2 shipped, 0 tagged now", out)
+
+    def test_interrupted_run_does_not_repeat_the_comment(self):
+        self.released(21)
+        gh = FakeGitHub([21])
+        gh.fail.add(patches(21))
+        self.assertEqual(self.run_main(["0.2.0"], gh)[0], 1)
+        gh.fail.clear()
+        self.assertEqual(self.run_main(["0.2.0"], gh)[0], 0)
+        self.assertEqual(len(gh.comments[21]), 1)
+        self.assertEqual(gh.issues[21]["milestone"]["title"], "v0.2.0")
+
+    def test_open_issue_is_slipped_and_milestone_closed(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("v0.2.0", "open")])
+        gh.put_issue(30, "v0.2.0", state="open")
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertIn("slipped #30: still open on v0.2.0", out)
+        self.assertEqual(gh.milestones[0]["state"], "closed")
+        self.assertEqual(gh.comments[30], [])
+
+    def test_no_next_milestone_while_a_release_milestone_is_open(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("backlog", "open"), ("v1.0.0", "open")])
+        self.assertEqual(self.run_main(["0.2.0"], gh)[0], 0)
+        self.assertEqual([m["title"] for m in gh.milestones], ["backlog", "v1.0.0", "v0.2.0"])
+
+    def test_other_open_milestones_do_not_count(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("backlog", "open")])
+        self.assertEqual(self.run_main(["0.2.0"], gh)[0], 0)
+        self.assertEqual(gh.milestones[-1]["title"], "v0.3.0")
+
+    def test_existing_closed_next_milestone_is_not_recreated(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("v0.3.0", "closed")])
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([m["title"] for m in gh.milestones], ["v0.3.0", "v0.2.0"])
+
+    def test_failed_comment_is_named_and_others_are_tagged(self):
+        self.released(21, 22, 23)
+        gh = FakeGitHub([21, 22, 23])
+        gh.fail.add(posts(22))
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED #22:", out)
+        self.assertEqual(gh.writes().count(posts(22)), 1)
+        self.assertNotIn(patches(22), gh.writes())
+        for n in (21, 23):
+            self.assertEqual(gh.issues[n]["milestone"]["title"], "v0.2.0")
+
+    def test_failed_milestone_creation_comments_nothing(self):
+        self.released(21)
+        gh = FakeGitHub([21])
+        gh.fail.add(NEW_MILESTONE)
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED create milestone v0.2.0:", out)
+        self.assertEqual(gh.writes(), [NEW_MILESTONE])
+
+    def test_dry_run_reports_what_is_already_there(self):
+        self.released(21, 22, 23)
+        gh = FakeGitHub(milestones=[("v0.1.0", "closed"), ("v0.2.0", "closed")])
+        gh.put_issue(21, "v0.2.0")
+        gh.put_issue(22, "v0.2.0")
+        gh.put_issue(23, "v0.1.0")
+        gh.comments[21] = [{"body": "<!-- specfuse-release: v0.2.0 -->"}]
+        code, out, _ = self.run_main(["0.2.0", "--dry-run"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertIn("ok #21: already on v0.2.0", out)
+        self.assertIn("would comment on #22 ", out)
+        self.assertIn("would move from v0.1.0 to v0.2.0: #23 ", out)
+        self.assertEqual(gh.writes(), [])
+
+
+def load_bump_version():
+    path = Path(__file__).resolve().parent.parent / "scripts" / "bump_version.py"
+    spec = importlib.util.spec_from_file_location("bump_version_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    with mock.patch.dict(sys.modules, {spec.name: module}):
+        spec.loader.exec_module(module)
+    return module
+
+
+class TestWording(ReleasedCase):
+    CONFIG = (
+        "tag_prefix: rel-\n"
+        "release_name: gadget\n"
+        "release_url: https://example.com/{version}/notes/{tag}\n"
+        "version_sources:\n"
+        "  - path: VERSION\n"
+        "    kind: plain_version_file\n"
+    )
+
+    def configure(self, text: str) -> None:
+        os.makedirs(".specfuse", exist_ok=True)
+        Path(".specfuse/release.yml").write_text(text, encoding="utf-8")
+
+    def tagged(self) -> FakeGitHub:
+        self.released(21)
+        gh = FakeGitHub([21])
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        return gh
+
+    def test_configured_name_and_url(self):
+        self.configure(self.CONFIG)
+        gh = self.tagged()
+        self.assertEqual(
+            gh.comments[21][0]["body"],
+            "Shipped in gadget [v0.2.0](https://example.com/0.2.0/notes/v0.2.0).\n\n"
+            "<!-- specfuse-release: v0.2.0 -->")
+        self.assertEqual(gh.milestones[0]["description"], "Issues shipped in gadget 0.2.0.")
+        self.assertEqual(gh.milestones[1]["description"], "gadget release after 0.2.0.")
+
+    def test_defaults(self):
+        gh = self.tagged()
+        self.assertIn(
+            f"Shipped in widget [v0.2.0](https://github.com/{REPO}/releases/tag/v0.2.0).",
+            gh.comments[21][0]["body"])
+
+    def test_unreadable_config_exits_2_without_calls(self):
+        self.released(21)
+        self.configure("\tbroken: [\n")
+        gh = FakeGitHub([21])
+        code, _, err = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 2)
+        self.assertIn("release.yml", err)
+        self.assertEqual(gh.calls, [])
+
+    def test_bump_version_reads_the_file_unchanged(self):
+        self.configure(self.CONFIG)
+        config = load_bump_version().load_release_config(Path.cwd())
+        self.assertEqual(config.tag_prefix, "rel-")
+        self.assertEqual(config.version_sources,
+                         [{"path": "VERSION", "kind": "plain_version_file"}])
 
 
 @unittest.skip("owned by FEAT-LOOP-2026-0255/T04")

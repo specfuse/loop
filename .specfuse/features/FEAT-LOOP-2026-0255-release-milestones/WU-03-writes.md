@@ -1,12 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0255/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/release_milestone.py
   - tests/test_release_milestone.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.35.0
+started_at: 2026-12-03T13:52:46.739780+00:00
+duration_seconds: 256.122
+cost_usd: 0.492019
+input_tokens: 16
+output_tokens: 17039
 ---
 
 # T03 — comment, milestone, slipped issues, next milestone; per-repository wording

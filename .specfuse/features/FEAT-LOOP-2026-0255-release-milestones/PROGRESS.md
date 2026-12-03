@@ -2,3 +2,5 @@
   - note: T05 must replace the placeholder `tests/test_feature_tracking.py`; it passes (skipped) already, so T05's "fails on HEAD" holds only once real tests replace it. Without `--dry-run` the module exits 2 until T03.
 - **FEAT-LOOP-2026-0255/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0255/T05**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0255/T03**: release_milestone now writes without --dry-run (comment before milestone, slipped issues, close, next minor milestone), with release_name/release_url wording from .specfuse/release.yml.
+  - note: T04 sets release_name/release_url in .specfuse/release.yml; no gh call is retried (job re-run covers failures), a release with nothing shipped creates no vX.Y.Z milestone (generator rule), and an existing closed next-minor milestone is not recreated.
