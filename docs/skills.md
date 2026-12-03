@@ -169,6 +169,17 @@ the verdict to `met` or `not_met`, then re-fire.
   `specfuse:feature` issue (orchestrator integration). Pairs with
   `.specfuse/scripts/gh_features.py` (discover candidates) and
   `adopt_feature.py`.
+- **`/adopt-regen`** — in a component repo that receives generated code, decide
+  whether a regen (a spec change or a generator update) can be adopted, and
+  what it costs. Runs the repo's `gen-contract` and `code` gates, has a
+  fresh-context reviewer judge the rest against
+  `docs/generated-code-expectations.md`, gives every finding an owner
+  (generator, specs or this repo), and turns the pinned generator's release
+  notes (the spec repo's `.specfuse/authoring/docs/generator-releases.md`) into
+  an adoption plan. Files generator-owned defects; `land` absorbs the regen in
+  one PR and advances the spec repo's state baseline, on your go-ahead only;
+  `verify` re-checks resolved generator issues. Writes
+  `.specfuse/regen-check/latest.json` for a release-level view to collect.
 
 ## See also
 
