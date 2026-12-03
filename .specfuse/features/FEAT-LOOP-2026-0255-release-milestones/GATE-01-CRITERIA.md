@@ -1,0 +1,119 @@
+### T01#1
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone.TestDryRun -b` fails on HEAD (the module
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T01#2
+
+- **criterion:** `TestDryRun` asserts, from the stub runner's recorded calls and the printed output: both
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T01#3
+
+- **criterion:** `TestDryRun` asserts exit 2 with a one-line message on stderr for: version `1.2`, no release
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T02#1
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone.TestCandidates -b` fails on HEAD (skipped
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T02#2
+
+- **criterion:** `TestCandidates` asserts each source yields its issue with its reason: a PR closing #21 per
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T02#3
+
+- **criterion:** `TestCandidates` asserts a candidate that is a pull request, still open, closed as
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T02#4
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone -b` passes.
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T03#1
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone.TestWrites tests.test_release_milestone.TestWording -b`
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T03#2
+
+- **criterion:** `TestWrites` asserts, from the recorded calls, in order: milestone created when absent; for
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T03#3
+
+- **criterion:** `TestWrites` asserts exit 1 with each failure named when the stub fails one issue's comment
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T03#4
+
+- **criterion:** `TestWording` asserts the comment names `release_name` and links `release_url` with
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T03#5
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone tests.test_changelog_release_wiring tests.test_version_consistency -b` passes.
+- **state:** `unverified`
+- **covers:** specfuse/loop/release_milestone.py, tests/test_release_milestone.py
+
+### T04#1
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone.TestReleaseWorkflow -b` fails on HEAD and
+- **state:** `unverified`
+- **covers:** .github/workflows/release.yml, .specfuse/release.yml, tests/test_release_milestone.py
+
+### T04#2
+
+- **criterion:** `TestReleaseWorkflow` parses `.github/workflows/release.yml` with
+- **state:** `unverified`
+- **covers:** .github/workflows/release.yml, .specfuse/release.yml, tests/test_release_milestone.py
+
+### T04#3
+
+- **criterion:** `TestReleaseWorkflow` asserts this repository's `.specfuse/release.yml` yields
+- **state:** `unverified`
+- **covers:** .github/workflows/release.yml, .specfuse/release.yml, tests/test_release_milestone.py
+
+### T04#4
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone tests.test_changelog_release_wiring tests.test_version_consistency -b`
+- **state:** `unverified`
+- **covers:** .github/workflows/release.yml, .specfuse/release.yml, tests/test_release_milestone.py
+
+### T05#1
+
+- **criterion:** `python3 -m unittest tests.test_feature_tracking -b` fails on HEAD (the module does not
+- **state:** `unverified`
+- **covers:** specfuse/loop/feature_tracking.py, tests/test_feature_tracking.py, plugins/specfuse/skills/pick-feature/SKILL.md, .specfuse/skills/pick-feature/SKILL.md, plugins/specfuse/skills/draft-feature/SKILL.md, .specfuse/skills/draft-feature/SKILL.md
+
+### T05#2
+
+- **criterion:** `tests/test_feature_tracking.py` asserts, against a temporary roadmap, feature folder and a
+- **state:** `unverified`
+- **covers:** specfuse/loop/feature_tracking.py, tests/test_feature_tracking.py, plugins/specfuse/skills/pick-feature/SKILL.md, .specfuse/skills/pick-feature/SKILL.md, plugins/specfuse/skills/draft-feature/SKILL.md, .specfuse/skills/draft-feature/SKILL.md
+
+### T05#3
+
+- **criterion:** `diff plugins/specfuse/skills/pick-feature/SKILL.md .specfuse/skills/pick-feature/SKILL.md`
+- **state:** `unverified`
+- **covers:** specfuse/loop/feature_tracking.py, tests/test_feature_tracking.py, plugins/specfuse/skills/pick-feature/SKILL.md, .specfuse/skills/pick-feature/SKILL.md, plugins/specfuse/skills/draft-feature/SKILL.md, .specfuse/skills/draft-feature/SKILL.md
+
+### T05#4
+
+- **criterion:** `bats tests/sync_scaffold.bats tests/sync_scaffold_symlinks.bats` passes.
+- **state:** `unverified`
+- **covers:** specfuse/loop/feature_tracking.py, tests/test_feature_tracking.py, plugins/specfuse/skills/pick-feature/SKILL.md, .specfuse/skills/pick-feature/SKILL.md, plugins/specfuse/skills/draft-feature/SKILL.md, .specfuse/skills/draft-feature/SKILL.md

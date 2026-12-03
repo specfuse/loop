@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: open
+status: awaiting_review
 feature_oracle: "python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -v -b"
 cost_budget_usd: 28.00
 baseline:
@@ -10,6 +10,17 @@ baseline:
   entry_sha: 2053a69c0f485f4d81398d545a1f21a549ac3f8a
   source: attributed:FEAT-LOOP-2026-0255/T01
   failing: []
+broad_run:
+  tree: 12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:37828ab27c4122995ac543829dad9c1f3fe1c69b:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:48a1373a4b5c8b653f1bf241b5487154d62885a0:4acc6dfc5e8cece358c167d876515eba4a39a500:611576c79c776f6c6f39df68954de0a30274f031:646169c76cf6849e89e98680396c82fa940214b2:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:bbd1aea514612d76722a18c7aece7c767cf1a076:beec2690ba4bb389380e1d139db0f708d1d66b4f:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:caffe2d63ceacde448842a91bc7a12c206a67523:e11e074d7318174b85fc180281911847211b5b11:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:e6031a21d6b4ab362e62f6c50b5f9b0062e7fe31:e650cbf493210acb54911182878b6dc553316c7c:fa2f4f88657587b6e3b560977858810846b1d366
+  ran_at: 2026-12-03T14:10:06.775253+00:00
+  ok: false
+  failing:
+    - gate: tests
+      failure_class: tests
+      failure_signature: "(failures=1,"
+    - gate: coverage
+      failure_class: other
+      failure_signature: "no_gate_marker"
 ---
 
 # Gate 1 — releases tag their shipped issues; picked features land on the next milestone
