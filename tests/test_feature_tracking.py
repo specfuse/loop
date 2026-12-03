@@ -103,6 +103,17 @@ class FeatureTrackingTest(unittest.TestCase):
                       self.roadmap.read_text(encoding="utf-8"))
         self.assertIn("github_issue: 42\n---", self.plan.read_text(encoding="utf-8"))
 
+    def test_wrapped_status_paragraph_stays_whole(self):
+        paragraph = ("**Status: active.** Picked after the release\n"
+                     "work landed, and it waits on nothing\n"
+                     "else in this repository.")
+        self.roadmap.write_text(
+            ROADMAP.replace("**Status: active.**", paragraph), encoding="utf-8")
+        code, _, _ = self.run_main(StubGh(["v0.36.0"]))
+        self.assertEqual(code, 0)
+        self.assertIn(f"{paragraph}\n\n**Tracking issue.** #42\n\n<a id=",
+                      self.roadmap.read_text(encoding="utf-8"))
+
     def test_reuses_issue_named_by_section(self):
         self.roadmap.write_text(
             ROADMAP.replace("**Status: active.**",
@@ -159,6 +170,27 @@ class FeatureTrackingTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("FEAT-LOOP-2026-0999", err)
         self.assertEqual(gh.calls, [])
+
+
+class SkillStepsTest(unittest.TestCase):
+    """The skills that call the helper and carry its issue into PLAN.md."""
+
+    def read_both(self, skill):
+        repo = Path(__file__).resolve().parents[1]
+        plugin, scaffold = (
+            (repo / root / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+            for root in ("plugins/specfuse", ".specfuse"))
+        self.assertEqual(plugin, scaffold, f"{skill}: the two copies differ")
+        return plugin, scaffold
+
+    def test_pick_feature_runs_the_helper(self):
+        for text in self.read_both("pick-feature"):
+            self.assertIn("specfuse.loop.feature_tracking", text)
+
+    def test_draft_feature_writes_github_issue_from_tracking_line(self):
+        for text in self.read_both("draft-feature"):
+            self.assertRegex(
+                text, r"\(`\*\*Tracking issue\.\*\* #N`\), write `github_issue: <N>`")
 
 
 if __name__ == "__main__":

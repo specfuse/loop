@@ -28,8 +28,10 @@ from specfuse.loop.escalation import _default_runner
 ROADMAP = Path(".specfuse/roadmap.md")
 FEATURES = Path(".specfuse/features")
 TRACKING = re.compile(r"^\*\*Tracking issue\.\*\* #(\d+)", re.M)
-STATUS = re.compile(r"^\*\*Status:.*$", re.M)
-GOAL = re.compile(r"^\*\*Goal\.\*\*.*(?:\n(?!\s*$|\*\*|<a |## ).*)*", re.M)
+# The rest of a paragraph: lines up to a blank one, a `**` lead, an anchor, a heading.
+_REST = r"(?:\n(?!\s*$|\*\*|<a |## ).*)*"
+STATUS = re.compile(r"^\*\*Status:.*" + _REST, re.M)
+GOAL = re.compile(r"^\*\*Goal\.\*\*.*" + _REST, re.M)
 VERSION_TITLE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
 
