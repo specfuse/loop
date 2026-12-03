@@ -257,11 +257,34 @@ def _where_type(context) -> Optional[str]:
     return frame.rsplit(".", 1)[0] if "." in frame else (frame or None)
 
 
+# GitHub rejects an issue title longer than this, failing the filing (#3689).
+_TITLE_MAX = 256
+
+
 def _render_title(artifact: FailureArtifact) -> str:
+    """`{component}: {failure_class} in {where}`, cut to GitHub's title limit.
+
+    A failure class can be a whole serialized payload (a browser
+    `window.onerror` JSON blob, #3689): GitHub rejected the title, the filing
+    errored and held the environment's watermark back every cycle. An
+    over-long title keeps the component and ` in {where}` and shortens the
+    failure class, ending it in `…`; the result is the same every cycle. A
+    finding is matched by its body marker, never its title, so this does not
+    touch deduplication.
+    """
     artifact = redact_artifact(artifact)
-    title = f"{artifact.component}: {artifact.failure_class}"
+    head = f"{artifact.component}: "
     where = _where_type(artifact.context)
-    return f"{title} in {where}" if where else title
+    tail = f" in {where}" if where else ""
+    title = f"{head}{artifact.failure_class}{tail}"
+    if len(title) <= _TITLE_MAX:
+        return title
+    if len(head) + len(tail) + 2 > _TITLE_MAX:
+        tail = ""
+    room = _TITLE_MAX - len(head) - len(tail) - 1
+    if room < 1:
+        return title[: _TITLE_MAX - 1] + "…"
+    return f"{head}{artifact.failure_class[:room].rstrip()}…{tail}"
 
 
 def _render_body(
