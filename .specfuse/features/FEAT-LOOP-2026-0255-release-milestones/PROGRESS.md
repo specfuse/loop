@@ -9,3 +9,5 @@
 - **FEAT-LOOP-2026-0255/T06**: Dry run now previews milestone create/close/next lines through decision helpers shared with apply_release, "ok #N: already on" lines carry reasons, and a test pins that nothing shipped creates no release milestone.
   - note: The dry run now always reads milestones (even with 0 candidates), so three older dry-run tests needed call-list updates; `specfuse run --show-narrow` resolved to the installed build and warned, `python3 -m specfuse.loop.loop --show-narrow` printed the same selection.
 - **FEAT-LOOP-2026-0255/T07**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0255/G1-CLOSE**: Rewrote the retrospective for the second close with verdict not_met; the three earlier findings are discharged, but parts of clauses 1 and 2 have no test that fails without them, recorded in a new FOLLOW-UPS.md with two entries.
+  - note: The shipped code behaves as clauses 1 and 2 say (probed); the follow-up is test-only, in tests/test_release_milestone.py, with an optional absent-PLAN.md case in tests/test_feature_tracking.py.

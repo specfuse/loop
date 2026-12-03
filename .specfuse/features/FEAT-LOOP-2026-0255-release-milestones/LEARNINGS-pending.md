@@ -19,3 +19,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 - [FEAT-LOOP-2026-0255/G1-CLOSE] A clause listing "prints what it would change" or "every clause
   has a test class" needs an acceptance criterion per item in some unit. Here the unit criteria
   covered less than the gate clauses, every unit passed, and the gap surfaced only at close.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] A test class existing for a clause does not show each of its
+  sentences is proven: a negative rule ("X is not one") can pass because another rule already
+  excludes the fixture. Removing each stated behaviour from a temporary copy and re-running the
+  oracle finds these in seconds; do it in the first close, so one follow-up round gets them all.
