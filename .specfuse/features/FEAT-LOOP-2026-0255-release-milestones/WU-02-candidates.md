@@ -1,12 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0255/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/release_milestone.py
   - tests/test_release_milestone.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.35.0
+started_at: 2026-12-03T13:49:55.433109+00:00
+duration_seconds: 85.805
+cost_usd: 0.404156
+input_tokens: 20
+output_tokens: 10323
 ---
 
 # T02 — every candidate source and the eligibility rule

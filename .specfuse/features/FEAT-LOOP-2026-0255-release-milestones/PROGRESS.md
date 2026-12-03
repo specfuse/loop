@@ -1,2 +1,3 @@
 - **FEAT-LOOP-2026-0255/T01**: Added `release_milestone X.Y.Z --dry-run` (fix-subject candidates, read-only `gh api`), its tests, and a skipped `tests/test_feature_tracking.py` placeholder so the gate's `feature_oracle` loads.
   - note: T05 must replace the placeholder `tests/test_feature_tracking.py`; it passes (skipped) already, so T05's "fails on HEAD" holds only once real tests replace it. Without `--dry-run` the module exits 2 until T03.
+- **FEAT-LOOP-2026-0255/T02**: attempt 1 outcome=passed
