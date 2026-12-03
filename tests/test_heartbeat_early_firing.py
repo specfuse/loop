@@ -9,11 +9,15 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone
 
-from specfuse.monitor.providers.azure_app_insights import HeartbeatAdapter
+from specfuse.monitor.providers.azure_app_insights import (
+    HEARTBEAT_INGESTION_LAG,
+    HeartbeatAdapter,
+)
 
 _ENVIRONMENT = {"telemetry": {"provider": "app-insights"}}
-# Most recent expected firing of the 5-minute schedule below is 04:00:00.
-_REFERENCE = datetime(2026, 11, 3, 4, 2, 0, tzinfo=timezone.utc)
+# The firing judged is 04:00:00: the most recent one older than the ingestion
+# allowance (#3690), so the run sits that far plus two minutes after it.
+_REFERENCE = datetime(2026, 11, 3, 4, 2, 0, tzinfo=timezone.utc) + HEARTBEAT_INGESTION_LAG
 _TARGETS = [
     {
         "name": "five-minute-sweep",
