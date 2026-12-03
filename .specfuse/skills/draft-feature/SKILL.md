@@ -368,7 +368,9 @@ When the user has accepted the structure:
 
 - Create the feature folder: `.specfuse/features/FEAT-YYYY-NNNN-<slug>/`.
 - Write `PLAN.md` from the template (`.specfuse/templates/PLAN.template.md`)
-  with the accepted frontmatter, framing prose, and gates graph.
+  with the accepted frontmatter, framing prose, and gates graph. When the
+  feature's roadmap detail section names a tracking issue
+  (`**Tracking issue.** #N`), write `github_issue: <N>` into that frontmatter.
 - Write `GATE-NN.md` for each gate (full content for gate 1, stub for
   gates 2..N). Give each stub gate `status: open` (NOT `draft` — `draft`
   is a WU status, not a gate status; gate statuses are `open` /

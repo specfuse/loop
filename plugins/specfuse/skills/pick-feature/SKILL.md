@@ -40,7 +40,8 @@ comparison but cannot accept your pick.
   row as an ERROR, so a pick that leaves it saying `planned` halts
   the feature's first run at the baseline probe — #3053), and the
   chosen feature's `PLAN.md` frontmatter (`status: planned` →
-  `status: active`) if a folder already exists. Nothing else.
+  `status: active`) if a folder already exists. Beyond those, only the
+  tracking-issue helper of step 6 writes. Nothing else.
 - **Honor active features.** If a feature is already `active`,
   surface it first and recommend finishing it before pulling a new
   one. Only proceed to the pick list on explicit user override. Do
@@ -185,6 +186,12 @@ When the user picks a candidate by number (or by ID):
   its frontmatter `status: planned` to `status: active`. If no
   folder exists yet (just a roadmap row), skip this — the folder
   will be created by the next step.
+- **Tracking issue.** After the status flips, run
+  `python3 -m specfuse.loop.feature_tracking <FEAT-ID>` from the repository
+  root and report the line it prints. It reuses or creates the feature's
+  tracking issue, puts it on the next open `vX.Y.Z` milestone, and records it
+  in the detail section (and `PLAN.md`'s `github_issue:`). Exit 2 is reported
+  with the command it printed — never a reason to undo the pick.
 - **Print the next command:**
   - If no feature folder exists for the pick: `Run /draft-feature
     to author the feature folder.`
@@ -222,7 +229,8 @@ isn't in the expected format and the linter would reject the edit).
 - **Does not modify anything beyond the chosen feature's status.**
   Three writes per pick: the roadmap row, its detail section's
   `**Status:**` marker (if present), and (if it exists) the PLAN
-  frontmatter. Other features, other rows, other files — untouched.
+  frontmatter — plus the tracking-issue record the step 6 helper writes for
+  that same feature. Other features, other rows, other files — untouched.
 - **Does not demote the existing active feature.** If one is already
   active and you intentionally start a parallel pick, you decide
   what to do with the old one (mark done / blocked_human /

@@ -2,21 +2,163 @@
 # Copyright 2026 Specfuse contributors
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 #
-"""`specfuse.loop.feature_tracking` (Definition-of-done clause 6).
-
-Placeholder so the gate's `feature_oracle` can load this module before the
-helper exists.
-"""
+"""Feature tracking issue helper, against a temp roadmap and a stub `gh` runner."""
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
+
+from specfuse.loop import feature_tracking
+
+FID = "FEAT-LOOP-2026-0900"
+
+ROADMAP = f"""# Roadmap
+
+<a id="feat-loop-2026-0900"></a>
+## {FID} — Widget polish: every widget shines
+
+**Why.** Widgets are dull.
+
+**Goal.** Every widget shines.
+
+**Benefits.** Shine.
+
+**Status: active.**
+
+<a id="feat-loop-2026-0901"></a>
+## FEAT-LOOP-2026-0901 — Other
+
+**Status: planned.**
+
+## Notes
+"""
+
+PLAN = f"""---
+feature_id: {FID}
+status: active
+---
+
+# Plan
+"""
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0255/T05")
-class TestFeatureTracking(unittest.TestCase):
-    def test_pending(self):
-        self.fail("not implemented")
+class StubGh:
+    def __init__(self, milestones=(), fail=None):
+        self.milestones = list(milestones)
+        self.fail = fail
+        self.calls = []
+
+    def __call__(self, args, check=True):
+        self.calls.append(list(args))
+        verb = " ".join(args[1:3])
+        if self.fail and verb.startswith(self.fail):
+            return subprocess.CompletedProcess(args, 1, "", "boom")
+        out = ""
+        if verb == "issue create":
+            out = "https://github.com/acme/widget/issues/42\n"
+        elif args[1] == "api":
+            out = json.dumps([{"title": t} for t in self.milestones])
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    def of(self, *prefix):
+        return [c for c in self.calls if c[1:1 + len(prefix)] == list(prefix)]
+
+
+class FeatureTrackingTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(root)
+        self.roadmap = root / ".specfuse" / "roadmap.md"
+        self.plan = root / ".specfuse" / "features" / f"{FID}-widget" / "PLAN.md"
+        self.plan.parent.mkdir(parents=True)
+        self.roadmap.write_text(ROADMAP, encoding="utf-8")
+        self.plan.write_text(PLAN, encoding="utf-8")
+
+    def run_main(self, runner, fid=FID):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = feature_tracking.main([fid], runner=runner)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_creates_issue_when_section_names_none(self):
+        gh = StubGh(["v0.36.0"])
+        code, _, _ = self.run_main(gh)
+        self.assertEqual(code, 0)
+        (create,) = gh.of("issue", "create")
+        self.assertIn(f"{FID}: Widget polish (tracking)", create)
+        body = create[create.index("--body") + 1]
+        self.assertIn("Every widget shines.", body)
+        self.assertIn("**Status: active.**", body)
+        self.assertIn("**Status: active.**\n\n**Tracking issue.** #42\n",
+                      self.roadmap.read_text(encoding="utf-8"))
+        self.assertIn("github_issue: 42\n---", self.plan.read_text(encoding="utf-8"))
+
+    def test_reuses_issue_named_by_section(self):
+        self.roadmap.write_text(
+            ROADMAP.replace("**Status: active.**",
+                            "**Status: active.**\n\n**Tracking issue.** #7"),
+            encoding="utf-8")
+        gh = StubGh(["v0.36.0"])
+        code, _, _ = self.run_main(gh)
+        self.assertEqual(code, 0)
+        self.assertEqual(gh.of("issue", "create"), [])
+        self.assertEqual(gh.of("issue", "edit")[0][3], "7")
+        self.assertIn("github_issue: 7", self.plan.read_text(encoding="utf-8"))
+
+    def test_lowest_open_version_milestone(self):
+        gh = StubGh(["backlog", "v0.100.0", "v0.37.0", "v0.36.0"])
+        self.run_main(gh)
+        self.assertEqual(gh.of("issue", "edit"),
+                         [["gh", "issue", "edit", "42", "--milestone", "v0.36.0"]])
+
+    def test_no_open_milestone(self):
+        gh = StubGh(["backlog"])
+        code, out, _ = self.run_main(gh)
+        self.assertEqual(code, 0)
+        self.assertEqual(gh.of("issue", "edit"), [])
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertIn("no open vX.Y.Z milestone", out)
+
+    def test_two_runs_write_once(self):
+        gh = StubGh(["v0.36.0"])
+        self.run_main(gh)
+        self.run_main(gh)
+        self.assertEqual(len(gh.of("issue", "create")), 1)
+        self.assertEqual(
+            self.roadmap.read_text(encoding="utf-8").count("**Tracking issue.**"), 1)
+        self.assertEqual(self.plan.read_text(encoding="utf-8").count("github_issue:"), 1)
+
+    def test_failing_create_writes_nothing(self):
+        before = (self.roadmap.read_bytes(), self.plan.read_bytes())
+        code, out, err = self.run_main(StubGh(fail="issue create"))
+        self.assertEqual(code, 2)
+        self.assertIn("gh issue create --title", out + err)
+        self.assertEqual((self.roadmap.read_bytes(), self.plan.read_bytes()), before)
+
+    def test_failing_milestone_edit_names_created_issue_and_writes_nothing(self):
+        before = (self.roadmap.read_bytes(), self.plan.read_bytes())
+        code, _, err = self.run_main(StubGh(["v0.36.0"], fail="issue edit"))
+        self.assertEqual(code, 2)
+        self.assertIn("gh issue edit 42 --milestone v0.36.0", err)
+        self.assertIn("**Tracking issue.** #42", err)
+        self.assertEqual((self.roadmap.read_bytes(), self.plan.read_bytes()), before)
+
+    def test_missing_section_names_id(self):
+        gh = StubGh()
+        code, _, err = self.run_main(gh, "FEAT-LOOP-2026-0999")
+        self.assertEqual(code, 2)
+        self.assertIn("FEAT-LOOP-2026-0999", err)
+        self.assertEqual(gh.calls, [])
 
 
 if __name__ == "__main__":

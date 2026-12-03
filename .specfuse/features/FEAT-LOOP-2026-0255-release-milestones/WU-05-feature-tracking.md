@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0255/T05
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/feature_tracking.py
@@ -11,6 +11,15 @@ produces:
   - .specfuse/skills/pick-feature/SKILL.md
   - plugins/specfuse/skills/draft-feature/SKILL.md
   - .specfuse/skills/draft-feature/SKILL.md
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.35.0
+started_at: 2026-12-03T13:51:21.491557+00:00
+duration_seconds: 85.013
+cost_usd: 0.389671
+input_tokens: 16
+output_tokens: 10603
 ---
 
 # T05 — a picked feature gets a tracking issue on the open milestone
