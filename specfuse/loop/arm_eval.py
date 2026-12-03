@@ -146,6 +146,8 @@ NON_JUDGE_MODULES = {
     "caller_check.py": "reports public symbols whose only callers are "
         "tests; a hygiene report, grants no verdict and no arm/close/"
         "merge decision reads it",
+    "carry_attempt.py": "applies a blocked attempt's saved work before a "
+        "re-arm, on the operator's choice; changes no verdict",
     "decisions_format.py": "parses DECISIONS.md into entries; not on the "
         "arm/close/merge judge path — T02/T03 own the lint that reads it",
     "driver_edit.py": "applies operator edits to a feature folder",

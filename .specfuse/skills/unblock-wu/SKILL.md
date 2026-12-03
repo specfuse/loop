@@ -110,6 +110,10 @@ For each blocked WU, before asking the user, pull and quote:
   of a 46-criterion gate cost $8–13 each. Say the number before asking.
 - The latest `human_escalation` event for that correlation_id in
   `events.jsonl` — quote `blocked_reason` and `reason`.
+- Whether the blocked attempt's work was saved (#3657):
+  `python3 -m specfuse.loop.carry_attempt find <feature-dir> <WU-ID>`
+  prints its `saved_ref` (exit 0) or nothing (exit 1). When it prints one,
+  quote it — it decides whether §3 offers `w`.
 - If `work/<wu_id>/attempt-N.md` notes exist, quote the tail of the
   most recent one.
 - The matching gate file's `status` (for the gate-reopen step).
@@ -133,13 +137,16 @@ being touched.
 For each candidate, ask:
 
 ```
-Re-arm sandboxed (r) / Re-arm UNSANDBOXED (u) / Abandon (a) / Skip (s)
-  — FEAT-YYYY-NNNN/TNN ?
+Re-arm sandboxed (r) / Re-arm from saved work (w) / Re-arm UNSANDBOXED (u)
+  / Abandon (a) / Skip (s) — FEAT-YYYY-NNNN/TNN ?
   attempts: <N>  cost: <$X>  duration: <Ys>
   (close units only) criteria in gate: <N>  last close attempt: <$X>
   blocked_reason: "<...>"
-  re-arm rationale (required for r and u — one line):
+  re-arm rationale (required for r, w and u — one line):
 ```
+
+Offer `w` only when §2's `find` printed a saved ref; otherwise leave it out
+of the prompt. `r` stays the default.
 
 - **Re-arm sandboxed (default)** — prompt the operator for a one-line
   rationale. If the operator submits an empty string or whitespace-only
@@ -206,6 +213,23 @@ Re-arm sandboxed (r) / Re-arm UNSANDBOXED (u) / Abandon (a) / Skip (s)
   `reason: ""` — treat that as a bug in the skill execution, not expected
   behaviour. WU dispatches under the normal claude-p sandbox on next run.
 
+- **Re-arm from saved work (w)** (#3667) — the next attempt starts from
+  where the blocked one stopped instead of a clean tree. Take the same
+  non-empty rationale as `r`, then run:
+
+  ```
+  python3 -m specfuse.loop.carry_attempt carry <feature-dir> <WU-ID>
+  ```
+
+  It applies the saved diff onto the current tree and commits it as
+  `chore(loop): <WU-ID> carry blocked attempt <N> work` (only the saved
+  work's files). Exit 0: perform exactly `r`'s frontmatter write and
+  `re_arm_history` entry, adding ` (carried <saved_ref>)` to the end of the
+  rationale. Exit 2: nothing was changed — quote its `not carried: …` line
+  in plain English (the files moved on since the attempt, or have
+  uncommitted edits) and re-prompt the same WU without `w`. Never apply
+  the diff by hand as a fallback. Tell the operator the carried work is
+  now ordinary history the next session will see as the starting tree.
 - **Re-arm UNSANDBOXED** — sandbox-escape escalation. Use ONLY when
   diagnosis pinpoints the sandbox itself as the block (e.g. `gh
   auth status` succeeds in the operator shell but fails inside
@@ -363,6 +387,11 @@ Never author the operator's own justification. Where a field records *why a huma
 decided something*, that text comes from them.
 
 ## Version
+
+**v0.4.** Adds `w`, re-arm from saved work (#3667): offered only when the
+unit's latest `human_escalation` names a `saved_ref`, it carries that work
+onto the tree through `specfuse.loop.carry_attempt` (refusing, with nothing
+changed, when the diff does not apply), then re-arms exactly as `r`.
 
 **v0.3.** Adds the `type: human` path (FEAT-2026-0085/T04): a work
 unit the driver never dispatches, halted on with the `HUMAN STEP
