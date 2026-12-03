@@ -78,6 +78,11 @@ class GitRepoCase(unittest.TestCase):
             check=True, capture_output=True,
         )
 
+    def head(self) -> str:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
     def commit(self, subject: str) -> None:
         self.git("commit", "-q", "--allow-empty", "-m", subject)
 
@@ -102,6 +107,16 @@ class TestDryRun(GitRepoCase):
         code, out, _ = self.run_main(["0.2.0", "--dry-run"], StubRunner(issues(12)))
         self.assertEqual(code, 0)
         self.assertRegex(out, r"release 0\.2\.0 \([0-9a-f]{9}\), since [0-9a-f]{9}")
+
+    def test_since_skips_an_earlier_commit_of_the_same_version(self):
+        self.commit("chore(release): 0.1.0")
+        previous = self.head()
+        self.commit("chore(release): 0.2.0")
+        self.commit("docs: y")
+        self.commit("chore(release): 0.2.0")
+        code, out, _ = self.run_main(["0.2.0", "--dry-run"], StubRunner({}))
+        self.assertEqual(code, 0)
+        self.assertIn(f"release 0.2.0 ({self.head()[:9]}), since {previous[:9]}", out)
 
     def test_lists_fix_issues_and_only_reads(self):
         self.history()
@@ -207,6 +222,41 @@ class TestCandidates(GitRepoCase):
         code, out, _ = self.dry_run(issues(22))
         self.assertEqual(code, 0)
         self.assertRegex(out, r"would tag v0\.2\.0: #22 issue 22 \([0-9a-f]{9} closes it\)")
+
+    def candidates_of(self, message: str, responses: dict) -> str:
+        self.release("0.1.0")
+        self.commit(message)
+        self.release("0.2.0")
+        code, out, _ = self.dry_run(responses)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def test_skip_line_names_why_and_reasons(self):
+        responses = issues(30)
+        responses[f"repos/{REPO}/issues/30"]["state"] = "open"
+        out = self.candidates_of("docs: y\n\ncloses #30", responses)
+        self.assertRegex(out, r"(?m)^skip #30: still open \([0-9a-f]{9} closes it\)$")
+
+    def test_closing_keyword_in_subject(self):
+        out = self.candidates_of("docs: y, closes #31", issues(31))
+        self.assertRegex(out, r"would tag v0\.2\.0: #31 issue 31 \([0-9a-f]{9} closes it\)")
+
+    def test_fix_and_resolve_keywords(self):
+        out = self.candidates_of(
+            "docs: y\n\nfixes #32\nfixed #33\nresolves #34\nresolved #35",
+            issues(32, 33, 34, 35))
+        for n in (32, 33, 34, 35):
+            self.assertIn(f"would tag v0.2.0: #{n} issue {n} ", out)
+        self.assertIn("v0.2.0: 4 candidate(s), 4 would be tagged", out)
+
+    def test_bare_reference_in_non_fix_subject_is_not_a_link(self):
+        out = self.candidates_of("feat: x (#7) (#12)", {**closing(p12=[]), **issues(7)})
+        self.assertIn("v0.2.0: 0 candidate(s), 0 would be tagged", out)
+        self.assertNotIn("#7", out)
+
+    def test_fix_subject_without_trailing_pr_links_its_issue(self):
+        out = self.candidates_of("fix(x): y (#7) in z", issues(7))
+        self.assertRegex(out, r"would tag v0\.2\.0: #7 issue 7 \(fix [0-9a-f]{9} names it\)")
 
     def test_feature_reaching_done(self):
         folder = ".specfuse/features/FEAT-LOOP-2026-0001-x"

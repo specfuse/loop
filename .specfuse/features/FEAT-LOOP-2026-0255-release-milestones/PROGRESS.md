@@ -11,3 +11,4 @@
 - **FEAT-LOOP-2026-0255/T07**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0255/G1-CLOSE**: Rewrote the retrospective for the second close with verdict not_met; the three earlier findings are discharged, but parts of clauses 1 and 2 have no test that fails without them, recorded in a new FOLLOW-UPS.md with two entries.
   - note: The shipped code behaves as clauses 1 and 2 say (probed); the follow-up is test-only, in tests/test_release_milestone.py, with an optional absent-PLAN.md case in tests/test_feature_tracking.py.
+- **FEAT-LOOP-2026-0255/T08**: Added 7 tests (6 in test_release_milestone, 1 in test_feature_tracking) for GATE-01 clauses 1, 2, 6; all pass on HEAD and each fails under its mutation.

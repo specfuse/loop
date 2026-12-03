@@ -1,12 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0255/T08
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.00
 produces:
   - tests/test_release_milestone.py
   - tests/test_feature_tracking.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.35.0
+started_at: 2026-12-03T16:57:25.606604+00:00
+duration_seconds: 63.668
+cost_usd: 0.321099
+input_tokens: 14
+output_tokens: 5771
 ---
 
 # T08 — tests that fail when the clause 1 and 2 rules are removed

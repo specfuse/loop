@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from specfuse.loop import feature_tracking
 
@@ -163,6 +164,19 @@ class FeatureTrackingTest(unittest.TestCase):
         self.assertIn("gh issue edit 42 --milestone v0.36.0", err)
         self.assertIn("**Tracking issue.** #42", err)
         self.assertEqual((self.roadmap.read_bytes(), self.plan.read_bytes()), before)
+
+    def test_no_feature_folder_records_the_line_and_writes_no_plan(self):
+        self.plan.unlink()
+        self.plan.parent.rmdir()
+        write_text = Path.write_text
+        with mock.patch.object(Path, "write_text", autospec=True,
+                               side_effect=write_text) as writes:
+            code, _, err = self.run_main(StubGh(["v0.36.0"]))
+        self.assertEqual(code, 0, err)
+        self.assertIn("**Status: active.**\n\n**Tracking issue.** #42\n",
+                      self.roadmap.read_text(encoding="utf-8"))
+        self.assertEqual([c.args[0].name for c in writes.call_args_list], ["roadmap.md"])
+        self.assertEqual(list(Path().rglob("PLAN.md")), [])
 
     def test_missing_section_names_id(self):
         gh = StubGh()
