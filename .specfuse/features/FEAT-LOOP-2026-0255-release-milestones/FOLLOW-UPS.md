@@ -5,6 +5,8 @@ clauses say (`RETROSPECTIVE.md` § Measurements).
 
 ### Clause 1 (dry run): two stated behaviours have no test
 
+**Tracked as #3712.**
+
 **Criterion (verbatim, `GATE-01.md`):** "**Dry run.** `python3 -m specfuse.loop.release_milestone
 X.Y.Z --dry-run` finds the release commit (`chore(release): X.Y.Z` or `chore(release): <name>
 X.Y.Z (#N)`) and the previous release commit with a different version, prints one line per
@@ -22,6 +24,8 @@ commit of the same version, asserting which commit is reported after `since`; an
 a whole `skip #N: <why> (<reasons>)` line.
 
 ### Clause 2 (candidates): parts of the link rules have no test
+
+**Tracked as #3713.**
 
 **Criterion (verbatim, `GATE-01.md`):** "a closing keyword (`closes`/`fixes`/`resolves #N`) in
 subject or body" and "A bare `(#N)` in any other subject is not one."
