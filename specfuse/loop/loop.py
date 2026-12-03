@@ -10803,6 +10803,27 @@ def revert_terminal_surfaces(
     return modified
 
 
+def _initiative_without_roadmap_row(feature_dir: Path) -> "str | None":
+    """The initiative a feature belongs to, when it has no roadmap row by design.
+
+    A feature adopted from an orchestrator initiative (`initiative:` in its
+    PLAN.md frontmatter) is tracked by the orchestrator; `adopt_feature` writes
+    no row for it in the component's roadmap.md. The terminal flips and the
+    post-pass invariant skip the roadmap row and archive for it rather than
+    failing a passed close on a row that was never meant to exist (#3694).
+    None for any other feature, or when PLAN.md cannot be read.
+    """
+    plan_path = feature_dir / "PLAN.md"
+    if not plan_path.is_file():
+        return None
+    try:
+        plan_fm, _ = read_frontmatter(plan_path)
+    except Exception:  # noqa: BLE001 - an unreadable PLAN keeps the strict path
+        return None
+    initiative = plan_fm.get("initiative")
+    return str(initiative).strip() if initiative and str(initiative).strip() else None
+
+
 def fire_terminal_flips(wu: WorkUnit, feature_dir: Path, repo_root: Path) -> list[Path]:
     """Flip terminal gate → passed, roadmap row → done, call auto_archive_feature.
 
@@ -10863,7 +10884,13 @@ def fire_terminal_flips(wu: WorkUnit, feature_dir: Path, repo_root: Path) -> lis
                 )
 
     roadmap_path = repo_root / ".specfuse" / "roadmap.md"
-    if not roadmap_path.exists():
+    initiative = _initiative_without_roadmap_row(feature_dir)
+    if initiative:
+        print(
+            f"roadmap: {feature_id} belongs to initiative {initiative} — no "
+            f"component roadmap row by design; row flip and auto-archive skipped."
+        )
+    elif not roadmap_path.exists():
         logging.warning(
             "fire_terminal_flips: roadmap.md absent at %s — skipping row flip",
             roadmap_path,
@@ -10938,8 +10965,12 @@ def fire_terminal_flips(wu: WorkUnit, feature_dir: Path, repo_root: Path) -> lis
                 write_frontmatter_field(plan_path, "status", "done")
                 modified.add(plan_path)
 
-    archive_result = auto_archive_feature(feature_id, repo_root)
-    if archive_result == "archived":
+    archive_result = (
+        "initiative" if initiative else auto_archive_feature(feature_id, repo_root)
+    )
+    if archive_result == "initiative":
+        pass  # said so above
+    elif archive_result == "archived":
         modified.add(roadmap_path)
         modified.add(repo_root / ".specfuse" / "roadmap-archive.md")
     elif archive_result == "already archived":
@@ -13645,6 +13676,11 @@ def assert_terminal_flips_fired(
             False,
             f"terminal_gate_not_passed: {gate_path.name} status={gate_status!r}",
         )
+
+    if _initiative_without_roadmap_row(feature_dir):
+        # No roadmap row or archive anchor by design (#3694); the gate is the
+        # whole invariant for an initiative feature.
+        return True, ""
 
     roadmap_path = repo_root / ".specfuse" / "roadmap.md"
     if not roadmap_path.exists():
