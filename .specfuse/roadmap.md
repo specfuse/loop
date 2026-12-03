@@ -133,7 +133,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0252 | Show a running unit's progress, and notify when the driver stops | done | `.specfuse/features/FEAT-LOOP-2026-0252-run-progress/` | [→ archive](roadmap-archive.md#feat-loop-2026-0252) |
 | FEAT-LOOP-2026-0253 | Run independent verification gates in parallel, and reuse a passing gate whose inputs are unchanged | done | `.specfuse/features/FEAT-LOOP-2026-0253-gate-parallel-cache/` | [→ archive](roadmap-archive.md#feat-loop-2026-0253) |
 | FEAT-LOOP-2026-0254 | Project-declared test selection for the per-attempt tier | done | `.specfuse/features/FEAT-LOOP-2026-0254-project-declared-test-selection/` | [→ archive](roadmap-archive.md#feat-loop-2026-0254) |
-| FEAT-LOOP-2026-0255 | Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next | planned | — | [→ detail](#feat-loop-2026-0255) |
+| FEAT-LOOP-2026-0255 | Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next | active | `.specfuse/features/FEAT-LOOP-2026-0255-release-milestones/` | [→ detail](#feat-loop-2026-0255) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -1062,7 +1062,9 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Benefits.** One implementation of release tagging for every Specfuse repository instead of two; the next release's scope is visible on one milestone page before it ships; every shipped issue links to the release that carried it without a manual step.
 
-**Status: planned.**
+**Status: active.**
+
+**Tracking issue.** #3676
 
 ## Notes
 
