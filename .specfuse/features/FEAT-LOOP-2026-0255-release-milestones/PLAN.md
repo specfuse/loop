@@ -7,7 +7,7 @@ roadmap_goal: Every issue a release shipped sits on that release's vX.Y.Z milest
 autonomy_default: auto
 status: active
 github_issue: 3676
-planned_cost_usd: 19.00
+planned_cost_usd: 25.00
 ---
 
 # Plan: Release milestones
@@ -71,6 +71,10 @@ recorded here as an assumption for review.
    do that work. Clause 3 is narrowed to the generator's rule, which T03 had already ported
    (decision 1): a release that shipped nothing creates no `vX.Y.Z` milestone; an empty,
    closed milestone per such release would be noise. The close then runs again.
+11. **Second close `not_met` (2026-12-03): proof gaps, not defects.** The close removed rules
+   from a temporary copy of the code one at a time and found some no test caught (#3712, #3713);
+   probes showed the code itself correct. T08 adds only tests, each shown to fail under its
+   mutation.
 
 ## Existing-mechanism search (mandatory — see `.specfuse/rules/planning-discipline.md` §1)
 
@@ -113,9 +117,12 @@ gates:
       - id: FEAT-LOOP-2026-0255/T07
         file: WU-07-tracking-placement.md
         depends_on: [FEAT-LOOP-2026-0255/T05]
+      - id: FEAT-LOOP-2026-0255/T08
+        file: WU-08-mutation-tests.md
+        depends_on: [FEAT-LOOP-2026-0255/T06, FEAT-LOOP-2026-0255/T07]
       - id: FEAT-LOOP-2026-0255/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0255/T04, FEAT-LOOP-2026-0255/T06, FEAT-LOOP-2026-0255/T07]
+        depends_on: [FEAT-LOOP-2026-0255/T04, FEAT-LOOP-2026-0255/T08]
 ```
 
 ## Post-merge checklist
