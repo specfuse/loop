@@ -45,17 +45,25 @@ _HTTP_DATE_RE = re.compile(
     r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} "
     r"\d{2}:\d{2}:\d{2} GMT\b"
 )
+# A number glued to its unit (`16s`, `250ms`, `1.5s`, `10MB`) has no word
+# boundary between digit and letter, so `_NUMBER_RE` misses it and an elapsed
+# time in a message filed one issue per occurrence (#3691). The unit is kept:
+# `<num>s` and `<num>MB` stay different signatures.
+_UNIT_NUMBER_RE = re.compile(
+    r"\b\d+(?:\.\d+)?(ns|us|µs|ms|s|m|h|d|B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)\b"
+)
 _NUMBER_RE = re.compile(r"\b\d+\b")
 
 
 def normalize_message(text: str) -> str:
     """Replace every per-occurrence token in *text* — embedded stack frames,
-    Service Bus tracking tokens, GUIDs, timestamps, and bare numbers — so two
-    occurrences of one failure collapse to one signature."""
+    Service Bus tracking tokens, GUIDs, timestamps, and numbers, bare or glued
+    to a unit — so two occurrences of one failure collapse to one signature."""
     text = _STACK_RE.sub(" <stack>", text)
     text = _AZURE_TOKEN_RE.sub(lambda m: f"{m.group(1)}:<id>", text)
     text = _GUID_RE.sub("<guid>", text)
     text = _HTTP_DATE_RE.sub("<timestamp>", text)
     text = _TIMESTAMP_RE.sub("<timestamp>", text)
+    text = _UNIT_NUMBER_RE.sub(lambda m: f"<num>{m.group(1)}", text)
     text = _NUMBER_RE.sub("<num>", text)
     return " ".join(text.split())
