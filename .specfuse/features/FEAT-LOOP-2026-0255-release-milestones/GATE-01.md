@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: awaiting_review
+status: open
 feature_oracle: "python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -v -b"
 cost_budget_usd: 28.00
 baseline:
@@ -37,8 +37,8 @@ that records every call. No test reaches GitHub.
    the previous release, compared by unkeyed feature ID. A bare `(#N)` in any other subject is
    not one. A candidate that is a pull request, still open, closed as other than completed, or
    closed more than an hour after the release commit is skipped with that reason.
-3. **Writes.** Without `--dry-run`: the `vX.Y.Z` milestone is created if absent (due at the
-   release commit's time); each shipped issue gets one comment linking the release and
+3. **Writes.** Without `--dry-run`: the `vX.Y.Z` milestone is created if absent and at least one issue shipped
+   (due at the release commit's time; a release that shipped nothing creates none); each shipped issue gets one comment linking the release and
    carrying `<!-- specfuse-release: vX.Y.Z -->`, posted before its milestone is set; an issue
    on another release's milestone moves, and its comment names where from; a second run
    makes no write; open issues on the milestone are printed as slipped; the milestone is
