@@ -30,6 +30,11 @@ When a generated file is wrong, change the spec or generator that produced
 it, not the file itself. If that is outside this unit's boundary, signal
 blocked with the spec/generator change named.
 
+A component repository can make this boundary a check as well as a rule:
+`specfuse gen-contract`, wired as a `code` gate, fails when the generated tree
+disagrees with the repository's `gen-contract.yml`. See
+[the generated-code contract](https://github.com/specfuse/specfuse/blob/main/methodology/concepts/generated-code-contract.md).
+
 ## 2. Secrets and credentials
 
 Secrets include, at minimum: API tokens, deploy keys, SSH private keys, OAuth
