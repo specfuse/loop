@@ -557,10 +557,61 @@ class TestWording(ReleasedCase):
                          [{"path": "VERSION", "kind": "plain_version_file"}])
 
 
-@unittest.skip("owned by FEAT-LOOP-2026-0255/T04")
 class TestReleaseWorkflow(unittest.TestCase):
-    def test_pending(self):
-        self.fail("not implemented")
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def job(self) -> str:
+        """The `tag-milestone` job's text, comments dropped.
+
+        Read as text: `_miniyaml` has no block scalars, which the workflow uses.
+        """
+        text = (self.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        lines = text.splitlines()
+        self.assertIn("  tag-milestone:", lines)
+        body = []
+        for line in lines[lines.index("  tag-milestone:") + 1:]:
+            if line.strip() and not line.startswith("    ") \
+                    and not line.lstrip().startswith("#"):
+                break
+            if not line.lstrip().startswith("#"):
+                body.append(line)
+        return "\n".join(body)
+
+    def test_runs_after_publish_on_tags_only(self):
+        job = self.job()
+        self.assertRegex(job, r"(?m)^    needs: publish$")
+        self.assertRegex(job, r"(?m)^    if: startsWith\(github\.ref, 'refs/tags/v'\)$")
+
+    def test_permissions(self):
+        self.assertRegex(
+            self.job(),
+            r"(?m)^    permissions:\n      contents: read\n      issues: write\n"
+            r"      pull-requests: read$")
+
+    def test_checks_out_full_history(self):
+        self.assertRegex(
+            self.job(),
+            r"uses: actions/checkout@v\d+\n        with:\n          fetch-depth: 0\b")
+
+    def test_runs_release_milestone_with_the_tag_version(self):
+        job = self.job()
+        self.assertIn("GH_TOKEN: ${{ github.token }}", job)
+        self.assertIn(
+            'python3 -m specfuse.loop.release_milestone "${GITHUB_REF_NAME#v}"', job)
+
+    def test_this_repository_wording(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.ROOT)
+        name, url = release_milestone.wording("acme/widget")
+        self.assertEqual(name, "specfuse-loop")
+        self.assertEqual(url.replace("{version}", "0.36.0"),
+                         "https://pypi.org/project/specfuse-loop/0.36.0/")
+
+    def test_bump_version_help_exits_0(self):
+        result = subprocess.run(
+            [sys.executable, str(self.ROOT / "scripts/bump_version.py"), "--help"],
+            capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

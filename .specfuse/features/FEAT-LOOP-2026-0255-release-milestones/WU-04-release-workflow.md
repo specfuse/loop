@@ -1,13 +1,22 @@
 ---
 id: FEAT-LOOP-2026-0255/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 1.50
 produces:
   - .github/workflows/release.yml
   - .specfuse/release.yml
   - tests/test_release_milestone.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.35.0
+started_at: 2026-12-03T13:57:03.104710+00:00
+duration_seconds: 67.399
+cost_usd: 0.291624
+input_tokens: 16
+output_tokens: 5637
 ---
 
 # T04 — the release workflow tags the milestone; this repository's wording
