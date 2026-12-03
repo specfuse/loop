@@ -1,12 +1,16 @@
 ---
 id: FEAT-LOOP-2026-0255/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 2
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/release_milestone.py
   - tests/test_release_milestone.py
+duration_seconds: 122.438
+cost_usd: 0.671494
+input_tokens: 28
+output_tokens: 17001
 ---
 
 # T01 — walking skeleton: `release_milestone X.Y.Z --dry-run` lists a release's fix issues
