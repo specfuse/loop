@@ -10145,6 +10145,7 @@ def record_apply_conflict(wu: "WorkUnit", attempt: int, cum_usage: dict,
 
 def select_parallel_batch(
     pending: "list[WorkUnit]", remaining_usd: "float | None",
+    serial_only: "frozenset[str] | set[str]" = frozenset(),
 ) -> "tuple[list[WorkUnit], list[dict]]":
     """Split the ready frontier *pending*, in plan order, into the units that
     may share a batch and those left for the serial walk
@@ -10154,7 +10155,9 @@ def select_parallel_batch(
     `qa_*`; no earlier member claims one of its `produces:` paths; none of
     them is on the driver's importable surface; and *remaining_usd*, the
     gate's unspent budget (None when it declares none), covers the members'
-    summed `planned_cost_usd` plus its own, which it must then declare.
+    summed `planned_cost_usd` plus its own, which it must then declare. A unit
+    in *serial_only* -- one a batch refused for an undeclared driver edit
+    (#3673) -- never joins.
 
     Returns `(members, excluded)`; each `excluded` entry is
     `{"wu_id", "reason"}` and names the first rule the unit failed. Only a
@@ -10171,6 +10174,8 @@ def select_parallel_batch(
             cost = read_frontmatter(wu.file)[0].get("planned_cost_usd")
         if wu.type != "implementation" and not wu.type.startswith("qa_"):
             reason = "type"
+        elif wu.wu_id in serial_only:
+            reason = UNDECLARED_DRIVER_EDIT
         elif claimed.intersection(wu.produces):
             reason = "shared_produces"
         elif any(is_driver_module_path(p) for p in wu.produces):
@@ -10188,6 +10193,32 @@ def select_parallel_batch(
     return members, excluded
 
 
+#: The attempt outcome, and the batch-exclusion reason, of a batched member
+#: whose session edited a driver module it did not declare (#3673).
+UNDECLARED_DRIVER_EDIT = "undeclared_driver_edit"
+
+
+def _refused_for_undeclared_driver_edit(events_path: Path) -> "set[str]":
+    """Units a batch refused for an undeclared driver edit, read from the
+    feature's events: they run serially from then on, so a retry is an ordinary
+    attempt rather than the same refusal again (#3673)."""
+    refused: "set[str]" = set()
+    try:
+        lines = events_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return refused
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if (event.get("event_type") == "attempt_outcome"
+                and (event.get("payload") or {}).get("outcome")
+                == UNDECLARED_DRIVER_EDIT):
+            refused.add(str(event.get("correlation_id")))
+    return refused
+
+
 def _form_session_batch(
     pending: "list[WorkUnit]", cfg: dict, cost_tracking: bool,
     feature_dir: Path, feat_fm: dict, gate_dict: dict,
@@ -10202,7 +10233,9 @@ def _form_session_batch(
     remaining = gate_budget_usd(feature_dir / gate_dict["file"])
     if remaining is not None:
         remaining -= gate_spent_usd(feat_fm, gate_dict, feature_dir)
-    members, excluded = select_parallel_batch(pending, remaining)
+    members, excluded = select_parallel_batch(
+        pending, remaining, _refused_for_undeclared_driver_edit(
+            feature_dir / "events.jsonl"))
     if len(members) < 2:
         return None, excluded
     return _SessionBatch(
@@ -15298,6 +15331,62 @@ def run(
                         if sha is not None:
                             _changed = changed_paths_for_commit(sha, REPO_ROOT)
                             _driver_paths = driver_paths_in(_changed)
+                            # #3673: a batched member that edited a driver
+                            # module it did not declare is refused. Squashing
+                            # it would leave the rest of the batch judged by
+                            # modules that predate the edit; a pinned run
+                            # re-pins from the new tree anyway, so only an
+                            # unpinned one refuses. The work is kept under the
+                            # attempt ref, the attempt is not counted, the
+                            # batch finishes, and the run halts before the next
+                            # dispatch; the next run retries it serially.
+                            _undeclared = [p for p in _driver_paths
+                                           if p not in wu.produces]
+                            if (in_batch and attempt == 1 and _undeclared
+                                    and not os.environ.get(PINNED_BUILD_ENV_VAR)):
+                                _ref = attempt_work_ref(wu.wu_id, attempt)
+                                subprocess.run(
+                                    ["git", "update-ref", _ref, sha],
+                                    capture_output=True, text=True, check=False)
+                                reset_preserving_events(
+                                    head_before, events_path,
+                                    untracked_before=untracked_before)
+                                _summary = (
+                                    f"{wu.wu_id} edited driver code it does not "
+                                    f"declare in produces: "
+                                    f"{', '.join(_undeclared)}. Refused in the "
+                                    f"parallel batch so the other members are "
+                                    f"not judged by stale modules; its work is "
+                                    f"kept at {_ref}, and the next run retries "
+                                    f"it serially. Declare these paths in "
+                                    f"produces: if the unit is meant to edit "
+                                    f"them.")
+                                # The literal, not the constant: the outcome
+                                # contract test reads emitted names from source.
+                                wu_events.append(emit_attempt_outcome(
+                                    wu, attempt, "undeclared_driver_edit",
+                                    attempts_usage[-1],
+                                    failure_class="undeclared_driver_edit",
+                                    failure_signature="undeclared_driver_edit",
+                                    files_touched=_refusal_touched,
+                                    extras={"driver_paths": _undeclared,
+                                            "saved_ref": _ref,
+                                            "summary": _summary},
+                                ))
+                                backend.set_wu(wu, "attempts", attempt - 1)
+                                backend.set_wu(wu, "status", "pending")
+                                write_cost_to_wu(backend, wu, cum_usage)
+                                flush_events(events_path, wu_events)
+                                commit_bookkeeping(
+                                    [wu.file, events_path],
+                                    f"chore(loop): {wu.wu_id} refused in batch "
+                                    f"({UNDECLARED_DRIVER_EDIT})"
+                                    f"\n\nFeature: {feature_id}",
+                                )
+                                print(f"   REFUSED ({UNDECLARED_DRIVER_EDIT}) — "
+                                      f"{_summary}")
+                                halt_after_batch = True
+                                break
                             _pinned_tree = os.environ.get(PINNED_BUILD_ENV_VAR)
                             _next_pin_tree = (
                                 head_tree_hash(REPO_ROOT) if _pinned_tree

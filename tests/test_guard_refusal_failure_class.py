@@ -53,6 +53,8 @@ ASSERT_GUARD_OUTCOMES = {
 NON_ASSERT_REFUSAL_OUTCOMES = {
     "squash_commit_failed",
     "smoke_import_failed",
+    # #3673: a batched member's undeclared driver edit, refused by the driver.
+    "undeclared_driver_edit",
 }
 
 GUARD_REFUSAL_OUTCOMES = ASSERT_GUARD_OUTCOMES | NON_ASSERT_REFUSAL_OUTCOMES
