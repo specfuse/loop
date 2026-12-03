@@ -16,3 +16,5 @@
   - note: The shipped code behaves as the clauses say (probes and reading); all four follow-ups are test-only, and the operator may prefer to fix the grain of "every clause is proven" instead of running another round.
 - **FEAT-LOOP-2026-0255/T09**: Added tests in the two test modules closing
   - note: RELEASE_SUBJECT matches "chore(release): 0.2.0-rc1" as 0.2.0 (checked by running the regex); left untested, operator's call.
+- **FEAT-LOOP-2026-0255/G1-CLOSE**: Recorded the fourth close of gate 1 as not_met, with a rewritten RETROSPECTIVE.md, six FOLLOW-UPS.md entries and three staged lessons; the feature oracle passes (94 tests) but a new mutation probe found clause wording in clauses 1, 2, 3, 4 and 6 with no failing test, plus an undecided release-commit point under clause 2.
+  - note: T09's sweep table is not persisted in events.jsonl; five follow-ups are proof gaps, while the release-commit one needs an operator choice between narrowing clause 2 and changing collect (PLAN.md decision 12 names the merge fallback).

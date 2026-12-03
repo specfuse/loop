@@ -31,3 +31,9 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 - [FEAT-LOOP-2026-0255/G1-CLOSE] A definition of done saying "every clause is proven by a test"
   has no stopping point unless it says at what grain. State the grain (per clause, or per
   qualifier) when drafting the gate.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] A fixture where the target is the first section, the only folder
+  or major version 0 cannot prove that the code selects it. Put a decoy before the target.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] Tests that call `main()` in-process prove nothing about a clause
+  naming `python3 -m <module>`: the `__main__` block and the exit status need one subprocess test.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] A unit asked to record a table "in the RESULT notes" leaves no
+  auditable record: `events.jsonl` did not keep it. Ask for a file the unit commits.
