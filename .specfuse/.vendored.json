@@ -1,6 +1,6 @@
 {
   "rules/correlation-ids.md": "d590f635f996afc87373a8d64101d770339205b4c8316dd4845dc4f9ecbdd091",
-  "rules/never-touch.md": "29ab8df55275c1874004ba263cb4d89a4e438a9d679fac867803d1d1411e98a6",
+  "rules/never-touch.md": "4070c7429d706531a55a644cb02ba527e82e47c0785fb95c8aee7aba0a8452e7",
   "rules/security-boundaries.md": "0f7a6d6afa520214a483929ec949c3558ac71b5c9298b955c1196646c908130c",
   "rules/verification-discipline.md": "c005663ea5417840980df4ea98dc6d788e98119bbe0195178d13a2d0799c7771",
   "schemas/event.schema.json": "5b5986f954540976bcfeb83aaae7b7906f8e408c393c1bcf538c2a28db044216",

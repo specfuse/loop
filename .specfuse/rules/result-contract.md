@@ -80,11 +80,8 @@ produces_amended:                 # optional — obligation 1 below
 ```
 ````
 
-`summary` is backward-looking by this contract's own definition — one sentence
-on what changed. `forward_note` is the other half: what surprised you, or what
-the next unit should know, that `summary` misses. Optional, never required by
-any guard — omit it and the driver's `PROGRESS.md` entry is unchanged
-(FEAT-2026-0106/T02).
+`forward_note` is optional and never required by a guard: what surprised you,
+or what the next unit should know, that `summary` misses.
 
 ## Rules
 
@@ -137,7 +134,3 @@ any guard — omit it and the driver's `PROGRESS.md` entry is unchanged
    verification.
 4. **Analysis without edits is not a silent attempt.** Say so; end `blocked`
    rather than spend the attempt on prose.
-
-The driver's whole cycle — re-verify, commit, advance the dependency
-frontier, dispatch next — runs on this block being an honest claim. State
-intent. Act. Verify. Report. Every time.
