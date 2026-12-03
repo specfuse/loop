@@ -102,7 +102,7 @@ class RegressionRule(unittest.TestCase):
 
 
 class Identity(unittest.TestCase):
-    def test_signature_is_version_type_target_and_top_code(self):
+    def test_signature_is_type_target_and_top_code(self):
         codes = [
             {"code": "207", "after": 3, "before": 0},
             {"code": "-2", "after": 9, "before": 0},
@@ -111,25 +111,25 @@ class Identity(unittest.TestCase):
         out, _ = _run([_agg(21, 100, 0, 100, codes=codes)])
         self.assertEqual(len(out), 1)
         # ties on count break on the code's text, so the choice is stable
-        self.assertEqual(out[0].failure_signature, f"v2:SQL:{_TARGET}:-2")
+        self.assertEqual(out[0].failure_signature, f"SQL:{_TARGET}:-2")
         self.assertEqual(out[0].failure_class, "SQL")
         self.assertEqual(out[0].check_type, "dependency-regression")
         self.assertIsNone(out[0].target_coordinates)
 
     def test_failure_with_no_result_code_has_a_stable_placeholder(self):
         out, _ = _run([_agg(10, 100, 0, 100, codes=[{"code": "", "after": 10, "before": 0}])])
-        self.assertEqual(out[0].failure_signature, f"v2:SQL:{_TARGET}:none")
+        self.assertEqual(out[0].failure_signature, f"SQL:{_TARGET}:none")
         out, _ = _run([_agg(10, 100, 0, 100, codes=[])])
-        self.assertEqual(out[0].failure_signature, f"v2:SQL:{_TARGET}:none")
+        self.assertEqual(out[0].failure_signature, f"SQL:{_TARGET}:none")
 
-    def test_fingerprint_includes_the_deployment(self):
+    def test_fingerprint_excludes_the_deployment(self):  # #3692
         first, _ = _run([_agg(10, 100, 0, 100)])
         again, _ = _run([_agg(10, 100, 0, 100)])
         later, _ = _run([_agg(10, 100, 0, 100, version="v3")])
         self.assertEqual(fingerprint_artifact(first[0]), fingerprint_artifact(again[0]))
-        self.assertNotEqual(fingerprint_artifact(first[0]), fingerprint_artifact(later[0]))
+        self.assertEqual(fingerprint_artifact(first[0]), fingerprint_artifact(later[0]))
 
-    def test_one_finding_per_type_and_target_per_version(self):
+    def test_one_finding_per_type_and_target(self):  # across versions, #3692
         rows = [
             _agg(10, 100, 0, 100, version="v2", target="acme-widget-sql | orders"),
             _agg(10, 100, 0, 100, version="v2", target="acme-widget-sql | billing"),
@@ -141,10 +141,9 @@ class Identity(unittest.TestCase):
         self.assertEqual(
             sorted(a.failure_signature for a in out),
             [
-                "v2:HTTP:acme-widget.example.com:207",
-                "v2:SQL:acme-widget-sql | billing:207",
-                "v2:SQL:acme-widget-sql | orders:207",
-                "v3:SQL:acme-widget-sql | orders:207",
+                "HTTP:acme-widget.example.com:207",
+                "SQL:acme-widget-sql | billing:207",
+                "SQL:acme-widget-sql | orders:207",
             ],
         )
 

@@ -538,11 +538,12 @@ def _count(value: object) -> Optional[int]:
 class HttpStatusRegressionAdapter:
     """``TelemetryAdapter`` for the ``http-status-regression`` check type.
 
-    One finding per (status code, deployment version) whose after-window has
+    One finding per status code, for the newest deployment whose after-window has
     fully elapsed at ``reference_time`` and whose share of requests regressed
     by ``REGRESSION_FACTOR`` with at least ``REGRESSION_MIN_COUNT`` after-window
-    occurrences. The version is part of ``failure_signature`` so the finding
-    is filed once per deployment.
+    occurrences. The signature is the code alone, so a code that regresses on
+    every release stays one issue, updated once per regressing release; given
+    the watermark, each deployment is evaluated once (#3692).
     """
 
     def __init__(
@@ -555,6 +556,7 @@ class HttpStatusRegressionAdapter:
         window_after_deploy: object = None,
         codes: Optional[Sequence[object]] = None,
         reference_time: Optional[datetime] = None,
+        since: Optional[datetime] = None,
     ) -> None:
         self._component = component
         self._telemetry = resolve_telemetry(component, environment)
@@ -563,6 +565,7 @@ class HttpStatusRegressionAdapter:
         self._window_after_deploy = window_after_deploy
         self._codes = [str(c) for c in codes] if codes else list(DEFAULT_REGRESSION_CODES)
         self._reference_time = reference_time
+        self._since = since
 
     def fetch_failures(self) -> Iterator[FailureArtifact]:
         window_seconds = parse_duration_seconds(
@@ -570,21 +573,25 @@ class HttpStatusRegressionAdapter:
         )
         reference = _as_utc(self._reference_time) or datetime.now(timezone.utc)
         query = _http_status_regression_query(self._component, window_seconds, self._codes)
-        seen: set = set()
+        # One finding per code (#3692): the newest regressing deployment speaks
+        # for the pattern, so a code that regresses every release stays one issue.
+        newest: dict = {}
         for row in self._transport.run_query(query):
             code = str(row.get("code") or "")
             version = str(row.get("version") or "unknown-version")
             if code not in self._codes:
                 continue
-            evaluated = _evaluable_deployment(row, window_seconds, reference)
+            evaluated = _evaluable_deployment(row, window_seconds, reference, self._since)
             if evaluated is None:
                 continue
             first_seen, (after, before, after_total, before_total) = evaluated
-            if (code, version) in seen or not _regressed(
-                after, before, after_total, before_total
-            ):
+            if not _regressed(after, before, after_total, before_total):
                 continue
-            seen.add((code, version))
+            if code in newest and newest[code][0] >= first_seen:
+                continue
+            newest[code] = (first_seen, version, row, evaluated[1])
+        for code in sorted(newest):
+            first_seen, version, row, (after, before, after_total, before_total) = newest[code]
             yield self._build_artifact(
                 code, version, first_seen, window_seconds,
                 after, before, after_total, before_total,
@@ -644,7 +651,8 @@ class HttpStatusRegressionAdapter:
             component=self._component,
             check_type="http-status-regression",
             failure_class=code,
-            failure_signature=f"{version}:{code}",
+            # No version (#3692): one issue per (component, check, code).
+            failure_signature=code,
             observed_text="\n".join(lines),
             target_coordinates=None,
         )
@@ -652,17 +660,27 @@ class HttpStatusRegressionAdapter:
 
 
 def _evaluable_deployment(
-    row: Mapping[str, object], window_seconds: int, reference: datetime
+    row: Mapping[str, object],
+    window_seconds: int,
+    reference: datetime,
+    since: Optional[datetime] = None,
 ) -> Optional[tuple]:
     """``(first_seen, (after, before, after_total, before_total))`` for a
     deploy-correlated row whose after-window has fully elapsed at
-    ``reference``; ``None`` for a malformed row or a deployment still inside
-    its window. Shared by every deploy-correlated adapter."""
+    ``reference``; ``None`` for a malformed row, a deployment still inside its
+    window, or -- given the environment's watermark ``since`` -- one whose
+    after-window had already ended by it. That deployment was evaluated by an
+    earlier cycle, and re-evaluating it every cycle for the whole lookback
+    kept its issue updating for a week (#3692). Shared by every
+    deploy-correlated adapter."""
     first_seen = _as_utc(row.get("first_seen"))
     counts = [_count(row.get(key)) for key in ("after", "before", "after_total", "before_total")]
     if first_seen is None or None in counts:
         return None
-    if first_seen + timedelta(seconds=window_seconds) > reference:
+    window_end = first_seen + timedelta(seconds=window_seconds)
+    if window_end > reference:
+        return None
+    if since is not None and window_end <= _as_utc(since):
         return None
     return first_seen, tuple(counts)
 
@@ -748,14 +766,15 @@ def _rate(count: int, total: int) -> str:
 class DependencyRegressionAdapter:
     """``TelemetryAdapter`` for the ``dependency-regression`` check type (#3577).
 
-    One finding per (deployment version, dependency type, target) whose
+    One finding per (dependency type, target), for the newest deployment whose
     after-window has fully elapsed at ``reference_time``, with at least
     ``min_failures`` failed calls in the after-window and a failure rate
     (failed / all calls to that pair) at least ``REGRESSION_FACTOR`` times the
     equal-length before-window's. A pair with no calls or no failures before
     the deployment has a before-rate of 0 and fires on the floor alone. The
-    signature is ``<version>:<type>:<target>:<top result code>`` so the
-    finding is filed once per deployment.
+    signature is ``<type>:<target>:<top result code>``, without the version,
+    so a pattern that recurs every release stays one issue; given the
+    watermark, each deployment is evaluated once (#3692).
     """
 
     def __init__(
@@ -769,6 +788,7 @@ class DependencyRegressionAdapter:
         dependency_types: Optional[Sequence[object]] = None,
         min_failures: Optional[int] = None,
         reference_time: Optional[datetime] = None,
+        since: Optional[datetime] = None,
     ) -> None:
         self._component = component
         self._telemetry = resolve_telemetry(component, environment)
@@ -778,6 +798,7 @@ class DependencyRegressionAdapter:
         self._types = [str(t) for t in dependency_types] if dependency_types else None
         self._min_failures = int(min_failures) if min_failures else DEFAULT_MIN_FAILURES
         self._reference_time = reference_time
+        self._since = since
 
     def fetch_failures(self) -> Iterator[FailureArtifact]:
         window_seconds = parse_duration_seconds(
@@ -788,23 +809,28 @@ class DependencyRegressionAdapter:
             self._component, window_seconds, self._types, self._min_failures
         )
         wanted = {t.lower() for t in self._types} if self._types else None
-        seen: set = set()
+        # One finding per (type, target) pattern (#3692); the newest
+        # regressing deployment speaks for it.
+        newest: dict = {}
         for row in self._transport.run_query(query):
             dep_type = str(row.get("dependency_type") or "")
             target = str(row.get("target") or "")
             version = str(row.get("version") or "unknown-version")
             if wanted is not None and dep_type.lower() not in wanted:
                 continue
-            evaluated = _evaluable_deployment(row, window_seconds, reference)
+            evaluated = _evaluable_deployment(row, window_seconds, reference, self._since)
             if evaluated is None:
                 continue
             first_seen, (after, before, after_total, before_total) = evaluated
-            key = (version, dep_type, target)
-            if key in seen or not _regressed(
-                after, before, after_total, before_total, self._min_failures
-            ):
+            if not _regressed(after, before, after_total, before_total, self._min_failures):
                 continue
-            seen.add(key)
+            key = (dep_type, target)
+            if key in newest and newest[key][0] >= first_seen:
+                continue
+            newest[key] = (first_seen, version, row, evaluated[1])
+        for key in sorted(newest):
+            first_seen, version, row, (after, before, after_total, before_total) = newest[key]
+            dep_type, target = key
             yield self._build_artifact(
                 version, dep_type, target, first_seen, window_seconds,
                 after, before, after_total, before_total,
@@ -862,7 +888,8 @@ class DependencyRegressionAdapter:
             failure_class=dep_type,
             # Redacted on its own: redact_artifact leaves the signature alone,
             # and a target can carry a connection-string-shaped value.
-            failure_signature=redact_text(f"{version}:{dep_type}:{target}:{top_code}"),
+            # No version (#3692): one issue per (type, target, top code).
+            failure_signature=redact_text(f"{dep_type}:{target}:{top_code}"),
             observed_text="\n".join(lines),
             target_coordinates=None,
         )

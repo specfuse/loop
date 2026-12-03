@@ -115,7 +115,9 @@ class HttpStatusRegressionEndToEnd(unittest.TestCase):
         other, _ = self._artifacts([_row(version="2026.10.2")])
         self.assertEqual(len(first), 1)
         self.assertEqual(fingerprint_artifact(first[0]), fingerprint_artifact(second[0]))
-        self.assertNotEqual(fingerprint_artifact(first[0]), fingerprint_artifact(other[0]))
+        # #3692: the version is not part of a regression's identity, so the
+        # same pattern on another release is the same finding.
+        self.assertEqual(fingerprint_artifact(first[0]), fingerprint_artifact(other[0]))
 
     def test_adapter_issues_one_query(self):
         rows = [_row(version="9.8.7-sentinel", code="401")]
