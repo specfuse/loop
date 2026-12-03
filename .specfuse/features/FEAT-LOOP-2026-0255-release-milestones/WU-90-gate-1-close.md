@@ -1,24 +1,14 @@
 ---
 id: FEAT-LOOP-2026-0255/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 judge_edit_acknowledged:
   paths:
     - .github/workflows/release.yml
   reason: "This is the desired solution I am looking for"
-model: sonnet
-effort: high
-gate_set: plannext
-driver_version: 0.35.0
-started_at: 2026-12-03T17:07:49.089435+00:00
-verdict: not_met
-duration_seconds: 1158.416
-cost_usd: 1.550921
-input_tokens: 44
-output_tokens: 37248
 ---
 
 # G1-CLOSE — terminal close
@@ -30,6 +20,12 @@ proved and by which test, and what it did not reach.
 issues on its milestone (clauses 1–4), `release.yml` runs it (clause 5), and
 `specfuse.loop.feature_tracking` gives a picked feature its tracking issue (clause 6).
 Obligations: `.specfuse/rules/close-discipline.md`.
+
+**Fourth close.** The third close was `not_met` for proof gaps only (#3714–#3717; PLAN.md
+decision 12). T09 added those tests and swept at least 60 further substitutions; its RESULT
+notes in `events.jsonl` carry the table. Re-run the mutation probe, and say in the retrospective
+which substitutions are new beyond the third close's 90 and T09's set. The third close's
+`FOLLOW-UPS.md` was removed at re-arm.
 
 **Third close.** The second close also recorded `not_met`, for proof gaps only (#3712, #3713;
 PLAN.md decision 11); T08 added the tests, each shown to fail under its mutation. The second

@@ -7,7 +7,7 @@ roadmap_goal: Every issue a release shipped sits on that release's vX.Y.Z milest
 autonomy_default: auto
 status: active
 github_issue: 3676
-planned_cost_usd: 25.00
+planned_cost_usd: 29.00
 ---
 
 # Plan: Release milestones
@@ -75,6 +75,11 @@ recorded here as an assumption for review.
    from a temporary copy of the code one at a time and found some no test caught (#3712, #3713);
    probes showed the code itself correct. T08 adds only tests, each shown to fail under its
    mutation.
+12. **Third close `not_met` (2026-12-03): proof gaps again, wider probe.** The close made 90
+   substitutions and found 6 uncaught (#3714–#3717), code again correct. Operator chose one more
+   round built to converge: T09 closes those and runs its own sweep of at least 60 further
+   substitutions over both modules before the close. If the fourth close is still `not_met` for
+   proof gaps only, the fallback is merging with the feature `active` and the gaps tracked.
 
 ## Existing-mechanism search (mandatory — see `.specfuse/rules/planning-discipline.md` §1)
 
@@ -120,9 +125,12 @@ gates:
       - id: FEAT-LOOP-2026-0255/T08
         file: WU-08-mutation-tests.md
         depends_on: [FEAT-LOOP-2026-0255/T06, FEAT-LOOP-2026-0255/T07]
+      - id: FEAT-LOOP-2026-0255/T09
+        file: WU-09-mutation-sweep.md
+        depends_on: [FEAT-LOOP-2026-0255/T08]
       - id: FEAT-LOOP-2026-0255/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0255/T04, FEAT-LOOP-2026-0255/T08]
+        depends_on: [FEAT-LOOP-2026-0255/T04, FEAT-LOOP-2026-0255/T09]
 ```
 
 ## Post-merge checklist
