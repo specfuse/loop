@@ -2,6 +2,8 @@
 
 ### Clause 1: the dry run does not preview milestone changes or give reasons for every candidate
 
+**Tracked as #3709.**
+
 **Criterion.** "**Dry run.** `python3 -m specfuse.loop.release_milestone X.Y.Z --dry-run` finds the
 release commit (`chore(release): X.Y.Z` or `chore(release): <name> X.Y.Z (#N)`) and the
 previous release commit with a different version, prints one line per candidate issue with
@@ -18,6 +20,8 @@ the milestone it would create, close and open next, and that an already-tagged c
 carries its reasons, still with no write call. Or the operator narrows the clause to issue lines.
 
 ### Clause 3: a release with nothing shipped creates no vX.Y.Z milestone
+
+**Tracked as #3710.**
 
 **Criterion.** "**Writes.** Without `--dry-run`: the `vX.Y.Z` milestone is created if absent (due at
 the release commit's time); each shipped issue gets one comment linking the release and
@@ -36,6 +40,8 @@ milestone only when `milestone is None and shipped`. T03 recorded this as the ge
 and a test in `TestWrites` pins that; or the module creates and closes it regardless, with a test.
 
 ### Clause 6: the skill steps have no test, and the tracking line can split a status paragraph
+
+**Tracked as #3711.**
 
 **Criterion.** "**Feature tracking.** `python3 -m specfuse.loop.feature_tracking <FEAT-ID>` reuses the
 tracking issue named by the feature's roadmap detail section (`**Tracking issue.** #N`) or
