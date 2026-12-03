@@ -1001,6 +1001,14 @@ def _parse_heartbeat_timestamp(value: object) -> Optional[datetime]:
 # schedule is still caught.
 HEARTBEAT_EARLY_FIRING_TOLERANCE = timedelta(seconds=5)
 
+# A heartbeat reaches App Insights minutes after it is emitted (ingestion is
+# usually under three). A firing younger than this is not judged yet -- its
+# heartbeat may simply not have arrived -- and the firing before it is checked
+# instead (#3690). A monitor run landing seconds after a timer's boundary
+# otherwise filed `silent-schedule` for every healthy job on it. The cost is
+# that a genuinely missed firing is reported this much later.
+HEARTBEAT_INGESTION_LAG = timedelta(minutes=5)
+
 
 class HeartbeatAdapter:
     """``TelemetryAdapter`` for the ``heartbeat`` check type
@@ -1011,7 +1019,8 @@ class HeartbeatAdapter:
     configured target, the most recent time its declared cron expression
     under its declared dialect (``specfuse.monitor.schedule``, reading T04's
     dialect rather than inferring it) was expected to fire, and compares
-    that against the target's last observed heartbeat row. A target that
+    that against the target's last observed heartbeat row. A firing younger
+    than `HEARTBEAT_INGESTION_LAG` is not judged yet (#3690). A target that
     reported in at or after its most recent expected firing (less
     `HEARTBEAT_EARLY_FIRING_TOLERANCE`) yields nothing;
     only a target that has gone silent yields a `FailureArtifact`, built
@@ -1042,7 +1051,8 @@ class HeartbeatAdapter:
             if not cron or not dialect:
                 continue
             expected = most_recent_firing(
-                cron, dialect, target.get("timezone", "Etc/UTC"), self._reference_time
+                cron, dialect, target.get("timezone", "Etc/UTC"),
+                self._reference_time - HEARTBEAT_INGESTION_LAG,
             )
             evaluated.append((target, expected))
         functions = {
