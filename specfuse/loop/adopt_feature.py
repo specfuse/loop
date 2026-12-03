@@ -47,6 +47,9 @@ def _plan_md(candidate: dict, encoded_id: str, slug: str) -> str:
     fm_lines.append("---")
 
     wu01_file = f"WU-01-{slug}.md"
+    # One terminal gate (#3685): the unit adopt writes, then a `close`. Later
+    # gates, if the refinement finds any, are drafted by the human or by
+    # /draft-feature, never declared here without a file or a unit.
     graph = f"""\
 ```yaml
 gates:
@@ -56,32 +59,31 @@ gates:
       - id: {fid}/T01
         file: {wu01_file}
         depends_on: []
-      - id: {fid}/G1-RETRO
-        file: WU-90-gate-1-retrospective.md
+      - id: {fid}/G1-CLOSE
+        file: {_CLOSE_FILE}
         depends_on: [{fid}/T01]
-      - id: {fid}/G1-LESSONS
-        file: WU-91-gate-1-lessons.md
-        depends_on: [{fid}/G1-RETRO]
-      - id: {fid}/G1-DOCS
-        file: WU-92-gate-1-docs.md
-        depends_on: [{fid}/G1-LESSONS]
-      - id: {fid}/G1-PLAN
-        file: WU-93-gate-1-plan-next.md
-        depends_on: [{fid}/G1-DOCS]
-  - gate: 2
-    file: GATE-02.md
-    work_units: []
-  - gate: 3
-    file: GATE-03.md
-    work_units: []
 ```"""
 
     body = (
         f"\n# Plan: {title}\n\n"
         f"Adopted from GitHub issue: {source_url}\n\n"
+        "Scaffolded by `adopt_feature`, not drafted. Before arming: split WU-01 "
+        "into units of 30-45 lines (`/authoring-work-units`), each with a red "
+        "test first and `produces:` declared; complete the two sections below; "
+        "and declare GATE-01.md's `feature_oracle`. `/draft-feature` walks all "
+        "three.\n\n"
         "This file owns the **shape** of the feature: gate order, work units, "
         "dependency edges.\n"
         "WU files own their own status; GATE files own gate status.\n\n"
+        "## Existing-mechanism search (mandatory — see "
+        "`.specfuse/rules/planning-discipline.md` §1)\n\n"
+        "To be completed before arming: the grep run and its verdict, or exactly "
+        "`n/a — no enforcement or measurement designed`.\n\n"
+        "## Escalation-predicate satisfiability (mandatory for any severity "
+        "flip — §2)\n\n"
+        "To be completed before arming: what each new or raised check reports on "
+        "an input already in its final state, or `n/a` when the feature flips "
+        "no severity.\n\n"
         "## Task graph\n\n"
         f"{graph}\n"
     )
@@ -89,60 +91,97 @@ gates:
     return "\n".join(fm_lines) + "\n" + body
 
 
+_CLOSE_FILE = "WU-90-gate-1-close.md"
+
+
 def _wu01_md(candidate: dict) -> str:
     fid = candidate["feature_id"]
     title = candidate["title"]
     task_type = candidate.get("task_type") or "implementation"
     body_text = candidate.get("body", "")
+    source_url = candidate.get("url", "")
 
+    # No `model:` (#3685): the type default applies, so the unit follows the
+    # project's defaults instead of a pin that goes stale with the next model.
     fm = (
         "---\n"
         f"id: {fid}/T01\n"
         f"type: {task_type}\n"
-        "model: claude-sonnet-4-6\n"
         "status: draft\n"
         "attempts: 0\n"
         "---"
     )
 
-    return f"{fm}\n\n# {title}\n\n**Objective.** TODO\n\n{body_text}\n"
+    objective = (
+        f"**Objective.** Deliver {source_url or 'the adopted issue'} as written "
+        "below. Scaffolded by `adopt_feature` from the issue body: refine before "
+        "arming. Split it into one unit per finding or deliverable, 30-45 lines "
+        "each, red test first, `produces:` declared (`/authoring-work-units`), "
+        "then flip the units to `pending`."
+    )
+    return f"{fm}\n\n# {title}\n\n{objective}\n\n{body_text}\n"
 
 
-def _closing_wu(
-    feature_id: str, wu_id: str, wu_type: str, model: str, title: str
-) -> str:
+def _close_wu(feature_id: str) -> str:
+    """The terminal `close` unit: retrospective, changelog and verdict in one (#3685)."""
     fm = (
         "---\n"
-        f"id: {feature_id}/{wu_id}\n"
-        f"type: {wu_type}\n"
-        f"model: {model}\n"
+        f"id: {feature_id}/G1-CLOSE\n"
+        "type: close\n"
         "status: draft\n"
         "attempts: 0\n"
+        # Load-bearing: it writes the changelog entry, outside the feature
+        # folder, so the auto-close predicate must not skip it (#293).
+        "auto_close_disabled: true\n"
         "---"
     )
-
     body = (
-        f"\n# {title}\n\n"
-        f"**Context.** This is the `{wu_id}` unit for feature `{feature_id}`.\n"
-        "Read the feature's `events.jsonl` and the commits on the feature branch.\n\n"
-        "**Acceptance criteria.** The artifact for this unit exists and is substantive.\n\n"
-        "**Do not touch.** Source code not owned by this unit, generated directories, "
-        "secrets, `.git/`. The driver owns all git — edit files only.\n\n"
-        "**Verification.** The `doc` gates in `.specfuse/verification.yml` "
-        "(the artifact exists and something changed).\n\n"
-        "**Escalation triggers.** If the event log is too sparse to complete this unit "
-        "honestly, say so in the artifact rather than inventing content.\n"
+        "\n# G1-CLOSE — terminal close\n\n"
+        f"**Objective.** Close `{feature_id}`: record what gate 1 proved and the "
+        "feature's changelog entry.\n\n"
+        f"**Context.** The terminal close of `{feature_id}`. Read `GATE-01.md`'s "
+        "Definition of done, the feature's `events.jsonl` and the commits on the "
+        "feature branch. Obligations: `.specfuse/rules/close-discipline.md`.\n\n"
+        "**Acceptance criteria.**\n\n"
+        "1. `RETROSPECTIVE.md` records, per Definition-of-done clause, what was "
+        "proven and by which test, with a `## Cost analysis` section reconciling "
+        "each unit against `events.jsonl`.\n"
+        "2. Each consumer-visible change is recorded with "
+        "`python3 -m specfuse.loop.changelog_fragments add`, tracing to "
+        f"`{feature_id}`.\n"
+        "3. `specfuse lint --closing` exits 0 before this unit reports "
+        "`complete`.\n\n"
+        "**Do not touch.** Source and test files. Permitted closing surfaces: "
+        "`RETROSPECTIVE.md`, `LEARNINGS-pending.md`, `FOLLOW-UPS.md`, "
+        "`changelog.d/` or `CHANGELOG.md`.\n\n"
+        "**Verification.** `specfuse lint --closing`, plus the `doc` gates in "
+        "`.specfuse/verification.yml`.\n\n"
+        "**Escalation triggers.** A Definition-of-done clause no test or event "
+        "proves: say so in `RETROSPECTIVE.md` and record `not_met` with a "
+        "follow-up rather than inventing evidence.\n"
     )
-
     return fm + body
 
 
 def _gate_md(gate_num: int, title_line: str, body_text: str) -> str:
     return (
-        f"---\ngate: {gate_num}\nstatus: open\n---\n\n"
+        f"---\ngate: {gate_num}\nstatus: open\n"
+        "# feature_oracle: \"<command>\"   # REQUIRED before the feature goes "
+        "active: the executable proof of the Definition of done.\n"
+        "---\n\n"
         f"# Gate {gate_num} — {title_line}\n\n"
         "## Definition of done\n\n"
         f"{body_text}\n\n"
+        "## Arming discipline (see `.specfuse/rules/planning-discipline.md`)\n\n"
+        "Before flipping this gate's units to `pending`:\n\n"
+        "- **Runtime probe for a default/severity flip (§4).** A unit that flips "
+        "a default or a severity is armed only after running the exact command "
+        "its tests gate will run, with the failure list pasted here.\n"
+        "- **Flag-scope table (§3).** A unit that introduces or flips a behavior "
+        "flag carries a flag-scope table.\n"
+        "- **Escalation-predicate satisfiability (§2).** A unit that raises a "
+        "check to `ERROR` is armed only once PLAN.md shows the check reports zero "
+        "on a correct input.\n\n"
         "## Reflection notes\n\n"
         "<written by the human at review time>\n"
     )
@@ -168,22 +207,8 @@ def adopt_feature(candidate: dict, root: Path) -> Path:
     (folder / "GATE-01.md").write_text(
         _gate_md(1, candidate["title"], f"Gate 1 implementation complete: {candidate['title']}")
     )
-    (folder / "GATE-02.md").write_text(
-        _gate_md(2, "Next gate", "Drafted by gate 1's plan-next.")
-    )
     (folder / f"WU-01-{slug}.md").write_text(_wu01_md(candidate))
-    (folder / "WU-90-gate-1-retrospective.md").write_text(
-        _closing_wu(fid, "G1-RETRO", "retrospective", "claude-sonnet-4-6", "Gate 1 retrospective")
-    )
-    (folder / "WU-91-gate-1-lessons.md").write_text(
-        _closing_wu(fid, "G1-LESSONS", "lessons", "claude-sonnet-4-6", "Gate 1 lessons")
-    )
-    (folder / "WU-92-gate-1-docs.md").write_text(
-        _closing_wu(fid, "G1-DOCS", "docs", "claude-sonnet-4-6", "Gate 1 documentation update")
-    )
-    (folder / "WU-93-gate-1-plan-next.md").write_text(
-        _closing_wu(fid, "G1-PLAN", "plan-next", "claude-opus-4-7", "Gate 1 plan next gate")
-    )
+    (folder / _CLOSE_FILE).write_text(_close_wu(fid))
 
     return folder
 

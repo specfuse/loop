@@ -123,9 +123,9 @@ class TestOrchestratedCandidate(unittest.TestCase):
         ]:
             self.assertIn(sec, body, msg=f"missing section: {sec}")
 
-    def test_exactly_eight_files(self):
+    def test_exactly_four_files(self):
         files = list(self.folder.iterdir())
-        self.assertEqual(len(files), 8)
+        self.assertEqual(len(files), 4)  # PLAN, GATE-01, WU-01, WU-90 close (#3685)
 
     def test_lint_passes(self):
         result = subprocess.run(
