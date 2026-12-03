@@ -1011,8 +1011,12 @@ class TestHaltFinishesBatch(_RunCase):
             statuses = [_status(fdir, u) for u in (*_UNITS, "T04")]
             os.chdir(self._cwd)
 
-        self.assertEqual(rc, loop.EXIT_DRIVER_RESTART_REQUIRED)
-        self.assertEqual(statuses, ["done"] * 3 + ["pending"])
+        # #3673: the undeclared driver edit no longer lands mid-batch -- the
+        # member is refused (unpinned run), the batch is still judged, and the
+        # run halts before the next dispatch with T01 pending for a serial
+        # retry. tests/test_batch_undeclared_driver_edit.py pins the detail.
+        self.assertEqual(rc, 1)
+        self.assertEqual(statuses, ["pending", "done", "done", "pending"])
 
     def test_a_preexisting_failure_halt_waits_for_the_batch(self):
         with integration_workspace() as root:
