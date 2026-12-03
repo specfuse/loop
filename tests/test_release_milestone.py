@@ -24,6 +24,7 @@ from unittest import mock
 from specfuse.loop import release_milestone
 
 REPO = "acme/widget"
+MILESTONES = f"repos/{REPO}/milestones?state=all&per_page=100&page=1"
 
 
 class StubRunner:
@@ -39,6 +40,8 @@ class StubRunner:
         if path == "graphql" and path not in self.responses:
             empty = {"data": {"repository": {"p0": None}}}
             return subprocess.CompletedProcess(args, 0, json.dumps(empty), "")
+        if path == MILESTONES and path not in self.responses:
+            return subprocess.CompletedProcess(args, 0, "[]", "")
         if path not in self.responses:
             return subprocess.CompletedProcess(args, 1, "", "gh: Not Found (HTTP 404)")
         return subprocess.CompletedProcess(args, 0, json.dumps(self.responses[path]), "")
@@ -109,7 +112,8 @@ class TestDryRun(GitRepoCase):
         self.assertIn("v0.2.0: 1 candidate(s), 1 would be tagged", out)
         for absent in ("#7 ", "#13", "#14", "#40 issue"):
             self.assertNotIn(absent, out)
-        self.assertEqual([c[2] for c in runner.calls], ["graphql", f"repos/{REPO}/issues/12"])
+        self.assertEqual([c[2] for c in runner.calls],
+                         ["graphql", f"repos/{REPO}/issues/12", MILESTONES])
         for call in runner.calls:
             self.assertEqual(call[:2], ["gh", "api"])
             for flag in ("-X", "--method", "-F"):
@@ -184,7 +188,8 @@ class TestCandidates(GitRepoCase):
         self.release("0.2.0")
         code, _, runner = self.dry_run(closing(p100=[]))
         self.assertEqual(code, 0)
-        self.assertEqual([c[4].count("pullRequest(") for c in runner.calls], [40, 1])
+        self.assertEqual(
+            [c[4].count("pullRequest(") for c in runner.calls if c[2] == "graphql"], [40, 1])
 
     def test_failed_graphql_exits_1_and_still_lists_other_links(self):
         self.release("0.1.0")
@@ -232,7 +237,7 @@ class TestCandidates(GitRepoCase):
         code, out, runner = self.dry_run(issues(25))
         self.assertEqual(code, 0)
         self.assertIn("v0.2.0: 0 candidate(s), 0 would be tagged", out)
-        self.assertEqual(runner.calls, [])
+        self.assertEqual([c[2] for c in runner.calls], [MILESTONES])
 
     def assert_eligibility(self, fields: dict, skip_reason: str | None):
         self.release("0.1.0")
@@ -492,6 +497,38 @@ class TestWrites(ReleasedCase):
         self.assertIn("would comment on #22 ", out)
         self.assertIn("would move from v0.1.0 to v0.2.0: #23 ", out)
         self.assertEqual(gh.writes(), [])
+
+    def test_dry_run_previews_milestone_changes(self):
+        self.released(21)
+        gh = FakeGitHub([21])
+        code, out, _ = self.run_main(["0.2.0", "--dry-run"], gh)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        for change in ("create milestone v0.2.0", "close milestone v0.2.0",
+                       "create milestone v0.3.0"):
+            self.assertIn(f"would {change}", lines)
+        self.assertEqual(gh.writes(), [])
+
+    def test_dry_run_already_tagged_line_has_reasons(self):
+        self.released(21)
+        gh = FakeGitHub(milestones=[("v0.2.0", "closed")])
+        gh.put_issue(21, "v0.2.0")
+        gh.comments[21] = [{"body": "<!-- specfuse-release: v0.2.0 -->"}]
+        code, out, _ = self.run_main(["0.2.0", "--dry-run"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^ok #21: already on v0\.2\.0 \([0-9a-f]{9} closes it\)$")
+
+    def test_nothing_shipped_creates_no_release_milestone(self):
+        self.released(21)
+        gh = FakeGitHub()
+        gh.put_issue(21, state="open")
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("v0.2.0", [m["title"] for m in gh.milestones])
+        self.assertEqual(gh.writes(), [NEW_MILESTONE])
+        self.assertEqual([m["title"] for m in gh.milestones], ["v0.3.0"])
+        self.assertNotIn("closed milestone", out)
+        self.assertIn("v0.2.0: 1 candidate(s), 0 shipped, 0 tagged now", out)
 
 
 def load_bump_version():

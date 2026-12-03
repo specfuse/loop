@@ -1,12 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0255/T06
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.00
 produces:
   - specfuse/loop/release_milestone.py
   - tests/test_release_milestone.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.35.0
+started_at: 2026-12-03T16:35:53.907937+00:00
+duration_seconds: 73.691
+cost_usd: 0.305485
+input_tokens: 12
+output_tokens: 6787
 ---
 
 # T06 — the dry run previews the milestone changes; nothing shipped creates no milestone

@@ -23,7 +23,7 @@ and it is posted first, so an interrupted run neither skips nor repeats it. Open
 issues left on the milestone are named as slipped, the milestone is closed, and the
 next minor one is opened when no `vX.Y.Z` milestone is open. No call is retried (a
 repeated comment or new milestone would repeat its effect); re-running is safe.
-``--dry-run`` makes read calls only.
+``--dry-run`` makes read calls only and previews the milestone changes.
 
 `.specfuse/release.yml` may set `release_name` and `release_url` (a template with
 `{version}` and `{tag}`); they default to the repository name and its GitHub release
@@ -328,6 +328,53 @@ def create_milestone(runner: Callable, repo: str, title: str, description: str,
     return _write(runner, "POST", f"repos/{repo}/milestones", *fields)
 
 
+def list_milestones(runner: Callable, repo: str) -> list[dict]:
+    return _paged(runner, f"repos/{repo}/milestones?state=all")
+
+
+def needs_milestone(milestone: Optional[dict], shipped: int) -> bool:
+    """Whether the release's own milestone has to be created."""
+    return milestone is None and shipped > 0
+
+
+def needs_close(milestone: Optional[dict]) -> bool:
+    return milestone is not None and milestone.get("state") != "closed"
+
+
+def next_milestone(milestones: list[dict], version: str) -> Optional[str]:
+    """The next minor milestone to open, given the state after the close; else None."""
+    major, minor, _ = version.split(".")
+    following = f"v{major}.{int(minor) + 1}.0"
+    release_open = any(
+        m.get("state") == "open" and MILESTONE_TITLE.fullmatch(m["title"])
+        for m in milestones)
+    # A closed milestone of that title (an old release re-run) cannot be created again.
+    if release_open or any(m["title"] == following for m in milestones):
+        return None
+    return following
+
+
+def preview_milestones(
+    milestones: list[dict], version: str, shipped: int,
+) -> tuple[list[str], list[str]]:
+    """The dry run's milestone lines: (before tagging, after tagging)."""
+    tag = f"v{version}"
+    after_run = [dict(m) for m in milestones]
+    milestone = next((m for m in after_run if m["title"] == tag), None)
+    before, after = [], []
+    if needs_milestone(milestone, shipped):
+        milestone = {"title": tag, "state": "open"}
+        after_run.append(milestone)
+        before.append(f"would create milestone {tag}")
+    if needs_close(milestone):
+        milestone["state"] = "closed"
+        after.append(f"would close milestone {tag}")
+    following = next_milestone(after_run, version)
+    if following:
+        after.append(f"would create milestone {following}")
+    return before, after
+
+
 def shipped_issues(
     runner: Callable, repo: str, found: dict[int, list[str]], prs: list[int],
     released_at: datetime, failures: list[str],
@@ -365,7 +412,7 @@ def tag_issue(
     # A dry run reads comments only where they decide the outcome.
     commented = (on_tag or not dry_run) and has_comment(runner, repo, number, tag)
     if on_tag and commented:
-        print(f"ok #{number}: already on {tag}")
+        print(f"ok #{number}: already on {tag} ({reasons})")
         return False
     verb = "comment on" if on_tag else f"move from {current} to" if current else "tag"
     target = f"#{number}" if on_tag else f"{tag}: #{number}"
@@ -392,13 +439,24 @@ def list_candidates(
     tag = f"v{version}"
     failures: list[str] = []
     listed = 0
-    for number, issue, reasons in shipped_issues(
-            runner, repo, found, prs, released_at, failures):
+    shipped = shipped_issues(runner, repo, found, prs, released_at, failures)
+    before: list[str] = []
+    after: list[str] = []
+    try:
+        before, after = preview_milestones(
+            list_milestones(runner, repo), version, len(shipped))
+    except ApiError as e:
+        failures.append(f"list milestones: {e}")
+    for line in before:
+        print(line)
+    for number, issue, reasons in shipped:
         try:
             listed += tag_issue(
                 runner, repo, tag, ("", ""), None, number, issue, reasons, True)
         except ApiError as e:
             failures.append(f"#{number}: {e}")
+    for line in after:
+        print(line)
     print(f"{tag}: {len(found)} candidate(s), {listed} would be tagged")
     return _report(failures)
 
@@ -413,11 +471,11 @@ def apply_release(
     failures: list[str] = []
     shipped = shipped_issues(runner, repo, found, prs, released_at, failures)
     try:
-        milestones = _paged(runner, f"repos/{repo}/milestones?state=all")
+        milestones = list_milestones(runner, repo)
     except ApiError as e:
         return _report([*failures, f"list milestones: {e}"])
     milestone = next((m for m in milestones if m["title"] == tag), None)
-    if milestone is None and shipped:
+    if needs_milestone(milestone, len(shipped)):
         due_on = released_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
             milestone = create_milestone(
@@ -443,7 +501,7 @@ def apply_release(
                     print(f"slipped #{issue['number']}: still open on {tag}; move it by hand")
         except ApiError as e:
             failures.append(f"open issues on {tag}: {e}")
-        if milestone.get("state") != "closed":
+        if needs_close(milestone):
             try:
                 _write(runner, "PATCH", f"repos/{repo}/milestones/{number}",
                        "-f", "state=closed")
@@ -452,13 +510,8 @@ def apply_release(
             except ApiError as e:
                 failures.append(f"close milestone {tag}: {e}")
 
-    major, minor, _ = version.split(".")
-    following = f"v{major}.{int(minor) + 1}.0"
-    release_open = any(
-        m.get("state") == "open" and MILESTONE_TITLE.fullmatch(m["title"])
-        for m in milestones)
-    # A closed milestone of that title (an old release re-run) cannot be created again.
-    if not release_open and all(m["title"] != following for m in milestones):
+    following = next_milestone(milestones, version)
+    if following:
         try:
             create_milestone(runner, repo, following, f"{name} release after {version}.")
             print(f"created milestone {following}")
