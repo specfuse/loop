@@ -118,6 +118,17 @@ class TestDryRun(GitRepoCase):
         self.assertEqual(code, 0)
         self.assertIn(f"release 0.2.0 ({self.head()[:9]}), since {previous[:9]}", out)
 
+    def test_other_subjects_are_not_release_commits(self):
+        self.commit("chore(release): 0.1.0")
+        previous = self.head()
+        self.commit("chore(release): 0.2.0")
+        release = self.head()
+        self.commit('Revert "chore(release): 0.2.0"')
+        self.commit("chore(release): 0.2.0rc1")
+        code, out, _ = self.run_main(["0.2.0", "--dry-run"], StubRunner({}))
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"release 0.2.0 ({release[:9]}), since {previous[:9]}", out)
+
     def test_lists_fix_issues_and_only_reads(self):
         self.history()
         runner = StubRunner(issues(7, 12, 13, 14, 40))
@@ -155,6 +166,10 @@ class TestDryRun(GitRepoCase):
     def test_malformed_version_exits_2(self):
         self.history()
         self.assert_setup_error("1.2", "is not X.Y.Z")
+
+    def test_version_with_a_suffix_exits_2(self):
+        self.history()
+        self.assert_setup_error("0.2.0x", "is not X.Y.Z")
 
     def test_missing_release_commit_exits_2(self):
         self.history()
@@ -289,6 +304,95 @@ class TestCandidates(GitRepoCase):
         self.assertIn("v0.2.0: 0 candidate(s), 0 would be tagged", out)
         self.assertEqual([c[2] for c in runner.calls], [MILESTONES])
 
+    def test_issue_linked_several_ways_prints_every_reason(self):
+        self.release("0.1.0")
+        self.commit("fix(scope): x (#12) (#40)")
+        self.commit("docs: y\n\ncloses #12")
+        closer = self.head()[:9]
+        self.release("0.2.0")
+        code, out, _ = self.dry_run({**closing(p40=[12]), **issues(12)})
+        self.assertEqual(code, 0, out)
+        self.assertIn(
+            f"would tag v0.2.0: #12 issue 12 ({closer} closes it, fix #40 names it, "
+            "#40 closes it (GitHub))", out.splitlines())
+
+    def test_only_first_parent_commits_are_read(self):
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2026-01-01T12:00:00Z"}):
+            self.commit("chore(release): 0.1.0")
+        previous = self.head()
+        self.git("checkout", "-q", "-b", "main-line")
+        self.git("checkout", "-q", "-b", "side")
+        self.release("0.1.5")
+        self.commit("docs: side\n\ncloses #50")
+        self.git("checkout", "-q", "main-line")
+        self.commit("docs: main\n\ncloses #51")
+        self.git("merge", "-q", "--no-ff", "-m", "merge side", "side")
+        self.release("0.2.0")
+        code, out, runner = self.dry_run(issues(50, 51))
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"since {previous[:9]}", out)
+        self.assertIn("v0.2.0: 1 candidate(s), 1 would be tagged", out)
+        self.assertIn("would tag v0.2.0: #51 ", out)
+        self.assertNotIn("#50", out)
+        self.assertNotIn(f"repos/{REPO}/issues/50", [c[2] for c in runner.calls])
+
+    def test_every_closing_keyword_form_in_any_case(self):
+        words = ("close", "closes", "closed", "fix", "fixes", "fixed",
+                 "resolve", "resolves", "resolved", "Closes", "FIXES")
+        numbers = range(60, 60 + len(words))
+        out = self.candidates_of(
+            "docs: y\n\n" + "\n".join(f"{w} #{n}" for w, n in zip(words, numbers, strict=True)),
+            issues(*numbers))
+        for n in numbers:
+            self.assertIn(f"would tag v0.2.0: #{n} issue {n} ", out)
+
+    def test_keyword_needs_a_whole_word_and_a_hash(self):
+        out = self.candidates_of("docs: y\n\nprefixes #70\nfixes 71 tests", {})
+        self.assertIn("v0.2.0: 0 candidate(s), 0 would be tagged", out)
+
+    def test_fix_subject_links_each_of_its_own_numbers(self):
+        out = self.candidates_of("fix: y (#7) (#9) (#40)", issues(7, 9))
+        for n in (7, 9):
+            self.assertIn(f"would tag v0.2.0: #{n} issue {n} (fix #40 names it)", out)
+
+    def test_every_closing_reference_of_every_pull_request(self):
+        self.release("0.1.0")
+        self.commit("feat: x (#40)")
+        self.commit("feat: z (#41)")
+        self.release("0.2.0")
+        code, out, _ = self.dry_run({**closing(p40=[21, 22], p41=[23]), **issues(21, 22, 23)})
+        self.assertEqual(code, 0, out)
+        for n in (21, 22, 23):
+            self.assertIn(f"would tag v0.2.0: #{n} issue {n} ", out)
+
+    def test_every_work_unit_of_a_feature_reaching_done(self):
+        folder = ".specfuse/features/FEAT-LOOP-2026-0003-z"
+        self.release("0.1.0")
+        self.write(f"{folder}/PLAN.md", feature_id="FEAT-LOOP-2026-0003", status="done")
+        for unit, n in (("01", 26), ("02", 27), ("03", 28)):
+            self.write(f"{folder}/WU-{unit}-a.md", github_issue=n)
+        self.commit("feat: ship")
+        self.release("0.2.0")
+        code, out, _ = self.dry_run(issues(26, 27, 28))
+        self.assertEqual(code, 0, out)
+        for n in (26, 27, 28):
+            self.assertIn(f"would tag v0.2.0: #{n} ", out)
+
+    def test_feature_done_before_under_a_key_is_not_new_under_another(self):
+        old = ".specfuse/features/FEAT-AAA-2026-0004-w"
+        new = ".specfuse/features/FEAT-BBB-2026-0004-w"
+        self.write(f"{old}/PLAN.md", feature_id="FEAT-AAA-2026-0004", status="done",
+                   github_issue=29)
+        self.release("0.1.0")
+        self.git("rm", "-q", f"{old}/PLAN.md")
+        self.write(f"{new}/PLAN.md", feature_id="FEAT-BBB-2026-0004", status="done",
+                   github_issue=29)
+        self.commit("chore: re-key")
+        self.release("0.2.0")
+        code, out, _ = self.dry_run({})
+        self.assertEqual(code, 0, out)
+        self.assertIn("v0.2.0: 0 candidate(s), 0 would be tagged", out)
+
     def assert_eligibility(self, fields: dict, skip_reason: str | None):
         self.release("0.1.0")
         self.commit("docs: y\n\ncloses #30")
@@ -318,6 +422,18 @@ class TestCandidates(GitRepoCase):
         self.assert_eligibility(
             {"state_reason": "completed", "closed_at": "2026-03-01T13:01:00Z"},
             "closed 2026-03-01T13:01:00Z, after the release")
+
+    def test_duplicate_is_skipped(self):
+        self.assert_eligibility({"state_reason": "duplicate"}, "closed as duplicate")
+
+    def test_closed_exactly_an_hour_after_is_listed(self):
+        self.assert_eligibility(
+            {"state_reason": "completed", "closed_at": "2026-03-01T13:00:00Z"}, None)
+
+    def test_closed_a_second_over_an_hour_after_is_skipped(self):
+        self.assert_eligibility(
+            {"state_reason": "completed", "closed_at": "2026-03-01T13:00:01Z"},
+            "closed 2026-03-01T13:00:01Z, after the release")
 
     def test_closed_59_minutes_after_is_listed(self):
         self.assert_eligibility(
@@ -525,6 +641,27 @@ class TestWrites(ReleasedCase):
         for n in (21, 23):
             self.assertEqual(gh.issues[n]["milestone"]["title"], "v0.2.0")
 
+    def test_every_failed_call_is_named(self):
+        self.released(21, 22, 23)
+        gh = FakeGitHub([21, 22, 23])
+        gh.fail.update({posts(21), posts(22)})
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 1)
+        failed = [line for line in out.splitlines() if line.startswith("FAILED ")]
+        self.assertEqual(len(failed), 2, out)
+        self.assertTrue(failed[0].startswith("FAILED #21:"), out)
+        self.assertTrue(failed[1].startswith("FAILED #22:"), out)
+
+    def test_open_pull_request_is_not_slipped(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("v0.2.0", "open")])
+        gh.put_issue(30, "v0.2.0", state="open")
+        gh.put_issue(31, "v0.2.0", state="open", pull_request={})
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertIn("slipped #30: still open on v0.2.0", out)
+        self.assertNotIn("slipped #31", out)
+
     def test_failed_milestone_creation_comments_nothing(self):
         self.released(21)
         gh = FakeGitHub([21])
@@ -579,6 +716,128 @@ class TestWrites(ReleasedCase):
         self.assertEqual([m["title"] for m in gh.milestones], ["v0.3.0"])
         self.assertNotIn("closed milestone", out)
         self.assertIn("v0.2.0: 1 candidate(s), 0 shipped, 0 tagged now", out)
+
+
+class TestFailures(ReleasedCase):
+    def run_failing(self, gh: FakeGitHub, *argv: str) -> list[str]:
+        code, out, err = self.run_main(["0.2.0", *argv], gh)
+        self.assertEqual(code, 1, out + err)
+        return [line for line in out.splitlines() if line.startswith("FAILED ")]
+
+    def assert_named(self, failed: list[str], *names: str):
+        self.assertEqual(len(failed), len(names), failed)
+        for line, name in zip(failed, names, strict=True):
+            self.assertIn(name, line)
+
+    def test_failed_read_does_not_stop_later_candidates(self):
+        self.released(21, 22)
+        gh = FakeGitHub([21, 22])
+        gh.fail.add(("GET", f"repos/{REPO}/issues/21"))
+        self.assert_named(self.run_failing(gh), "#21:")
+        self.assertEqual(gh.issues[22]["milestone"]["title"], "v0.2.0")
+
+    def test_failed_milestone_list_is_named_after_earlier_failures(self):
+        self.released(21, 22)
+        gh = FakeGitHub([21, 22])
+        gh.fail.update({("GET", f"repos/{REPO}/issues/21"),
+                        ("GET", f"repos/{REPO}/milestones")})
+        for argv in ((), ("--dry-run",)):
+            self.assert_named(self.run_failing(gh, *argv), "#21:", "list milestones:")
+
+    def test_failed_milestone_creation_is_named_after_earlier_failures(self):
+        self.released(21, 22)
+        gh = FakeGitHub([21, 22])
+        gh.fail.update({("GET", f"repos/{REPO}/issues/21"), NEW_MILESTONE})
+        self.assert_named(self.run_failing(gh), "#21:", "create milestone v0.2.0:")
+
+    def test_failed_open_issue_list_is_named(self):
+        self.released(21)
+        gh = FakeGitHub([21])
+        gh.fail.add(("GET", f"repos/{REPO}/issues"))
+        self.assert_named(self.run_failing(gh), "open issues on v0.2.0:")
+
+    def test_failed_close_is_named(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("v0.2.0", "open")])
+        gh.fail.add(close_of(1))
+        self.assert_named(self.run_failing(gh), "close milestone v0.2.0:")
+
+    def test_failed_next_milestone_is_named(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("v0.2.0", "open")])
+        gh.fail.add(NEW_MILESTONE)
+        self.assert_named(self.run_failing(gh), "create milestone v0.3.0:")
+
+    def test_no_next_milestone_while_the_release_milestone_stays_open(self):
+        self.released(21)
+        gh = FakeGitHub([21])
+        gh.fail.add(close_of(1))
+        self.assert_named(self.run_failing(gh), "close milestone v0.2.0:")
+        self.assertEqual([m["title"] for m in gh.milestones], ["v0.2.0"])
+
+    def test_failed_comment_read_in_a_dry_run_is_named(self):
+        self.released(21)
+        gh = FakeGitHub(milestones=[("v0.2.0", "closed")])
+        gh.put_issue(21, "v0.2.0")
+        gh.fail.add(("GET", f"repos/{REPO}/issues/21/comments"))
+        self.assert_named(self.run_failing(gh, "--dry-run"), "#21:")
+
+    def test_non_zero_gh_with_a_json_body_is_a_failure(self):
+        self.released(21)
+        gh = FakeGitHub([21])
+
+        def runner(args, check=True):
+            if args[2:4] == ["-X", "PATCH"] and args[4] == patches(21)[1]:
+                return subprocess.CompletedProcess(args, 1, '{"message": "no"}', "gh: no")
+            return gh(args, check=check)
+
+        self.assert_named(self.run_failing(runner), "#21:")
+
+    def test_gh_that_cannot_start_is_named(self):
+        self.released(21)
+
+        def runner(args, check=True):
+            raise FileNotFoundError("gh")
+
+        failed = self.run_failing(runner)
+        self.assertTrue(any("#21:" in line for line in failed), failed)
+
+
+class TestMilestoneEdges(ReleasedCase):
+    def test_every_open_issue_is_slipped(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("v0.2.0", "open")])
+        gh.put_issue(30, "v0.2.0", state="open")
+        gh.put_issue(31, "v0.2.0", state="open")
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        for n in (30, 31):
+            self.assertIn(f"slipped #{n}: still open on v0.2.0", out)
+
+    def test_another_releases_marker_does_not_count_as_commented(self):
+        self.released(21)
+        gh = FakeGitHub(milestones=[("v0.1.0", "closed")])
+        gh.put_issue(21, "v0.1.0")
+        gh.comments[21] = [{"body": "<!-- specfuse-release: v0.1.0 -->"}]
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertIn(posts(21), gh.writes())
+        self.assertIn("<!-- specfuse-release: v0.2.0 -->", gh.comments[21][-1]["body"])
+
+    def test_next_minor_after_a_patch_release_ends_in_zero(self):
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2026-03-01T12:00:00Z"}):
+            self.commit("chore(release): 0.2.2")
+            self.commit("chore(release): 0.2.3")
+        gh = FakeGitHub()
+        code, out, _ = self.run_main(["0.2.3"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([m["title"] for m in gh.milestones], ["v0.3.0"])
+
+    def test_suffixed_title_is_not_an_open_release_milestone(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("v1.0.0-rc", "open")])
+        self.assertEqual(self.run_main(["0.2.0"], gh)[0], 0)
+        self.assertEqual(gh.milestones[-1]["title"], "v0.3.0")
 
 
 def load_bump_version():
@@ -683,8 +942,10 @@ class TestReleaseWorkflow(unittest.TestCase):
     def test_runs_release_milestone_with_the_tag_version(self):
         job = self.job()
         self.assertIn("GH_TOKEN: ${{ github.token }}", job)
-        self.assertIn(
-            'python3 -m specfuse.loop.release_milestone "${GITHUB_REF_NAME#v}"', job)
+        self.assertRegex(
+            job,
+            r'(?m)^        run: python3 -m specfuse\.loop\.release_milestone '
+            r'"\$\{GITHUB_REF_NAME#v\}"$')
 
     def test_this_repository_wording(self):
         self.addCleanup(os.chdir, os.getcwd())

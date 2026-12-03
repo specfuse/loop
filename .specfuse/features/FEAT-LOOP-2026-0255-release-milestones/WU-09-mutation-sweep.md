@@ -1,12 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0255/T09
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 produces:
   - tests/test_release_milestone.py
   - tests/test_feature_tracking.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.35.0
+started_at: 2026-12-03T22:48:33.372913+00:00
+duration_seconds: 1773.548
+cost_usd: 1.007797
+input_tokens: 16
+output_tokens: 10483
 ---
 
 # T09 — close the third close's proof gaps, then sweep for the rest

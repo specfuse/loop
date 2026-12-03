@@ -133,6 +133,32 @@ class FeatureTrackingTest(unittest.TestCase):
         self.assertEqual(gh.of("issue", "edit"),
                          [["gh", "issue", "edit", "42", "--milestone", "v0.36.0"]])
 
+    def test_asks_for_open_milestones_only(self):
+        gh = StubGh(["v0.36.0"])
+        self.run_main(gh)
+        self.assertEqual(
+            gh.of("api"),
+            [["gh", "api", "repos/{owner}/{repo}/milestones?state=open&per_page=100"]])
+
+    def test_suffixed_or_prefixed_titles_are_not_versions(self):
+        gh = StubGh(["v0.1.0-rc", "old v0.2.0", "v0.36.0"])
+        self.run_main(gh)
+        self.assertEqual(gh.of("issue", "edit")[0][-1], "v0.36.0")
+
+    def test_a_later_sections_tracking_line_is_not_reused(self):
+        other = "**Status: planned.**\n\n**Tracking issue.** #7"
+        anchored = ROADMAP.replace("**Status: planned.**", other)
+        bare = anchored.replace('<a id="feat-loop-2026-0901"></a>\n', "")
+        last = ROADMAP.replace("## Notes\n", "## Notes\n\n**Tracking issue.** #7\n")
+        last = last[:last.index('<a id="feat-loop-2026-0901">')] + last[last.index("## Notes"):]
+        for text in (anchored, bare, last):
+            self.roadmap.write_text(text, encoding="utf-8")
+            self.plan.write_text(PLAN, encoding="utf-8")
+            gh = StubGh(["v0.36.0"])
+            self.assertEqual(self.run_main(gh)[0], 0)
+            self.assertEqual(len(gh.of("issue", "create")), 1, text)
+            self.assertIn("github_issue: 42", self.plan.read_text(encoding="utf-8"))
+
     def test_no_open_milestone(self):
         gh = StubGh(["backlog"])
         code, out, _ = self.run_main(gh)
@@ -163,6 +189,30 @@ class FeatureTrackingTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("gh issue edit 42 --milestone v0.36.0", err)
         self.assertIn("**Tracking issue.** #42", err)
+        self.assertEqual((self.roadmap.read_bytes(), self.plan.read_bytes()), before)
+
+    def test_failure_on_a_named_issue_claims_no_creation(self):
+        self.roadmap.write_text(
+            ROADMAP.replace("**Status: active.**",
+                            "**Status: active.**\n\n**Tracking issue.** #7"),
+            encoding="utf-8")
+        before = (self.roadmap.read_bytes(), self.plan.read_bytes())
+        for fail in ("api", "issue edit"):
+            gh = StubGh(["v0.36.0"], fail=fail if fail != "api" else "api ")
+            code, _, err = self.run_main(gh)
+            self.assertEqual(code, 2, fail)
+            self.assertIn("run: gh " + fail.strip(), err)
+            self.assertNotIn("was created", err)
+            self.assertEqual((self.roadmap.read_bytes(), self.plan.read_bytes()), before)
+
+    def test_gh_that_cannot_start_prints_the_command_and_writes_nothing(self):
+        def runner(args, check=True):
+            raise FileNotFoundError("gh")
+
+        before = (self.roadmap.read_bytes(), self.plan.read_bytes())
+        code, _, err = self.run_main(runner)
+        self.assertEqual(code, 2)
+        self.assertIn("run: gh issue create --title", err)
         self.assertEqual((self.roadmap.read_bytes(), self.plan.read_bytes()), before)
 
     def test_no_feature_folder_records_the_line_and_writes_no_plan(self):

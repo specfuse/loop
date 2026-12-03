@@ -14,3 +14,5 @@
 - **FEAT-LOOP-2026-0255/T08**: Added 7 tests (6 in test_release_milestone, 1 in test_feature_tracking) for GATE-01 clauses 1, 2, 6; all pass on HEAD and each fails under its mutation.
 - **FEAT-LOOP-2026-0255/G1-CLOSE**: Rewrote the retrospective for the third close with verdict not_met; all earlier findings are discharged, but wording in clauses 1, 2, 3 and 6 has no test that fails without it, recorded as four entries in FOLLOW-UPS.md.
   - note: The shipped code behaves as the clauses say (probes and reading); all four follow-ups are test-only, and the operator may prefer to fix the grain of "every clause is proven" instead of running another round.
+- **FEAT-LOOP-2026-0255/T09**: Added tests in the two test modules closing
+  - note: RELEASE_SUBJECT matches "chore(release): 0.2.0-rc1" as 0.2.0 (checked by running the regex); left untested, operator's call.
