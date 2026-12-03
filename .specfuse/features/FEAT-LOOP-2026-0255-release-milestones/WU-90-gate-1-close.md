@@ -1,10 +1,14 @@
 ---
 id: FEAT-LOOP-2026-0255/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
+judge_edit_acknowledged:
+  paths:
+    - .github/workflows/release.yml
+  reason: "This is the desired solution I am looking for"
 ---
 
 # G1-CLOSE — terminal close
