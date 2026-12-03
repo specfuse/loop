@@ -228,3 +228,45 @@
 - **criterion:** `python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -b` passes, and
 - **state:** `unverified`
 - **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T09#1
+
+- **criterion:** **#3714:** a test with one issue linked in two or more ways asserts its whole line with every
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T09#2
+
+- **criterion:** **#3715:** a test history with a merged side branch carrying `closes #N` and a
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T09#3
+
+- **criterion:** **#3716:** a test with two failing GitHub calls asserts both `FAILED` lines and exit 1 (fails
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T09#4
+
+- **criterion:** **#3717:** a test asserts the milestone list `feature_tracking` asks for is `state=open`, or the
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T09#5
+
+- **criterion:** **Sweep.** After 1–4, make your own pass over both modules: for every sentence of clauses 1–6
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T09#6
+
+- **criterion:** Final row count in the RESULT table: every clause-breaking substitution caught.
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T09#7
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -b` passes, and the
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
