@@ -152,6 +152,8 @@ NON_JUDGE_MODULES = {
         "arm/close/merge judge path — T02/T03 own the lint that reads it",
     "driver_edit.py": "applies operator edits to a feature folder",
     "escalation.py": "renders and files needs-human records after a halt",
+    "feature_tracking.py": "creates a feature's tracking issue and puts it on "
+        "the open release milestone; changes no verdict",
     "events_stats.py": "aggregates the event trail for reporting",
     "gh_backend.py": "GitHub side effects for a decision already taken",
     "gh_features.py": "reads GitHub feature issues; supplies input, judges none",
@@ -179,6 +181,8 @@ NON_JUDGE_MODULES = {
         "read by no gate, merge, arm or close verdict. Distinct from "
         "`triage.py`, which judges: the bug lane's provenance guardrail reads "
         "ITS marker, and nothing reads this one",
+    "release_milestone.py": "puts a published release's shipped issues on its "
+        "milestone; runs after publish, changes no verdict",
     "replay_spin.py": "read-only diagnostic; re-parses recorded attempt notes "
         "to report what the current parser would have said, and grants no verdict",
     "scaffold.py": "writes scaffold files into a target project",
