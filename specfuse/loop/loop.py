@@ -3472,6 +3472,66 @@ def ensure_base_ref(base: str) -> None:
     )
 
 
+def freshen_base(base: str) -> str:
+    """The ref to cut or sync a feature branch from: *base*, or origin's newer copy (#3686).
+
+    `ensure_base_ref` returns as soon as *base* resolves locally, and a local
+    default branch that lags origin is the normal state when it is checked out
+    in another worktree or simply not pulled. A branch cut from it runs, and is
+    reviewed, on a stale base, and the staleness check that compares against
+    the same local ref cannot see it.
+
+    When *base* is a local branch and origin has one of the same name, fetch it
+    and compare:
+
+    * the same commit: *base*;
+    * local is behind origin: `origin/<base>`, said in one line;
+    * local holds commits origin lacks: *base*, with a WARNING, since those
+      commits may be what the feature needs;
+    * the fetch fails (offline, auth): *base*, with a WARNING naming git's
+      error -- a stale base is worse than a fresh one but not worth a halt.
+
+    Anything else (no origin, a tag, a SHA, a local-only branch) is returned
+    unchanged without a network call.
+    """
+    def _ok(*args: str) -> bool:
+        return subprocess.run(
+            ["git", *args], capture_output=True, text=True, check=False,
+        ).returncode == 0
+
+    if not (_ok("show-ref", "--verify", "--quiet", f"refs/heads/{base}")
+            and _ok("remote", "get-url", "origin")):
+        return base
+    try:
+        fetched = subprocess.run(
+            ["git", "fetch", "--quiet", "origin", base],
+            capture_output=True, text=True, check=False, timeout=120,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+        err = (fetched.stderr.strip() or fetched.stdout.strip()
+               or f"exit {fetched.returncode}")
+        failed = fetched.returncode != 0
+    except subprocess.TimeoutExpired:
+        failed, err = True, "timed out after 120s"
+    if failed:
+        if "couldn't find remote ref" in err:
+            return base  # origin has no such branch: nothing fresher to use
+        print(f"WARNING: could not fetch '{base}' from origin ({err}); using the "
+              f"local '{base}', which may be behind origin.")
+        return base
+    remote = f"origin/{base}"
+    if not _ok("rev-parse", "--verify", "--quiet", f"refs/remotes/{remote}"):
+        return base
+    if git("rev-parse", base) == git("rev-parse", remote):
+        return base
+    if _ok("merge-base", "--is-ancestor", base, remote):
+        print(f"Local '{base}' is behind '{remote}'; using '{remote}' as the base.")
+        return remote
+    print(f"WARNING: local '{base}' has commits that '{remote}' does not; using "
+          f"the local '{base}' as the base. Push or drop them if that is wrong.")
+    return base
+
+
 # Paths the scaffold overlay owns — auto_sync writes these on upgrade. They are
 # the driver's, not the user's edits: they may carry onto a feature branch and
 # are folded into the --prepare scaffold commit. Mirrors scaffold.py's versioned
@@ -3876,6 +3936,7 @@ def ensure_feature_branch(feat_fm: dict, feature_dir: "Path | None" = None) -> N
     base = resolve_base(feat_fm)
     if base:
         ensure_base_ref(base)
+        base = freshen_base(base)
     else:
         base = current
     exists = subprocess.run(
@@ -4022,7 +4083,10 @@ def ensure_feature_branch(feat_fm: dict, feature_dir: "Path | None" = None) -> N
                 + f". Refusing to carry them onto new branch '{branch}'. "
                 "Commit or stash them first, then re-run."
             )
-        _checked_checkout(["checkout", "-B", branch, base], f"create of branch '{branch}'")
+        # --no-track: cut from `origin/<base>`, git would otherwise make the
+        # base the branch's upstream, and a bare push would land on it.
+        _checked_checkout(["checkout", "--no-track", "-B", branch, base],
+                          f"create of branch '{branch}'")
         print(f"Created feature branch '{branch}' from '{base}'.")
 
 
