@@ -77,9 +77,9 @@ class RegressionRule(unittest.TestCase):
         self.assertEqual(out, [])
         out, _ = _run(rows, reference=_ELAPSED)
         self.assertEqual(len(out), 1)
-        self.assertEqual(out[0].failure_signature, "v2:401")
+        self.assertEqual(out[0].failure_signature, "401")
 
-    def test_one_finding_per_code_per_version(self):
+    def test_one_finding_per_code_across_versions(self):  # #3692
         rows = [
             _agg(40, 100, 1, 100, version="v2", code="401"),
             _agg(40, 100, 1, 100, version="v2", code="403"),
@@ -87,7 +87,7 @@ class RegressionRule(unittest.TestCase):
         ]
         out, _ = _run(rows, codes=("401", "403"))
         self.assertEqual(
-            sorted(a.failure_signature for a in out), ["v2:401", "v2:403", "v3:401"]
+            sorted(a.failure_signature for a in out), ["401", "403"]
         )
 
 
@@ -123,7 +123,7 @@ class DefaultCodes(unittest.TestCase):
             _agg(40, 100, 1, 100, code="403"),
         ]
         out, _ = _run(rows, codes=None)
-        self.assertEqual([a.failure_signature for a in out], ["v2:403"])
+        self.assertEqual([a.failure_signature for a in out], ["403"])
 
     def test_configured_codes_replace_the_default(self):
         _, transport = _run([], codes=("401",))
