@@ -4,160 +4,147 @@
 
 ## Verdict
 
-`not_met` (advisory). The three findings of the first close are discharged, and all 53 tests of
-the gate's oracle pass. `GATE-01.md` also says every clause is proven by a test class. This close
-removed behaviour from temporary copies of the code, one piece at a time, and found sentences of
-clauses 1 and 2 that can be removed with no test failing. Probes show the shipped code behaves as
-those sentences say, so the gap is in the proof. `FOLLOW-UPS.md` has one entry per clause.
+`not_met` (advisory). The findings of both earlier closes are discharged, all 60 tests of the
+gate's oracle pass, and no test is skipped. `GATE-01.md` also says every clause is proven by a test
+class. This close made 90 substitutions in temporary copies of the code, a wider set than the
+second close tried, and found wording in clauses 1, 2, 3 and 6 that can be broken with no test
+failing. Probes and reading show the shipped code behaves as that wording says. The gap is in the
+proof, not in behaviour. `FOLLOW-UPS.md` has one entry per clause. The second close's probe did
+not try these substitutions, so they are not new defects introduced since.
 
 ## Measurements
 
-All lines below were run in this close (the second close of the gate) unless marked otherwise. No
-git command was typed; the tests and probes run git themselves, in temporary repositories or
-read-only on this checkout. Probe scripts and mutated copies lived under `$TMPDIR`. No source or
-test file in the checkout was edited.
+All lines below were run in this close (the third close of the gate) unless marked otherwise. No
+git command was typed; the tests and probes run git themselves, in temporary repositories. Probe
+scripts and mutated copies lived under `$TMPDIR`. No source or test file in the checkout was
+edited.
 
-carried forward: 0 criteria, re-measured: 28
+carried forward: 0 criteria, re-measured: 36
+
+For T01#1, T02#1, T03#1, T04#1, T05#1, T06#1 and T07#1 only the "passes" half was re-measured; see
+`## What the loop did NOT verify`.
 
 ### feature_oracle: PASS
 
 `python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -v -b`: exit 0,
-`Ran 53 tests`, `OK`, none reported skipped.
+`Ran 60 tests`, `OK`, none reported skipped.
 
 ### Other oracles
 
 | Command | Result |
 |---|---|
-| `python3 -m unittest tests.test_release_milestone tests.test_changelog_release_wiring tests.test_version_consistency tests.test_judge_path_registry -b` | exit 0, `Ran 75 tests`, `OK` |
-| `grep -nE "unittest\.skip\|skipTest\|skipIf\|skipUnless\|@skip" tests/test_release_milestone.py tests/test_feature_tracking.py` | exit 1, no output: no skip survives in either file |
+| `python3 -m unittest tests.test_release_milestone tests.test_changelog_release_wiring tests.test_version_consistency tests.test_judge_path_registry -b` | exit 0, `Ran 81 tests`, `OK` |
+| `grep -nE "unittest\.skip\|skipTest\|skipIf\|skipUnless\|@skip\|expectedFailure" tests/test_release_milestone.py tests/test_feature_tracking.py` | exit 1, no output: no skip survives in either file |
 | `diff plugins/specfuse/skills/<s>/SKILL.md .specfuse/skills/<s>/SKILL.md` for `pick-feature`, `draft-feature` | exit 0 each |
-| `bats tests/sync_scaffold.bats tests/sync_scaffold_symlinks.bats` | first run exit 1: `mktemp: mkdtemp failed ... Operation not permitted` (session sandbox). Re-run with a `mktemp` shim on `PATH` that creates under `$TMPDIR`: exit 0, 27 of 27 `ok` |
+| `bats tests/sync_scaffold.bats tests/sync_scaffold_symlinks.bats` | first run exit 1: `mktemp: mkdtemp failed ... Operation not permitted` (session sandbox). Re-run with a `mktemp` shim on `PATH` that creates under `$TMPDIR`: exit 0, 27 `ok`, no `not ok` |
 | `python3 -S -m specfuse.loop.release_milestone 1.2` (no site-packages, as the CI job installs nothing) | exit 2, `version '1.2' is not X.Y.Z` |
+| `load_bump_version().load_release_config(Path.cwd())` and `release_milestone.wording(...)` on this repository's `.specfuse/release.yml` | exit 0: `tag_prefix` `v`, 4 version sources; `specfuse-loop` and the PyPI template |
 | `python3 -m specfuse.loop.changelog_fragments check` | exit 0 |
+| `python3 .specfuse/scripts/lint_plan.py <feature dir>` | exit 0, one warning (36 acceptance criteria in the gate, above 20) |
+
+`python3 -m specfuse.loop.loop --show-narrow FEAT-LOOP-2026-0255/G1-CLOSE` printed nothing, exit 0.
+The `doc` gate `artifact-changed` is a git command and was left to the driver.
 
 The full suite and the other `tier: broad` gates were not run by this session. Quoted from
-`events.jsonl`: the driver's broad run at 16:47, after T06 and T07, was green (`tests` 582.5 s,
-`coverage` ok).
+`events.jsonl`: the driver's broad run at 17:07, after T08, was green (`tests` 520.9 s, all other
+broad gates ok).
 
-### Red before, green after
+### Mutation probe: breaking behaviour in a temporary copy
 
-The new tests of this round were run against the driver's pinned build `fc473a5` (taken before
-T06 and T07), copied with the current tests into a temporary directory.
+Each probe is one text substitution in a copy of the tree, followed by both test modules of the
+oracle. The copy is not a git repository, so a `git` shim on `PATH` answered
+`rev-parse --show-toplevel` for the copy's root only. With it the unmodified copy had no failing
+test (the first pass without the shim had one, `test_this_repository_wording`; its two
+substitutions were repeated with the shim and are caught).
 
-| Test | On `fc473a5` | On the checkout |
+90 substitutions: 83 caught, 7 not caught.
+
+**T08's tests, each under the mutation its criterion names:**
+
+| T08 criterion | Substitution | Newly failing test |
 |---|---|---|
-| `TestWrites.test_dry_run_previews_milestone_changes` | FAIL | ok |
-| `TestWrites.test_dry_run_already_tagged_line_has_reasons` | FAIL | ok |
-| `TestWrites.test_nothing_shipped_creates_no_release_milestone` | ok (pins existing behaviour) | ok |
-| `FeatureTrackingTest.test_wrapped_status_paragraph_stays_whole` | FAIL | ok |
+| 1 | `elif m.group(1) != version:` to `else:` | `test_since_skips_an_earlier_commit_of_the_same_version` |
+| 2 | drop ` ({reasons})` from the `skip` line | `test_skip_line_names_why_and_reasons` |
+| 3 | scan closing keywords in the body only | `test_closing_keyword_in_subject` |
+| 4 | remove the `fix(?:e[sd])?` alternative; remove `resolve[sd]?` | `test_fix_and_resolve_keywords`, both |
+| 5 | `if FIX_SUBJECT.match(subject):` to `if True:` | `test_bare_reference_in_non_fix_subject_is_not_a_link` |
+| 6 | `refs[:-1] if pr else refs` to `refs[:-1]` | `test_fix_subject_without_trailing_pr_links_its_issue` |
+| 7 | none named in the criterion | `test_no_feature_folder_records_the_line_and_writes_no_plan` passes on the checkout |
 
-Against pinned build `f2f7599` (before T01), both test modules fail to import: neither new module
-exists there.
+T08#8: the oracle passes, and the unit's `files_touched` in `events.jsonl` lists the two test
+files plus the driver's own two feature-folder files.
 
-### Probe: removing behaviour from a temporary copy
+**Not caught:**
 
-Each row is one text substitution in a copy of the tree, followed by both test modules of the
-oracle. The copy is not a git repository, so `test_this_repository_wording` errors there before
-any substitution; a row counts as "caught" only when some other test newly fails.
-
-| Behaviour removed | Clause | Result |
+| Substitution | Clause | Wording it breaks |
 |---|---|---|
-| previous release commit must have a different version | 1 | **not caught** |
-| reasons on a `skip #N:` line | 1 | **not caught** |
-| closing keyword read from the subject (body only left) | 2 | **not caught** |
-| `fixes` keyword forms | 2 | **not caught** |
-| `resolves` keyword forms | 2 | **not caught** |
-| the `fix(...)` restriction on a subject's own `(#N)` (a bare `(#N)` in any subject then counts) | 2 | **not caught** |
-| own `(#N)` of a fix subject with no trailing PR number (last reference dropped) | 2 | **not caught** |
-| tolerance of a feature with no `PLAN.md` yet | 6 | **not caught** |
-| named release-commit shape; dry run writing nothing | 1 | caught |
-| fix subject excluding the trailing PR; already-done-at-previous; work-unit `github_issue`; skipping a pull request; skipping not-completed | 2 | caught |
-| comment marker check; next milestone only when none open; exit 1 | 3 | caught |
-| `{tag}` placeholder; default URL | 4 | caught |
-| `needs: publish` | 5 | caught |
-| "no open milestone" message; reuse of a named tracking issue; the `pick-feature` step in the scaffold copy | 6 | caught |
+| print only the first reason of a candidate | 1 | "with the reasons it is linked" |
+| drop `--first-parent` from the range log in `collect` | 2 | "a first-parent commit in the range links it" |
+| drop `--first-parent` from the previous-release search in `_history` | 1, 2 | the range is defined on first-parent history |
+| print only the first failure | 3 | "1 when a GitHub call failed (each named)" |
+| list open pull requests on the milestone as slipped too | 3 | "open issues on the milestone are printed as slipped" |
+| query `milestones?state=all` in `feature_tracking` | 6 | "the lowest-versioned open `vX.Y.Z` milestone" |
+| let a commit's closing keyword name its own trailing PR | none | no clause sentence states this; a pull request is skipped by eligibility anyway. No follow-up |
 
-The `fix(...)` row is not caught because the only non-fix subject with a reference in the tests,
-`docs(roadmap): y (#13)`, carries it as the trailing PR number, which is excluded anyway. The
-first close recorded this sentence as proven by `TestDryRun`; that was wrong.
+**Caught**, by clause: the different-version rule, the named release-commit shape, the range end,
+reasons on `would`, `skip` and `ok` lines, the three preview lines, one line per shipped issue and
+the dry run writing nothing (1); each of the four links, each keyword form, the `fix` restriction,
+the trailing-PR exclusion, the done-status and already-done rules, unkeyed comparison and each
+eligibility rule (2); milestone creation, its condition and due date, comment link, marker, order
+and single posting, the moved-from text, slipped, close, next milestone and its conditions, exit
+codes 1 and 2 (3); name, URL, both placeholders, both defaults and this repository's file (4);
+`needs`, `issues: write`, full history and the command (5); reuse, lowest numeric version,
+milestone edit, "none open" message, both file writes and their placement, exit 2, the printed
+command, writing nothing on failure and both skill steps (6).
 
 ### Probe: the behaviour behind the rows not caught
 
-Temporary repository, stub GitHub, unmodified code:
+Temporary repository and stub GitHub through the test classes, unmodified code:
 
-- history `0.1.0`, ..., `chore(release): 0.2.0`, one commit, `chore(release): widget 0.2.0 (#60)`:
-  the previous release found for `0.2.0` is `0.1.0`.
-- subjects `docs: a closes #21`, `docs: b fixes #22`, `docs: c Resolved: #23`: all three are
-  candidates. `docs: see (#50) later (#51)`: #50 is not. `fix: no pr (#24) here`: #24 is.
-- an open #21 prints `skip #21: still open (73d639f02 closes it)`.
-- `feature_tracking` with the feature's `PLAN.md` removed: exit 0, the tracking line is written,
-  no `PLAN.md` is created.
-
-### Probe: this repository's real history, 0.35.0, git links only
-
-`release_range("0.35.0", "HEAD")` and `collect()` on this checkout, no GitHub call: range
-`33342bf9c..a6c65af12`, 11 trailing PR numbers, linked issues #3638, #3639, #3653, #3656, #3657,
-#3661, #3666 (via `FEAT-LOOP-2026-0105 done`), #3668, #3674. That is the seven issues of
-PLAN.md's post-merge checklist, plus #3638 (named there) and #3653 (not named there). Neither
-extra was checked against GitHub. `wording()` returned `specfuse-loop` and the PyPI template, and
-`scripts/bump_version.py`'s `load_release_config` on this repository's file returned
-`tag_prefix='v'` and 4 version sources.
-
-### Probe: dry run against real run, stub GitHub
-
-With #21 already tagged on an open `v0.2.0` and #22 untagged, the dry run (exit 0, 0 writes)
-printed `ok #21: already on v0.2.0 (b07e3db5b closes it)`, `would tag v0.2.0: #22 ...`,
-`would close milestone v0.2.0`, `would create milestone v0.3.0`. The real run on the same state
-(exit 0, 4 writes) did those things. With both candidates open, the dry run announced only
-`would create milestone v0.3.0`, and the real run made only that write.
-
-### Probe: `feature_tracking` on copies of this repository's roadmap
-
-25 detail sections; 24 have no tracking line yet and were each run with a stub `gh` (the other
-already names one). 6 have a status paragraph over several lines. All 24 exited 0 and no
-paragraph was split. In one, `FEAT-LOOP-2026-0019`, the next section's anchor follows the status
-paragraph with no blank line, so the inserted line sits directly above that anchor.
+- a merged side branch holding `chore(release): 0.1.5` and `closes #50`, with `closes #51` on the
+  main line: the dry run for `0.2.0` lists #51 only, and the side release commit is not taken as
+  the previous release (the range starts at `0.1.0`; #51 alone is listed).
+- #12 linked three ways prints
+  `would tag v0.2.0: #12 issue 12 (<sha> closes it, fix #40 names it, #40 closes it (GitHub))`.
+- two failing comment posts: exit 1, two `FAILED` lines, #21 and #22.
+- an open issue #30 and an open pull request #31 on the milestone: only #30 is printed as slipped.
+- `feature_tracking` calls `gh api repos/{owner}/{repo}/milestones?state=open&per_page=100`.
 
 ## Definition of done, clause by clause
 
-| Clause | Test class | First close's finding | Result |
+| Clause | Test class | Earlier findings | Result |
 |---|---|---|---|
-| 1. Dry run | `TestDryRun`; `TestWrites` (`test_dry_run_*`) | #3709, **discharged** by `test_dry_run_previews_milestone_changes` and `test_dry_run_already_tagged_line_has_reasons` | **Not met:** "with a different version" and the reasons on skipped candidates' lines have no test |
-| 2. Candidates | `TestCandidates`; `TestDryRun.test_lists_fix_issues_and_only_reads` | none | **Not met:** keyword in the subject, the `fixes` and `resolves` forms, and the bare `(#N)` exclusion have no test that would fail without them |
-| 3. Writes | `TestWrites`; exit 2 by `TestDryRun` | #3710, **discharged** by `test_nothing_shipped_creates_no_release_milestone`, against the wording narrowed by PLAN.md decision 10 | Proven. A closed milestone already titled `vX.(Y+1).0` is not recreated (`test_existing_closed_next_milestone_is_not_recreated`) |
-| 4. Per-repository wording | `TestWording`; `TestReleaseWorkflow.test_this_repository_wording` | none | Proven. Reading applied: the comment names and links, the milestone description names only (T03's body gives that text). `test_bump_version_reads_the_file_unchanged` uses a fixture file; the real file was read by the probe above |
+| 1. Dry run | `TestDryRun`; `TestWrites` (`test_dry_run_*`); `TestCandidates.test_skip_line_names_why_and_reasons` | First close #3709, **discharged** by `test_dry_run_previews_milestone_changes` and `test_dry_run_already_tagged_line_has_reasons`. Second close #3712, **discharged** by `test_since_skips_an_earlier_commit_of_the_same_version` and the skip-line test | **Not met:** printing all of a candidate's reasons has no test |
+| 2. Candidates | `TestCandidates`; `TestDryRun.test_lists_fix_issues_and_only_reads` | First close: none. Second close #3713, **discharged** by the keyword-in-subject, `fixes`/`resolves`, bare-reference and no-trailing-PR tests | **Not met:** "first-parent" has no test |
+| 3. Writes | `TestWrites`; exit 2 by `TestDryRun` | First close #3710, **discharged** by `test_nothing_shipped_creates_no_release_milestone`, against the wording narrowed by PLAN.md decision 10. Second close: none | **Not met:** "each named" (with two or more failures) and slipped meaning issues only have no test |
+| 4. Per-repository wording | `TestWording`; `TestReleaseWorkflow.test_this_repository_wording` | none | Proven. Reading applied: the comment names and links, the milestone description names only. `test_bump_version_reads_the_file_unchanged` uses a fixture file; the real file was read by the command above |
 | 5. Release workflow | `TestReleaseWorkflow` | none | Proven, by reading the workflow as text. Not run on GitHub |
-| 6. Feature tracking | `FeatureTrackingTest`; `SkillStepsTest` | #3711, **discharged** by `SkillStepsTest` (both skills, both copies) and `test_wrapped_status_paragraph_stays_whole` | Proven. `SkillStepsTest` asserts the skill text, not a session following it. No test covers a feature with no `PLAN.md` ("when it exists"); the probe above does |
+| 6. Feature tracking | `FeatureTrackingTest`; `SkillStepsTest` | First close #3711, **discharged** by `SkillStepsTest` and `test_wrapped_status_paragraph_stays_whole`. Second close: the optional no-`PLAN.md` case is now `test_no_feature_folder_records_the_line_and_writes_no_plan` | **Not met:** "open" in the milestone choice has no test (the stub returns its list whatever the query asks) |
 
-Reading applied to clause 2, as in the first close: "PLAN.md (or one of its work units)" means the
-feature is done when `PLAN.md` is, and work units contribute `github_issue`. A work unit reaching
-`done` alone yields nothing.
+Reading applied to clause 2, as in both earlier closes: "PLAN.md (or one of its work units)" means
+the feature is done when `PLAN.md` is, and work units contribute `github_issue`.
 
 **No `unittest.skip` survives** in `tests/test_release_milestone.py` or
 `tests/test_feature_tracking.py` (grep above, exit 1).
 
 One unit criterion was met differently from its wording: T06#3 allows existing tests to change
 only for the reasons suffix, and T06's note in `PROGRESS.md` records that three older dry-run
-tests also needed their expected call lists updated, because the dry run now reads milestones.
+tests also needed their expected call lists updated.
 
 ## What happened
 
-- T01 needed two attempts. The gate's `feature_oracle` names `tests/test_feature_tracking.py`,
-  which only T05 creates; attempt 1 failed on that import, and attempt 2 added a skipped
-  placeholder that T05 replaced.
-- First broad run, 14:10, red: `test_no_module_is_unclassified` because neither new module was
-  classified. Both now sit in the non-judge list of `specfuse/loop/arm_eval.py`.
-- Second broad run, 14:27, red: `tests` ran 900.1 s, which matches the 900 s cap. The third run,
-  14:40, was green. Why the second was slow is not established.
+- T01 needed two attempts: the gate's `feature_oracle` names a test module only T05 creates.
+- Two broad runs were red (14:10, a module classification missing; 14:27, `tests` ran 900.1 s,
+  matching the 900 s cap, cause of the slowness not established). The later ones were green.
 - The first close was halted by `judge_editing_terminal` because T04 edits
-  `.github/workflows/release.yml`; the operator acknowledged it. PLAN.md decision 9 had said the
-  feature edits no judge-path surface.
-- The first close and the judge both said `not_met`; follow-ups #3709, #3710 and #3711 were
-  filed. T06 and T07 each passed on one attempt, and the fourth broad run, 16:47, was green.
+  `.github/workflows/release.yml`; the operator acknowledged it.
+- First close and judge: `not_met`, follow-ups #3709, #3710, #3711; T06 and T07 did the work.
+- Second close and judge: `not_met`, follow-ups #3712, #3713; T08 added tests only.
+- This close widened the mutation set and found further untested wording.
 
 ## Cost analysis
 
-Actuals are `attempt_outcome.cost_usd` summed per unit from `events.jsonl`; the judge's figure is
+Actuals are `attempt_outcome.cost_usd` summed per unit from `events.jsonl`; judge figures are
 `judged.judge_cost_usd`.
 
 | Unit | Planned USD | Actual USD | Actual / planned | Attempts |
@@ -169,14 +156,18 @@ Actuals are `attempt_outcome.cost_usd` summed per unit from `events.jsonl`; the 
 | T05 | 3.00 | 0.39 | 13% | 1 |
 | T06 | 2.00 | 0.31 | 15% | 1 |
 | T07 | 2.00 | 0.16 | 8% | 1 |
-| Implementation total | 18.00 | 2.72 | 15% | 8 |
+| T08 | 2.00 | 0.32 | 16% | 1 |
+| Implementation total | 20.00 | 3.04 | 15% | 9 |
 | G1-CLOSE, first run | 5.00 | 1.55 | 31% | 1 |
 | Terminal judge, first run | none | 0.39 | - | 1 |
+| G1-CLOSE, second run | (same 5.00 line) | 1.40 | - | 1 |
+| Terminal judge, second run | none | 0.35 | - | 1 |
 | G1-CLOSE, this run | (same 5.00 line) | not yet recorded | - | in progress |
-| Total recorded | 23.00 | 4.66 | 20% so far | |
+| Total recorded | 25.00 | 6.75 | 27% so far | |
 
-`PLAN.md`'s `planned_cost_usd: 19.00` predates T06 and T07; the unit lines now add to 23.00. The
-broad runs record durations, not dollars. Implementation estimates were about six times actuals.
+The two recorded closes cost 2.96, 59% of the 5.00 close line, before this run. Closes and judges
+together (3.71) already exceed the implementation spend (3.04). The total is within the gate's
+`cost_budget_usd: 28.00`. Broad runs record durations, not dollars.
 
 ### Failure-class breakdown
 
@@ -184,13 +175,15 @@ broad runs record durations, not dollars. Implementation estimates were about si
 |---|---|---|---|
 | T01 first | `failed` | `other` | `feature_oracle` could not load `tests.test_feature_tracking`, a module a later unit creates |
 
-The two red broad runs are gate-level events, not unit attempts.
+The two red broad runs are gate-level events, not unit attempts. The two `not_met` verdicts are
+recorded as passed close attempts.
 
 ## Consumer-visible contract changes
 
 Pending human acknowledgment. Each item has a `changelog.d/` fragment tracing to
-`FEAT-LOOP-2026-0255`, written by the first close with `changelog_fragments add`. T06 and T07
-change only behaviour of these same unreleased items, so no fragment was added.
+`FEAT-LOOP-2026-0255`, written by the first close with `changelog_fragments add`; all five are
+present. T06 and T07 changed only behaviour of these unreleased items and T08 only tests, so no
+fragment was added.
 
 1. **Added:** module `specfuse.loop.release_milestone` (`X.Y.Z`, `--dry-run`, `--from`,
    `--repo`; exit 0, 1, 2). It writes comments and milestones on GitHub.
@@ -205,12 +198,11 @@ change only behaviour of these same unreleased items, so no fragment was added.
 
 - **Whether `gh api` accepts the exact GraphQL, POST and PATCH argument shapes** the stub runner
   recorded. No unit called GitHub. The same holds for `feature_tracking`'s `gh issue create`,
-  `gh issue edit --milestone` and the `{owner}/{repo}` milestone list. One doubt from reading the
-  code: every trailing `(#M)` is queried as a pull request, up to 40 per query, and a failed query
-  loses that whole group's closing references (exit 1). If GitHub answers a non-PR number with an
-  error, one such subject would do that. See PLAN.md's post-merge checklist, "Read-only live
-  check" (reads) and "The first release after merge" (writes). Neither line covers
-  `feature_tracking`'s calls.
+  `gh issue edit --milestone` and milestone list. One doubt from reading the code: every trailing
+  `(#M)` is queried as a pull request, up to 40 per query, and a failed query loses that group's
+  closing references (exit 1). If GitHub answers a non-PR number with an error, one such subject
+  would do that. See PLAN.md's post-merge checklist, "Read-only live check" (reads) and "The first
+  release after merge" (writes). Neither line covers `feature_tracking`'s calls.
 - **Whether the `tag-milestone` job runs green on a real tag**, including whether its permissions
   suffice to create milestones and comment. See PLAN.md's post-merge checklist, "The first release
   after merge".
@@ -218,10 +210,12 @@ change only behaviour of these same unreleased items, so no fragment was added.
   compare the ported rules against it. See PLAN.md's post-merge checklist, "Generator".
 - **`/pick-feature` and `/draft-feature` followed in a live session.** `SkillStepsTest` reads the
   text only. No checklist line.
+- **This repository's real history.** The second close's git-only probe of 0.35.0 was not re-run.
 - **Backfill of past releases** is out of scope (PLAN.md decision 8) and has no checklist line.
-- **The red-before half of T02#1, T03#1 and T04#1** was not re-run; no pinned build of the tree
-  just before those units was used. All `GATE-01-CRITERIA.md` entries are left as the driver wrote
-  them.
+- **The "fails before" half** of T01#1, T02#1, T03#1, T04#1, T05#1, T06#1 and T07#1 was not
+  re-run in this close. All `GATE-01-CRITERIA.md` entries are left as the driver wrote them.
+- **Completeness of the mutation set.** The 90 substitutions were chosen by reading the clauses;
+  they do not show that no other wording is untested.
 
 ## Lessons
 

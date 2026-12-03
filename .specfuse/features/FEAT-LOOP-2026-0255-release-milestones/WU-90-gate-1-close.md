@@ -1,14 +1,24 @@
 ---
 id: FEAT-LOOP-2026-0255/G1-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 auto_close_disabled: true
 judge_edit_acknowledged:
   paths:
     - .github/workflows/release.yml
   reason: "This is the desired solution I am looking for"
+model: sonnet
+effort: high
+gate_set: plannext
+driver_version: 0.35.0
+started_at: 2026-12-03T17:07:49.089435+00:00
+verdict: not_met
+duration_seconds: 1158.416
+cost_usd: 0.985616
+input_tokens: 32
+output_tokens: 29971
 ---
 
 # G1-CLOSE — terminal close

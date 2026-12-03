@@ -23,3 +23,11 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   sentences is proven: a negative rule ("X is not one") can pass because another rule already
   excludes the fixture. Removing each stated behaviour from a temporary copy and re-running the
   oracle finds these in seconds; do it in the first close, so one follow-up round gets them all.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] A mutation probe gets "them all" only if it is built from every
+  qualifier in each clause ("first-parent", "open", "each", "all reasons"), not only from every
+  rule. Here a third close still found untested qualifiers after two rounds of follow-ups.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] A stub that returns the same data whatever the query asks cannot
+  prove a filter in the query; assert the recorded call, or have the stub apply the filter.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] A definition of done saying "every clause is proven by a test"
+  has no stopping point unless it says at what grain. State the grain (per clause, or per
+  qualifier) when drafting the gate.
