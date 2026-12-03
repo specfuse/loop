@@ -180,3 +180,51 @@
 - **criterion:** `python3 -m unittest tests.test_feature_tracking -b` passes.
 - **state:** `unverified`
 - **covers:** specfuse/loop/feature_tracking.py, tests/test_feature_tracking.py
+
+### T08#1
+
+- **criterion:** `TestDryRun`: a history with two release commits of the same version before the one being
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T08#2
+
+- **criterion:** `TestDryRun` or `TestCandidates`: asserts a whole `skip #N: <why> (<reasons>)` line. Mutation:
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T08#3
+
+- **criterion:** `TestCandidates`: a closing keyword in a commit **subject** (not body) links its issue.
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T08#4
+
+- **criterion:** `TestCandidates`: `fixes #N` and `resolves #N` (and `fixed`/`resolved`) each link their issue.
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T08#5
+
+- **criterion:** `TestCandidates`: a non-`fix` subject such as `feat: x (#7) (#12)` does not link #7.
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T08#6
+
+- **criterion:** `TestCandidates`: a `fix(...)` subject with no trailing PR number links the issue it names,
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T08#7
+
+- **criterion:** `FeatureTrackingTest`: a feature with no folder (no `PLAN.md`) gets its tracking line and no
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T08#8
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -b` passes, and
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
