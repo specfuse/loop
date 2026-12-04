@@ -1,6 +1,11 @@
 # ADR-0002: Ratify the roadmap feature-scoring model
 
-- **Status:** Proposed
+> **Superseded 2026-12-04.** Scoring moved to the project level, owned by
+> specfuse/authoring. The decision there accepts this model with two changes
+> (any roadmap item is a subject; COI buckets are project-defined) and answers
+> both open questions below. FEAT-2026-0011 is abandoned.
+
+- **Status:** Superseded by specfuse/authoring `docs/decision-backlog-themes-and-scoring.md` (2026-12-04, specfuse/authoring#214)
 - **Date:** 2026-07-22
 - **Blocks:** FEAT-2026-0011 (Scoring framework for roadmap features)
 

@@ -26,7 +26,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0007 | Dispatch cost controls                      | done     | `.specfuse/features/FEAT-LOOP-2026-0007-dispatch-cost-controls/` | [→ archive](roadmap-archive.md#feat-loop-2026-0007) |
 | FEAT-LOOP-2026-0008 | Driver completeness-guard                   | done     | `.specfuse/features/FEAT-LOOP-2026-0008-driver-completeness-guard/` | [→ archive](roadmap-archive.md#feat-loop-2026-0008) |
 | FEAT-LOOP-2026-0010 | Roadmap restructure: add + archive          | done     | `.specfuse/features/FEAT-LOOP-2026-0010-roadmap-restructure/` | [→ archive](roadmap-archive.md#feat-loop-2026-0010) |
-| FEAT-LOOP-2026-0011 | Scoring framework for roadmap features      | blocked  | `.specfuse/features/FEAT-LOOP-2026-0011-scoring-framework/` | — |
+| FEAT-LOOP-2026-0011 | Scoring framework for roadmap features (moved to authoring) | abandoned | `.specfuse/features/FEAT-LOOP-2026-0011-scoring-framework/` | [→ archive](roadmap-archive.md#feat-loop-2026-0011) |
 | FEAT-LOOP-2026-0012 | Closing-WU deliverable guard (folded into 0015) | abandoned | — | [→ archive](roadmap-archive.md#feat-loop-2026-0012) |
 | FEAT-LOOP-2026-0013 | CI integration_workspace cleanup race fix   | done     | `.specfuse/features/FEAT-LOOP-2026-0013-ci-workspace-race-fix/` | [→ archive](roadmap-archive.md#feat-loop-2026-0013) |
 | FEAT-LOOP-2026-0014 | GitHub Actions Node.js 20 deprecation bump  | done     | `.specfuse/features/FEAT-LOOP-2026-0014-gha-node20-bump/` | [→ archive](roadmap-archive.md#feat-loop-2026-0014) |
@@ -147,109 +147,13 @@ links to it.
 A `blocked` feature's detail section carries a `**Blocked by.**` block — blank
 line above it, one linked blocker per clause:
 
-**Blocked by.** [ADR-0007: event-schema versioning](../docs/adr/0007-event-schema-versioning.md) — awaiting approval; [FEAT-LOOP-2026-0011](#feat-loop-2026-0011) — scoring data must land first.
+**Blocked by.** [ADR-0007: event-schema versioning](../docs/adr/0007-event-schema-versioning.md) — awaiting approval; [FEAT-LOOP-2026-0223](#feat-loop-2026-0223) — the spend cap must land first.
 
 Each blocker is a Markdown link: an ADR points at its `.md` file (kept under
 `docs/adr/` by convention, so from `.specfuse/roadmap.md` the link is
 `../docs/adr/…`); a feature dependency points at the blocking
 feature's roadmap anchor (`#feat-yyyy-nnnn`). When every blocker clears, a human
 flips `blocked` → `active` (or `planned`) and removes the `**Blocked by.**` block.
-
-<a id="feat-loop-2026-0011"></a>
-## FEAT-LOOP-2026-0011 — Scoring framework for roadmap features
-
-**Why.** Today the roadmap has no scoring signal — `pick-feature`
-ranks by recency and gut feel. Christian's "Feature Prioritization
-Guidelines" methodology defines an objective formula
-(`(WCI×CI) + (WBV×BV) + (WTF×TF) − (WCOI×COI) − (WR×R)`, normalized
-to 0–100) that decouples stable per-feature criteria (objective,
-data-backed) from time-varying weights (quarterly strategic
-objectives). The methodology has been written down once; it needs
-to land as a reusable Specfuse component so every repo (and
-ultimately the orchestrator) inherits the same prioritization
-discipline.
-
-**Goal.** Land the scoring stack as a set of artifacts + skills.
-
-Artifacts:
-
-- `.specfuse/scoring-criteria.md` per repo, with stable definitions
-  of what each criterion (CI/BV/TF/COI/R) MEANS for the project,
-  including project-specific sub-criteria (e.g. specfuse-loop's
-  CI = "methodology user impact: reduce operator interrupts,
-  shorten WU spin time, lower per-feature cost"). Carries a
-  `revision:` field and a `## Revision log` for audited evolution.
-- `.specfuse/priorities/YYYY-QN.yml` per quarter, carrying the
-  current period's strategic objective + the five weights. Latest
-  file by name is active; history preserved by never overwriting.
-- Per-feature scoring data lives in the roadmap detail section as
-  a YAML block (not in the table row). Table row carries only
-  `ID | Title | Status | Budget`. Score is rendered, never
-  stored.
-- `.specfuse/roadmap-ranked.md`, auto-regenerated, git-tracked, the
-  always-current rendered view of priorities. Header includes the
-  period, weights, and timestamp used to compute it.
-- Audit lives in-detail as a `## Estimate revisions` subsection in
-  each feature's roadmap entry, travels with the feature into the
-  archive on completion.
-
-Skills:
-
-- `define-scoring-criteria` — bootstrap + `--revise` the per-repo
-  criteria file. Reads CLAUDE.md, roadmap, LEARNINGS; asks "who are
-  your customers", "what's strategic for this product", "what does
-  drift risk mean here"; drafts the file, asks user to confirm.
-- `set-priorities` — write the current quarter's weights file. On
-  each call, snapshots the active period and starts a new one if
-  the quarter rolled over.
-- `roadmap-estimate` — fill CI/BV/TF/R + Budget bucket for a
-  feature. Reads scoring-criteria.md as ground truth for the
-  rubric. COI derived from Budget bucket via fixed mapping
-  (`<$5 → 1, $5-25 → 4, $25-100 → 7, >$100 → 10`). Wires
-  events.jsonl telemetry (actual cost / attempts / escalations
-  across past features) as a grounding aid. For `active`
-  features, `--reason` is mandatory; revision is appended to the
-  feature's `## Estimate revisions` subsection.
-- `roadmap-rank` — compute Feature Score per current weights
-  using the methodology's formula + normalization. Two modes:
-  stdout (interactive ranked view), or `--snapshot` (write
-  `.specfuse/roadmap-ranked.md`). Active features and planned
-  features ranked in separate sections.
-
-Wiring:
-
-- `pick-feature` updated to read `roadmap-ranked.md` (or call
-  `roadmap-rank` if the snapshot is stale).
-- `set-priorities` / `roadmap-estimate` / `roadmap-add` /
-  `roadmap-archive` each call `roadmap-rank --snapshot` as their
-  final step so the rendered ranking never goes stale.
-- `init.sh` ships templates for `scoring-criteria.md` and a starter
-  `priorities/<current-quarter>.yml`.
-- Bootstrap specfuse-loop's OWN `scoring-criteria.md` and an
-  initial `priorities/<current-quarter>.yml` as part of this
-  feature (eats its own dog food).
-
-**Benefits.** Objective prioritization across the backlog. Decoupled
-"what does this feature offer" (stable) from "what are we chasing
-this quarter" (time-varying). Reproducible scoring across repos and,
-later, across the orchestrator's component repos. Audit trail when
-estimates change. Foundation for the orchestrator to aggregate
-features across component repos under one product-level weight set.
-
-**Verification.** Compute Feature Scores for FEAT-LOOP-2026-0010 and a
-backfilled set of past features; manually validate the ranking
-matches Christian's intuitive ordering for at least one historical
-quarter. `roadmap-estimate` blocks re-rating `active` features
-without `--reason`. `roadmap-rank --snapshot` regenerates a
-deterministic file given the same inputs. `scoring-criteria.md`
-revision flow lets a user change the rubric without losing prior
-estimates' grounding (revision log captures the change).
-
-**Blocked by.** [ADR-0002: ratify the roadmap feature-scoring model](../docs/adr/0002-ratify-roadmap-feature-scoring-model.md) — Proposed; the scoring formula + criteria schema must be accepted before the artifacts are built, or estimates captured under a later-changed rubric are invalidated.
-
-**Status: blocked.** Design dependency ADR-0002 is unaccepted; build is held
-until it lands. (FEAT-LOOP-2026-0010, the earlier prerequisite, is `done`.) Clear with
-`/block-feature FEAT-LOOP-2026-0011 --unblock` once ADR-0002 is Accepted.
 
 ## Verdict-state ↔ PLAN.md coupling
 
@@ -307,7 +211,7 @@ states the durable rule but does not enforce it. New WU contract:
 Today there is no convention for capturing a feature-level cost
 estimate up front. `/wrap-feature` §2 plan-adherence read
 acknowledges the gap ("Cost spent vs initial estimate if one was
-recorded"). FEAT-LOOP-2026-0011 plans a coarse Budget bucket for scoring,
+recorded"). The backlog scoring model (specfuse/authoring, formerly FEAT-LOOP-2026-0011) has a coarse cost bucket,
 but that's a prioritization input, not a close-time delta baseline.
 
 Capture planned cost at TWO levels — WU and feature:

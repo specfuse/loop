@@ -5,10 +5,12 @@ slug: scoring-framework
 branch: feat/FEAT-LOOP-2026-0011-scoring-framework
 roadmap_goal: Per-repo scoring criteria, quarterly weights, per-feature CI/BV/TF/COI/R estimates, and a `roadmap-rank` skill compute a 0-100 Feature Score that drives `pick-feature`'s ranking — implementing Christian's "Feature Prioritization Guidelines" methodology as a reusable Specfuse component.
 autonomy_default: review
-status: blocked
+status: abandoned
 ---
 
 # Plan: Scoring framework for roadmap features
+
+**Abandoned 2026-12-04: moved to specfuse/authoring** (decision in specfuse/authoring#214, implementation specfuse/authoring#215). Kept for audit.
 
 **PARTIAL DRAFT** — this PLAN.md captures design decisions made in
 the session that authored FEAT-LOOP-2026-0010 (which see), but Gate 1's

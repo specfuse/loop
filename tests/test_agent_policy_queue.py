@@ -80,7 +80,7 @@ class TestRoadmapStatuses(unittest.TestCase):
         statuses = roadmap_statuses(REPO_ROOT)
         # Roadmap rows are keyed by whichever ID shape the tree holds.
         self.assertEqual(statuses.get(ids.resolve(REPO_ROOT, "FEAT-2026-0002")), "done")
-        self.assertEqual(statuses.get(ids.resolve(REPO_ROOT, "FEAT-2026-0011")), "blocked")
+        self.assertEqual(statuses.get(ids.resolve(REPO_ROOT, "FEAT-2026-0011")), "abandoned")
 
     def test_absent_roadmap_returns_empty_dict(self):
         with tempfile.TemporaryDirectory() as tmp:

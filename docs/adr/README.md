@@ -10,4 +10,4 @@ until that ADR is `Accepted` (see the status legend in `.specfuse/roadmap.md`).
 | ADR | Title | Status |
 |-----|-------|--------|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
-| [0002](0002-ratify-roadmap-feature-scoring-model.md) | Ratify the roadmap feature-scoring model | Proposed — blocks FEAT-2026-0011 |
+| [0002](0002-ratify-roadmap-feature-scoring-model.md) | Ratify the roadmap feature-scoring model | Superseded (specfuse/authoring decision, 2026-12-04) |
