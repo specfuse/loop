@@ -152,8 +152,8 @@ channel was available.
   `.specfuse/agent-policy.yml`, so the invariant that stays true is per key
   block, not per file.)
 - **Does not compute a score.** The queue is an operator-authored order, not
-  a ranking formula's output — a scoring formula is FEAT-2026-0011's and is
-  blocked on ADR-0002. If grooming a queue seems to require a computed score
+  a ranking formula's output — scoring is a project-level concern owned by
+  specfuse/authoring (backlog themes and scoring), not by the loop. If grooming a queue seems to require a computed score
   rather than a human's ordered judgment, that is out of this skill's scope;
   stop and say so rather than inventing one.
 

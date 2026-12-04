@@ -2432,3 +2432,97 @@ WU template/lint changes).
 **Benefits.** Autonomy level 2 in full: on opted-in components, issues arrive pre-diagnosed with no human in the loop, at bounded token cost because dedupe caps the spend per fingerprint. The dial keeps the blast radius per-component and reversible, so a component whose diagnoses read poorly goes back to `manual` without touching the pipeline. And it removes the last manual step between the harvester and FEAT-LOOP-2026-0042's autofix gate.
 
 **Status: abandoned 2026-10-16 — superseded by FEAT-LOOP-2026-0049/T10.** All three pieces above already ship: the `diagnose: auto|manual` dial is in the schema and lint; `specfuse agent run`'s `findings-diagnose` provider (`specfuse/agent/providers/findings_diagnose.py`) diagnoses each open finding on an `auto` component through the same headless path; and one issue per fingerprint plus its `_already_diagnosed` skip give one diagnosis per fingerprint. The trigger lives in `agent run` rather than the harvester. What remains is tracked as issues: the re-diagnose policy (#3487) and diagnosis for findings filed by a scheduled `monitor run` without `agent run` (#3488). Operator decision, 2026-10-16.
+
+<a id="feat-loop-2026-0011"></a>
+## FEAT-LOOP-2026-0011 — Scoring framework for roadmap features
+
+**Status: abandoned 2026-12-04 — moved to specfuse/authoring.** Scoring is a project-level concern: priorities are set across repos and before anything is minted, which the loop cannot see. The product owner decided on 2026-12-04 that authoring owns backlog themes and the scoring model ([decision](https://github.com/specfuse/authoring/blob/main/docs/decision-backlog-themes-and-scoring.md), specfuse/authoring#214); implementation is specfuse/authoring#215, with specfuse/specfuse#265 (mint schema) and specfuse/orchestrator#141 (themes). ADR-0002 is superseded by that decision; its two open questions are answered there (one score per criterion with 1/5/10 anchors; linear 0–100 on fixed bounds). Scope preserved below for audit.
+
+---
+
+**Why.** Today the roadmap has no scoring signal — `pick-feature`
+ranks by recency and gut feel. Christian's "Feature Prioritization
+Guidelines" methodology defines an objective formula
+(`(WCI×CI) + (WBV×BV) + (WTF×TF) − (WCOI×COI) − (WR×R)`, normalized
+to 0–100) that decouples stable per-feature criteria (objective,
+data-backed) from time-varying weights (quarterly strategic
+objectives). The methodology has been written down once; it needs
+to land as a reusable Specfuse component so every repo (and
+ultimately the orchestrator) inherits the same prioritization
+discipline.
+
+**Goal.** Land the scoring stack as a set of artifacts + skills.
+
+Artifacts:
+
+- `.specfuse/scoring-criteria.md` per repo, with stable definitions
+  of what each criterion (CI/BV/TF/COI/R) MEANS for the project,
+  including project-specific sub-criteria (e.g. specfuse-loop's
+  CI = "methodology user impact: reduce operator interrupts,
+  shorten WU spin time, lower per-feature cost"). Carries a
+  `revision:` field and a `## Revision log` for audited evolution.
+- `.specfuse/priorities/YYYY-QN.yml` per quarter, carrying the
+  current period's strategic objective + the five weights. Latest
+  file by name is active; history preserved by never overwriting.
+- Per-feature scoring data lives in the roadmap detail section as
+  a YAML block (not in the table row). Table row carries only
+  `ID | Title | Status | Budget`. Score is rendered, never
+  stored.
+- `.specfuse/roadmap-ranked.md`, auto-regenerated, git-tracked, the
+  always-current rendered view of priorities. Header includes the
+  period, weights, and timestamp used to compute it.
+- Audit lives in-detail as a `## Estimate revisions` subsection in
+  each feature's roadmap entry, travels with the feature into the
+  archive on completion.
+
+Skills:
+
+- `define-scoring-criteria` — bootstrap + `--revise` the per-repo
+  criteria file. Reads CLAUDE.md, roadmap, LEARNINGS; asks "who are
+  your customers", "what's strategic for this product", "what does
+  drift risk mean here"; drafts the file, asks user to confirm.
+- `set-priorities` — write the current quarter's weights file. On
+  each call, snapshots the active period and starts a new one if
+  the quarter rolled over.
+- `roadmap-estimate` — fill CI/BV/TF/R + Budget bucket for a
+  feature. Reads scoring-criteria.md as ground truth for the
+  rubric. COI derived from Budget bucket via fixed mapping
+  (`<$5 → 1, $5-25 → 4, $25-100 → 7, >$100 → 10`). Wires
+  events.jsonl telemetry (actual cost / attempts / escalations
+  across past features) as a grounding aid. For `active`
+  features, `--reason` is mandatory; revision is appended to the
+  feature's `## Estimate revisions` subsection.
+- `roadmap-rank` — compute Feature Score per current weights
+  using the methodology's formula + normalization. Two modes:
+  stdout (interactive ranked view), or `--snapshot` (write
+  `.specfuse/roadmap-ranked.md`). Active features and planned
+  features ranked in separate sections.
+
+Wiring:
+
+- `pick-feature` updated to read `roadmap-ranked.md` (or call
+  `roadmap-rank` if the snapshot is stale).
+- `set-priorities` / `roadmap-estimate` / `roadmap-add` /
+  `roadmap-archive` each call `roadmap-rank --snapshot` as their
+  final step so the rendered ranking never goes stale.
+- `init.sh` ships templates for `scoring-criteria.md` and a starter
+  `priorities/<current-quarter>.yml`.
+- Bootstrap specfuse-loop's OWN `scoring-criteria.md` and an
+  initial `priorities/<current-quarter>.yml` as part of this
+  feature (eats its own dog food).
+
+**Benefits.** Objective prioritization across the backlog. Decoupled
+"what does this feature offer" (stable) from "what are we chasing
+this quarter" (time-varying). Reproducible scoring across repos and,
+later, across the orchestrator's component repos. Audit trail when
+estimates change. Foundation for the orchestrator to aggregate
+features across component repos under one product-level weight set.
+
+**Verification.** Compute Feature Scores for FEAT-LOOP-2026-0010 and a
+backfilled set of past features; manually validate the ranking
+matches Christian's intuitive ordering for at least one historical
+quarter. `roadmap-estimate` blocks re-rating `active` features
+without `--reason`. `roadmap-rank --snapshot` regenerates a
+deterministic file given the same inputs. `scoring-criteria.md`
+revision flow lets a user change the rubric without losing prior
+estimates' grounding (revision log captures the change).
