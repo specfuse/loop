@@ -26,6 +26,35 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+## [0.36.0+umbrella.0.17.0] - 2026-12-03
+
+### Added
+
+- /unblock-wu offers re-arm from saved work (w) when the blocked unit's latest human_escalation names a saved_ref: python3 -m specfuse.loop.carry_attempt carry applies that attempt's saved diff onto the current tree and commits it (only its files), refusing with nothing changed when the diff does not apply, then the unit is re-armed as with r. Retry-as-is stays the default. (#3667)
+- New module `python3 -m specfuse.loop.feature_tracking <FEAT-ID>` reuses or creates the tracking issue of a feature, puts it on the lowest-versioned open `vX.Y.Z` milestone, and records it in the roadmap detail section and in `github_issue:` of PLAN.md. (FEAT-LOOP-2026-0255)
+- New module `python3 -m specfuse.loop.release_milestone X.Y.Z` (with `--dry-run`, `--from`, `--repo`) puts the issues a release shipped on its `vX.Y.Z` milestone, comments the release link on each, closes the milestone and keeps a next one open. Exit 0, 1 (a GitHub call failed) or 2 (usage or setup). (FEAT-LOOP-2026-0255)
+- `.specfuse/release.yml` accepts `release_name` and `release_url` (a template with `{version}` and `{tag}`), the wording of the release comment and milestone description. They default to the repository name and its GitHub release page. (FEAT-LOOP-2026-0255)
+- The release workflow of this repository has a `tag-milestone` job that runs `release_milestone` for the tag version after `publish`, with `issues: write`. (FEAT-LOOP-2026-0255)
+
+### Changed
+
+- In an unpinned run, a parallel batch member whose session edits a driver module it does not declare in produces: is refused (attempt_outcome undeclared_driver_edit): its squash is rolled back with its work kept at refs/specfuse/attempts/<WU-ID>/1, the rest of the batch is judged by unchanged modules, the run halts before the next dispatch, and later runs keep the unit out of any batch so its retry is serial. Pinned and serial runs are unchanged. (#3673)
+- specfuse monitor's http-status-regression and dependency-regression checks file one finding per pattern instead of one per release: the signature drops the deployment version (code for http-status; type, target and top code for dependency), the newest regressing deployment is the one reported, and each deployment is evaluated once, in the cycle its after-window ends, instead of every cycle for the 7-day lookback. Existing per-version issues no longer match, so each pattern opens one fresh issue after the upgrade. (#3692)
+- Re-vendored rules/never-touch.md from the methodology core: its generated-tree rule now points at specfuse gen-contract, which can enforce that boundary as a code gate. To keep the binding block under its 2500-word cap, rules/result-contract.md drops two passages that restated the format block and the cycle section; what a session is told is unchanged. (#3702)
+- `/pick-feature` runs `feature_tracking` on a pick, and `/draft-feature` writes `github_issue:` into PLAN.md when the roadmap detail section names a tracking issue. (FEAT-LOOP-2026-0255)
+
+### Fixed
+
+- A failed attempt's reset removes the directories its deleted files leave empty, so a gate that refuses an unexpected folder no longer fails the baseline probe on the attempt's leftovers and halts the feature as a preexisting_gate_failure. (#3679)
+- scripts/smoke-test.sh runs every gate .specfuse/verification.yml declares: each gate's command now reads /dev/null, so the tests gate no longer drains the gate list from stdin and ends the run after one gate, which had left lint, security, coverage, leak-scan, the lints and every bats gate unrun locally and in CI. (#3681)
+- adopt_feature scaffolds a folder in the current contract's shape: one gate holding WU-01 and a terminal close (no legacy four-unit closing sequence, no empty or file-less later gates), no model pins, the planning-discipline sections in PLAN.md and GATE-01.md, and WU-01 marked as needing refinement before arming instead of an Objective of TODO. (#3685)
+- specfuse run --prepare fetches the feature's base from origin before cutting the branch: a local base behind origin/<base> is replaced by origin's tip (the branch does not track it), a local base with unpushed commits is kept with a WARNING, and a failed fetch falls back to the local base with a WARNING, so a feature no longer runs on a stale local main. (#3686)
+- A changelog entry may trace an initiative feature, INIT-YYYY-NNNN/FNN (or one of its units): changelog_fragments add accepts it and the parser and close-k read it back, so an adopted initiative feature's terminal close can record its entry instead of blocking. (#3687)
+- specfuse monitor caps a finding's issue title at GitHub's 256-character limit, shortening the failure class and keeping the component and location, so an oversized failure class (a serialized browser error payload) no longer fails the filing and holds the environment's watermark back every cycle. (#3689)
+- specfuse monitor's heartbeat check judges a schedule's firing only once HEARTBEAT_INGESTION_LAG (5 minutes) has passed since it, checking the firing before until then, so a run landing seconds after a timer's boundary no longer files silent-schedule for healthy jobs whose heartbeat is not ingested yet. A genuinely missed firing is reported up to 5 minutes later. (#3690)
+- specfuse monitor normalizes a number glued to its unit (16s, 250ms, 1.5s, 10MB) to <num> plus the unit, so a message embedding an elapsed time no longer files one issue per occurrence. A message carrying such a number gets a new signature once, so its existing issue is followed by one fresh one after the upgrade. (#3691)
+- A feature with initiative: in its PLAN.md frontmatter has no component roadmap row by design: its terminal close skips the roadmap row flip and auto-archive with one line saying so, and the post-pass invariant checks only the terminal gate, so a passing close of an initiative-adopted feature no longer fails roadmap_row_not_done. (#3694)
+
 ## [0.35.0+umbrella.0.17.0] - 2026-12-01
 
 ### Added
