@@ -4,6 +4,8 @@ Substitution tables and probe results are in `RETROSPECTIVE.md` § "Mutation pro
 
 ### Clause 1: dry run — the command and its preview are not fully proven
 
+**Tracked as #3718.**
+
 **Criterion (verbatim):** "**Dry run.** `python3 -m specfuse.loop.release_milestone X.Y.Z --dry-run` finds the
 release commit (`chore(release): X.Y.Z` or `chore(release): <name> X.Y.Z (#N)`) and the
 previous release commit with a different version, prints one line per candidate issue with
@@ -17,6 +19,8 @@ counting candidates instead of shipped issues. The unmodified code behaves as th
 **Re-run condition:** a test fails under each of those four substitutions.
 
 ### Clause 2: candidates — qualifiers with no failing test
+
+**Tracked as #3719.**
 
 **Criterion (verbatim):** "**Candidates.** An issue is a candidate when a first-parent commit in the range links it:
 GitHub's closing reference of the PR named by the subject's trailing `(#M)`; a closing
@@ -38,6 +42,8 @@ says (the last by reading).
 
 ### Clause 2: links on a release commit itself are never read — decide wording or behaviour
 
+**Tracked as #3720.**
+
 **Criterion (verbatim):** "An issue is a candidate when a first-parent commit in the range links it"
 
 **Evidence:** probe on unmodified code: a release commit `chore(release): 0.2.0 (#41)` with
@@ -48,6 +54,8 @@ matching `RELEASE_SUBJECT`, as WU-01 asks. Removing the skip fails no test.
 fails when the skip is removed, or the code reads their links and a test proves it.
 
 ### Clause 3: writes — the command's exit status and the next milestone's major
+
+**Tracked as #3721.**
 
 **Criterion (verbatim):** "then, if no `vX.Y.Z` milestone is open, `vX.(Y+1).0` is created. Exit 0 when every
 candidate was handled, 1 when a GitHub call failed (each named), 2 on a usage or setup
@@ -62,6 +70,8 @@ and a release with a non-zero major asserts its next milestone.
 
 ### Clause 4: per-repository wording — `release_url` set on its own
 
+**Tracked as #3722.**
+
 **Criterion (verbatim):** "The comment and milestone description name `release_name` and
 link `release_url` (with `{version}`/`{tag}` filled) from `.specfuse/release.yml`,
 defaulting to the repository name and its GitHub release page"
@@ -72,6 +82,8 @@ is also set. A probe with only `release_url` on unmodified code uses it.
 **Re-run condition:** a test setting only `release_url` fails under that substitution.
 
 ### Clause 6: feature tracking — the command, the section and the plan chosen
+
+**Tracked as #3723.**
 
 **Criterion (verbatim):** "**Feature tracking.** `python3 -m specfuse.loop.feature_tracking <FEAT-ID>` reuses the
 tracking issue named by the feature's roadmap detail section (`**Tracking issue.** #N`) or
