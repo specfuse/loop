@@ -9,6 +9,11 @@
 
 tag_prefix: v
 
+# Wording of the release milestone and issue comments, read by
+# specfuse.loop.release_milestone. `{version}` is filled in at release time.
+release_name: specfuse-loop
+release_url: https://pypi.org/project/specfuse-loop/{version}/
+
 version_sources:
   - path: pyproject.toml
     kind: pyproject_version

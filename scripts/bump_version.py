@@ -308,6 +308,13 @@ def main(argv: list[str] | None = None, *, fetch: Callable = fetch_umbrella_vers
     differently whenever the umbrella releases.
     """
     args = sys.argv[1:] if argv is None else argv
+    usage = (
+        "usage: python3 scripts/bump_version.py <X.Y.Z> "
+        "[--umbrella-version <A.B.C>] [--date YYYY-MM-DD]"
+    )
+    if "-h" in args or "--help" in args:
+        print(usage)
+        return 0
 
     umbrella_version: str | None = None
     date_arg: str | None = None
@@ -333,11 +340,7 @@ def main(argv: list[str] | None = None, *, fetch: Callable = fetch_umbrella_vers
         i += 1
 
     if len(positional) != 1 or not _SEMVER.match(positional[0]):
-        print(
-            "usage: python3 scripts/bump_version.py <X.Y.Z> "
-            "[--umbrella-version <A.B.C>] [--date YYYY-MM-DD]",
-            file=sys.stderr,
-        )
+        print(usage, file=sys.stderr)
         return 2
     version = positional[0]
 

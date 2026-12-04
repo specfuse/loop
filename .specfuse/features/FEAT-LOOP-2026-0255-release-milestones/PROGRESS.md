@@ -1,0 +1,20 @@
+- **FEAT-LOOP-2026-0255/T01**: Added `release_milestone X.Y.Z --dry-run` (fix-subject candidates, read-only `gh api`), its tests, and a skipped `tests/test_feature_tracking.py` placeholder so the gate's `feature_oracle` loads.
+  - note: T05 must replace the placeholder `tests/test_feature_tracking.py`; it passes (skipped) already, so T05's "fails on HEAD" holds only once real tests replace it. Without `--dry-run` the module exits 2 until T03.
+- **FEAT-LOOP-2026-0255/T02**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0255/T05**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0255/T03**: release_milestone now writes without --dry-run (comment before milestone, slipped issues, close, next minor milestone), with release_name/release_url wording from .specfuse/release.yml.
+  - note: T04 sets release_name/release_url in .specfuse/release.yml; no gh call is retried (job re-run covers failures), a release with nothing shipped creates no vX.Y.Z milestone (generator rule), and an existing closed next-minor milestone is not recreated.
+- **FEAT-LOOP-2026-0255/T04**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0255/G1-CLOSE**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0255/T06**: Dry run now previews milestone create/close/next lines through decision helpers shared with apply_release, "ok #N: already on" lines carry reasons, and a test pins that nothing shipped creates no release milestone.
+  - note: The dry run now always reads milestones (even with 0 candidates), so three older dry-run tests needed call-list updates; `specfuse run --show-narrow` resolved to the installed build and warned, `python3 -m specfuse.loop.loop --show-narrow` printed the same selection.
+- **FEAT-LOOP-2026-0255/T07**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0255/G1-CLOSE**: Rewrote the retrospective for the second close with verdict not_met; the three earlier findings are discharged, but parts of clauses 1 and 2 have no test that fails without them, recorded in a new FOLLOW-UPS.md with two entries.
+  - note: The shipped code behaves as clauses 1 and 2 say (probed); the follow-up is test-only, in tests/test_release_milestone.py, with an optional absent-PLAN.md case in tests/test_feature_tracking.py.
+- **FEAT-LOOP-2026-0255/T08**: Added 7 tests (6 in test_release_milestone, 1 in test_feature_tracking) for GATE-01 clauses 1, 2, 6; all pass on HEAD and each fails under its mutation.
+- **FEAT-LOOP-2026-0255/G1-CLOSE**: Rewrote the retrospective for the third close with verdict not_met; all earlier findings are discharged, but wording in clauses 1, 2, 3 and 6 has no test that fails without it, recorded as four entries in FOLLOW-UPS.md.
+  - note: The shipped code behaves as the clauses say (probes and reading); all four follow-ups are test-only, and the operator may prefer to fix the grain of "every clause is proven" instead of running another round.
+- **FEAT-LOOP-2026-0255/T09**: Added tests in the two test modules closing
+  - note: RELEASE_SUBJECT matches "chore(release): 0.2.0-rc1" as 0.2.0 (checked by running the regex); left untested, operator's call.
+- **FEAT-LOOP-2026-0255/G1-CLOSE**: Recorded the fourth close of gate 1 as not_met, with a rewritten RETROSPECTIVE.md, six FOLLOW-UPS.md entries and three staged lessons; the feature oracle passes (94 tests) but a new mutation probe found clause wording in clauses 1, 2, 3, 4 and 6 with no failing test, plus an undecided release-commit point under clause 2.
+  - note: T09's sweep table is not persisted in events.jsonl; five follow-ups are proof gaps, while the release-commit one needs an operator choice between narrowing clause 2 and changing collect (PLAN.md decision 12 names the merge fallback).
