@@ -82,8 +82,9 @@ class _TriageDouble:
     """Advertises from the live listing, as `TriageProvider` does, and writes
     the marker on execute."""
 
-    def __init__(self, runner):
+    def __init__(self, runner, spend=0):
         self._runner = runner
+        self._spend = spend
         self.executed = []
 
     def advertise(self, snapshot):
@@ -98,7 +99,8 @@ class _TriageDouble:
         number = int(item.item_id.split("-")[-1])
         self.executed.append(number)
         self._runner.mark_bug(number)
-        return ActionOutcome(status=STATUS_COMPLETED, detail=f"issue #{number} triaged as bug")
+        return ActionOutcome(status=STATUS_COMPLETED, detail=f"issue #{number} triaged as bug",
+                             spend=self._spend)
 
     def reconcile(self, item, outcome):
         return None
@@ -127,7 +129,7 @@ class _BugsDouble:
         return None
 
 
-def _run(runner, providers, *, reports=None, max_items=None):
+def _run(runner, providers, *, reports=None, max_items=None, max_tokens=None):
     with tempfile.TemporaryDirectory() as tmp:
         specfuse_dir = Path(tmp) / ".specfuse"
         specfuse_dir.mkdir()
@@ -142,6 +144,7 @@ def _run(runner, providers, *, reports=None, max_items=None):
             features_root=features_root,
             clock=_FakeClock(),
             max_items=max_items,
+            max_tokens=max_tokens,
             reporter=(reports.append if reports is not None else None),
         )
 
@@ -235,12 +238,13 @@ class AnUndispatchedTriageIsReported(unittest.TestCase):
         runner = _IssueListRunner([
             {"number": 11, "title": "crash on save", "labels": [], "body": "no marker"},
         ])
-        triage, bugs = _TriageDouble(runner), _BugsDouble()
+        triage, bugs = _TriageDouble(runner, spend=100), _BugsDouble()
         reports = []
 
-        # One item only, so the marker is written and the run stops before the
-        # bug lane ever gets a pass.
-        summary = _run(runner, (bugs, triage), reports=reports, max_items=1)
+        # The triage spends the whole token cap, so the marker is written and
+        # the run stops before the bug lane ever gets a pass. (Triage does not
+        # count against max_items, #3670, so the item cap cannot stop it here.)
+        summary = _run(runner, (bugs, triage), reports=reports, max_tokens=100)
 
         self.assertEqual(triage.executed, [11])
         self.assertEqual(bugs.executed, [])

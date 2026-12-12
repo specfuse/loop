@@ -304,6 +304,10 @@ class RunSummary:
     #: holds back (#3521). Kept apart from the re-run list above: a re-run
     #: would not dispatch them either, so the summary names the floor instead.
     newly_triaged_bugs_below_floor: tuple = ()
+    #: Triage items this run executed (#3670). Counted apart from
+    #: `items_attempted` because triage does not use the item cap, and so a
+    #: triage-only run does not read as an idle one.
+    items_triaged: int = 0
 
 
 def _bug_marked_numbers(snapshot: AgentSnapshot) -> set:
@@ -952,6 +956,7 @@ def run_agent(
         escalations = []
         wip_refs = []
         handled_ids = set()
+        items_triaged = 0
         snapshot_stale = False
         disabled_providers: set = set()
         #: Whether the open-PR ceiling is currently engaged. Held across passes
@@ -1057,11 +1062,19 @@ def run_agent(
                 continue
 
             provider, item = a, b
-            budget.record_item_started()
+            # Triage only feeds the other lanes and opens no branch or PR, so
+            # the item cap leaves it alone, as `max_open_prs` does (#3670);
+            # the token and time caps still bound it.
+            if item.kind == KIND_TRIAGE:
+                items_triaged += 1
+                label = f"triage {items_triaged}"
+            else:
+                budget.record_item_started()
+                label = f"item {budget.items_started}"
             handled_ids.add(item.item_id)
 
             report(
-                f"item {budget.items_started}: {item.item_id} [{item.kind}] "
+                f"{label}: {item.item_id} [{item.kind}] "
                 f"via {type(provider).__name__}"
                 + (f" — {item.summary}" if item.summary else "")
             )
@@ -1232,6 +1245,7 @@ def run_agent(
         )
         return RunSummary(
             items_attempted=budget.items_started,
+            items_triaged=items_triaged,
             items_completed=items_completed,
             items_escalated=len(escalations),
             stop_reason=stop_reason,
@@ -1250,6 +1264,7 @@ def _format_summary(summary: RunSummary) -> str:
     lines = [
         "specfuse-agent run summary:",
         f"  items attempted:  {summary.items_attempted}",
+        f"  items triaged:    {summary.items_triaged}",
         f"  items completed:  {summary.items_completed}",
         f"  items escalated:  {summary.items_escalated}",
         f"  stop reason:      {summary.stop_reason}",

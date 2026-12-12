@@ -143,7 +143,10 @@ class TestBudgetTokenCapFiresAfterOneItem(unittest.TestCase):
                 reporter=lines.append,
             )
 
-        self.assertEqual(summary.items_attempted, 1)
+        # Triage items are counted apart from the item cap (#3670); the token
+        # cap still stops them.
+        self.assertEqual(summary.items_triaged, 1)
+        self.assertEqual(summary.items_attempted, 0)
         self.assertEqual(summary.stop_reason, STOP_CAP)
         self.assertEqual(summary.tokens_spent, 1200)
         self.assertEqual(provider.executed, ["triage-1"])

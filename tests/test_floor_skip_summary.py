@@ -39,7 +39,7 @@ rules:
 """
 
 
-def _run(runner, providers, *, reports, max_items):
+def _run(runner, providers, *, reports, max_tokens):
     with tempfile.TemporaryDirectory() as tmp:
         specfuse_dir = Path(tmp) / ".specfuse"
         specfuse_dir.mkdir()
@@ -55,7 +55,7 @@ def _run(runner, providers, *, reports, max_items):
             policy_path=str(policy),
             features_root=features_root,
             clock=_FakeClock(),
-            max_items=max_items,
+            max_tokens=max_tokens,
             reporter=reports.append,
         )
 
@@ -67,8 +67,10 @@ class FloorSkippedBugIsNotToldToReRun(unittest.TestCase):
              "body": "no marker"},
         ])
         reports = []
-        summary = _run(runner, (_BugsDouble(), _TriageDouble(runner)),
-                       reports=reports, max_items=1)
+        # The triage spends the whole token cap, so the run ends before the bug
+        # lane's pass. (Triage does not count against max_items, #3670.)
+        summary = _run(runner, (_BugsDouble(), _TriageDouble(runner, spend=100)),
+                       reports=reports, max_tokens=100)
         return summary, reports
 
     def test_below_floor_bug_names_the_floor_not_a_re_run(self):
