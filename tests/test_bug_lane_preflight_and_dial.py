@@ -131,7 +131,10 @@ class TestDeclineCarriesItsMeasurement(unittest.TestCase):
 
         self.assertEqual(result.reason, REASON_DIFF_TOO_LARGE)
         joined = " ".join(result.evidence)
-        self.assertIn("1000", joined)  # two files x 500 additions
+        # 500 production lines are measured against the cap; the test file's
+        # 500 are named but not counted (#3731).
+        self.assertIn("500 production lines", joined)
+        self.assertIn("500 test lines", joined)
         self.assertIn("150", joined)  # the default cap
 
 

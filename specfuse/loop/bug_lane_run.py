@@ -548,35 +548,46 @@ def _find_pr_for_issue(runner: Callable, repo: str, issue_number: int) -> Option
 
 
 def _pr_changed_files_and_diff_lines(
-    runner: Callable, repo: str, pr_number: int
-) -> tuple[list[str], int]:
+    runner: Callable, repo: str, pr_number: int, test_paths=(),
+) -> tuple[list[str], int, int]:
+    """`(changed files, production lines, test lines)` of the PR.
+
+    A line in a file under *test_paths* counts as a test line, not toward
+    `rules.bugs.max_diff_lines` (#3731): the lane asks for a red-test-first
+    fix, so the cap must not charge it for the test it asked for.
+    """
     result = runner(
         ["gh", "pr", "view", str(pr_number), "--repo", repo, "--json", "files"],
         check=False,
     )
     if getattr(result, "returncode", 1) != 0 or not getattr(result, "stdout", None):
-        return [], 0
+        return [], 0, 0
     try:
         data = json.loads(result.stdout)
     except ValueError:
-        return [], 0
+        return [], 0, 0
     files = data.get("files") if isinstance(data, dict) else None
     if not isinstance(files, list):
-        return [], 0
+        return [], 0, 0
 
     changed_files: list[str] = []
     diff_lines = 0
+    test_lines = 0
     for entry in files:
         if not isinstance(entry, dict):
             continue
         path = entry.get("path")
         if isinstance(path, str):
             changed_files.append(path)
+        is_test = isinstance(path, str) and bool(select_test_files([path], test_paths))
         for key in ("additions", "deletions"):
             value = entry.get(key)
             if isinstance(value, int) and not isinstance(value, bool):
-                diff_lines += value
-    return changed_files, diff_lines
+                if is_test:
+                    test_lines += value
+                else:
+                    diff_lines += value
+    return changed_files, diff_lines, test_lines
 
 
 def _issue_provenance(runner: Callable, repo: str, issue_number: int) -> Optional[dict]:
@@ -734,6 +745,7 @@ def _evidence_for(
     limits: dict,
     *,
     red_on_base_reason: str = "",
+    test_lines: int = 0,
 ) -> tuple:
     """Render the measurement behind *reason* as sentences a human can read."""
     if reason == REASON_RED_ON_BASE_UNVERIFIED and red_on_base_reason:
@@ -756,8 +768,10 @@ def _evidence_for(
         )
     if reason == REASON_DIFF_TOO_LARGE:
         return (
-            f"Diff is {diff_lines} changed lines against a "
-            f"`rules.bugs.max_diff_lines` cap of {limits.get('max_diff_lines')}.",
+            f"Diff is {diff_lines} production lines against a "
+            f"`rules.bugs.max_diff_lines` cap of {limits.get('max_diff_lines')}, "
+            f"plus {test_lines} test lines under `rules.bugs.test_paths`, "
+            f"which the cap does not count.",
         )
     if reason == REASON_NO_TEST_EVIDENCE:
         paths = ", ".join(f"`{p}`" for p in limits.get("test_paths") or ())
@@ -1000,8 +1014,9 @@ def _run_bug_lane(
             runner, repo, issue_number, pr_number, by_pr, _profile,
         )
 
-    changed_files, diff_lines = _pr_changed_files_and_diff_lines(runner, repo, pr_number)
     limits = bug_lane_limits(policy_path)
+    changed_files, diff_lines, test_lines = _pr_changed_files_and_diff_lines(
+        runner, repo, pr_number, limits["test_paths"])
     provenance = _issue_provenance(runner, repo, issue_number)
 
     # Shape first, CI second. Every guardrail below is decidable from the PR
@@ -1021,6 +1036,7 @@ def _run_bug_lane(
             runner, repo, pr_number, shape.reason, working_dir,
             evidence=_evidence_for(
                 shape.reason, changed_files, diff_lines, limits,
+                test_lines=test_lines,
             ),
             dispatch_profile=_profile,
         )
@@ -1110,7 +1126,7 @@ def _run_bug_lane(
         runner, repo, pr_number, decision.reason, working_dir,
         evidence=_evidence_for(
             decision.reason, changed_files, diff_lines, limits,
-            red_on_base_reason=red_on_base_reason,
+            red_on_base_reason=red_on_base_reason, test_lines=test_lines,
         ),
         dispatch_profile=_profile,
     )

@@ -186,7 +186,11 @@ class TestRunBugLane(unittest.TestCase):
         self.assertEqual(runner.calls_matching(["gh", "pr", "merge"]), [])
 
     def test_dial_on_diff_too_large_never_merges(self):
-        big_files = [{"path": "tests/test_thing.py", "additions": 1000, "deletions": 0}]
+        # Production lines: test lines do not count toward the cap (#3731).
+        big_files = [
+            {"path": "specfuse/monitor/thing.py", "additions": 1000, "deletions": 0},
+            {"path": "tests/test_thing.py", "additions": 10, "deletions": 0},
+        ]
         runner = _StubRunner(pr_files=big_files)
         result = run_bug_lane(runner, _REPO, _ISSUE_NUMBER, ci_deadline_seconds=0, policy_path=_dump(_AGENT_POLICY_ON))
 
