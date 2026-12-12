@@ -414,6 +414,47 @@ def lint_ac_observable(feature_dir: Path) -> list[str]:
     return errs
 
 
+# RESULT-as-evidence lint (#3684): a passing attempt's RESULT block is kept
+# nowhere the close or the judge can read (not the commit, not events.jsonl,
+# not work/), so a criterion whose only evidence is "in the RESULT" is
+# unverifiable at close by construction. Upper-case RESULT only: that is the
+# block's name in the result contract; lower-case "result" is ordinary prose.
+_RESULT_EVIDENCE_RE = re.compile(
+    r"\b(?:in|from|to|into)\s+(?:the|its|this\s+unit's)\s+RESULT\b"
+    r"|\bRESULT\s+(?:block|notes?)\b"
+)
+
+
+def detect_result_evidence_ac_bullets(ac_section_text: str) -> list[str]:
+    """Return AC bullets that name the unit's RESULT block as their evidence."""
+    hits = []
+    for line in ac_section_text.splitlines():
+        m = _AC_BULLET_RE.match(line)
+        if m and _RESULT_EVIDENCE_RE.search(m.group(1)):
+            hits.append(m.group(1))
+    return hits
+
+
+def lint_ac_result_evidence(feature_dir: Path) -> None:
+    """WARN (printed) on a not-yet-done unit's criterion that cites the RESULT
+    block as evidence (#3684). Never an error: the remedy is a rewrite the
+    author chooses, usually a committed evidence file named in `produces:`."""
+    for wfile in sorted(feature_dir.glob("WU-*.md")):
+        try:
+            wfm, wbody = read_frontmatter(wfile)
+        except _miniyaml.MiniYAMLError:
+            continue
+        if wfm.get("status") not in ("draft", "pending", "ready"):
+            continue
+        for bullet in detect_result_evidence_ac_bullets(_slice_ac_section(wbody)):
+            print(
+                f"WARN: {wfile.name}: acceptance criterion cites the RESULT block "
+                f"as evidence, which is not retained after the attempt, so the "
+                f"close and the judge cannot check it: {bullet!r}. Name a "
+                f"committed evidence file in produces: instead (#3684)."
+            )
+
+
 # Predecided-verdict lint (FEAT-2026-0100/T05): once a judge writes the
 # verdict in its own session, a close WU body that tells the session what
 # verdict to write makes that separate-session write meaningless — the
@@ -2335,6 +2376,7 @@ def _lint_impl(feature_dir: Path) -> list[str]:
     errs.extend(check_decision_citations(feature_dir, fm, gates))
     errs.extend(check_decision_override_signoff(feature_dir, fm))
     errs.extend(lint_ac_observable(feature_dir))
+    lint_ac_result_evidence(feature_dir)
     errs.extend(lint_close_verdict_not_predecided(feature_dir))
     errs.extend(lint_feature_oracle_declared(feature_dir, fm))
 
