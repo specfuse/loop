@@ -102,7 +102,9 @@ budgets:
                                  # items still run — the driver opens no PR.
                                  # Re-checked each item, so a merge mid-run
                                  # lifts it.
-  max_items_per_day: 10          # int > 0
+  max_items_per_day: 10          # int > 0 — items a run may start; triage
+                                 # items do not count (they open no branch
+                                 # or PR), but tokens and time still bound them.
 
 escalation:
   webhook_env: ""                 # env-var NAME holding the webhook URL (not the URL itself); may be empty
