@@ -527,6 +527,26 @@ _VERSIONED_OVERLAY_EXACT: frozenset[str] = frozenset({"verification.yml.example"
 _VERSIONED_PRUNE_DIRS: tuple[str, ...] = ("templates", "rules", "docs")
 
 
+# Install record `specfuse-orchestrator init` writes into a target repo:
+# a JSON object mapping each file it wrote (path relative to the repo root)
+# to its sha256.
+ORCHESTRATOR_INSTALL_RECORD = ".specfuse/orchestrator-install.json"
+
+
+def _orchestrator_owned(target_path: Path) -> frozenset:
+    """Repo-relative paths the orchestrator's install record claims; empty
+    when the record is absent or unreadable (a broken record claims nothing,
+    so the files it would have covered keep warning)."""
+    try:
+        data = json.loads((target_path / ORCHESTRATOR_INSTALL_RECORD).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return frozenset()
+    if not isinstance(data, dict):
+        return frozenset()
+    return frozenset(k for k in data if isinstance(k, str))
+
+
 def upgrade_specfuse(
     target: str | Path, *, ci_check: str | None = None, no_labels: bool = False
 ) -> list[str]:
@@ -568,6 +588,10 @@ def upgrade_specfuse(
     # before the overlay overwrites anything and before _write_manifest
     # replaces it below.
     old_manifest = _read_manifest(specfuse_dir)
+    # Files another Specfuse installer owns (#3728): the orchestrator records
+    # what it wrote into a component repo in its own install record, keyed by
+    # target-relative path. The loop neither prunes nor warns about those.
+    other_owned = _orchestrator_owned(target_path)
 
     for relpath, content in iter_scaffold_files():
         if not (
@@ -614,7 +638,7 @@ def upgrade_specfuse(
             for existing in dir_path.rglob("*"):
                 if existing.is_file():
                     rel = existing.relative_to(specfuse_dir).as_posix()
-                    if rel in versioned_relpaths:
+                    if rel in versioned_relpaths or f".specfuse/{rel}" in other_owned:
                         continue
                     # Manifest-scoped prune (#214): delete only files the
                     # prior manifest proves specfuse wrote (shipped once,
