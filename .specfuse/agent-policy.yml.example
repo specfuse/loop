@@ -72,7 +72,8 @@ rules:
     # Name the complete check here so the lane waits for the right green:
     # required_checks:
     #   - full-suite
-    max_diff_lines: 150          # OPTIONAL int > 0 — merge-eligibility size cap; defaults to 150
+    max_diff_lines: 150          # OPTIONAL int > 0 — merge-eligibility size cap; defaults to 150.
+                                 # Counts production lines only: files under test_paths do not count.
     max_merges_per_day: 3        # OPTIONAL int > 0 — rolling 24h auto-merge cap; defaults to 3
     # Path prefixes accepted as test-first evidence by the bug lane's merge
     # guardrail. Optional; defaults to [tests/]. A declared list REPLACES the
