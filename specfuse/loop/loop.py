@@ -4958,6 +4958,24 @@ def judge_unavailable_message(gate_number: int, judge_reason: str) -> str:
     )
 
 
+def gate_changed_paths(feature_dir: Path, gate_number: int) -> "list[str] | None":
+    """Paths the gate's own commits changed: `git diff --name-only` from the
+    gate's start sha (`resolve_gate_start_sha`, the range the judge's gate diff
+    uses) to HEAD. None when no start sha resolves or git fails; the terminal
+    judge-editing check then falls back to declared `produces:` only (#3651).
+    """
+    gate_file = Path(feature_dir) / f"GATE-{gate_number:02d}.md"
+    start_sha, _ = resolve_gate_start_sha(gate_file, Path(feature_dir))
+    if not start_sha:
+        return None
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", f"{start_sha}..HEAD"],
+        capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return None
+    return [line for line in result.stdout.splitlines() if line]
+
+
 def stop_for_terminal_judge_edit(
     wu: "WorkUnit",
     backend: "Backend",
@@ -4984,7 +5002,8 @@ def stop_for_terminal_judge_edit(
     brief from `escalate_unit`.
     """
     try:
-        verdict = evaluate_terminal_judge_editing(feature_dir, gate_number)
+        changed = gate_changed_paths(feature_dir, gate_number)
+        verdict = evaluate_terminal_judge_editing(feature_dir, gate_number, changed)
     except Exception as exc:  # noqa: BLE001 - a raise is not a verdict
         flush_events(events_path, [build_event(
             "terminal_judge_editing_evaluated", feature_id, {
@@ -5018,7 +5037,7 @@ def stop_for_terminal_judge_edit(
         wu, gate_number, sorted(done_ids or ()), [], HALT_REASON_JUDGE_EDITING_TERMINAL,
         resume_command_for(feature_id), resolve_max_attempts(wu, load_verification()),
         [], judge_hits=hits,
-        judge_ack_keys=terminal_judge_edit_ack_keys(feature_dir, gate_number),
+        judge_ack_keys=terminal_judge_edit_ack_keys(feature_dir, gate_number, changed),
     )
     backend.set_wu(wu, "status", "blocked_human")
     flush_events(events_path, [evaluated, build_event(
