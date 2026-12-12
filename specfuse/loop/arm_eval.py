@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -698,12 +699,20 @@ ACKNOWLEDGED_REASON_PREFIX = "acknowledged by operator: "
 
 
 def _terminal_judge_hits(
-    feature_dir: Path, gate_number: int
+    feature_dir: Path, gate_number: int,
+    changed_paths: "Iterable[str] | None" = None,
 ) -> "tuple[list[tuple[str, str]], dict | None]":
     """The judge-surface hits of `gate_number`'s done substantive units, each as
     ``(acknowledgement key, rendered hit)``, plus the close unit's
     acknowledgement (or None). Shared by the verdict and the brief's key list so
-    the two cannot disagree on what an acknowledgement must name."""
+    the two cannot disagree on what an acknowledgement must name.
+
+    *changed_paths* is the gate's real diff (gate entry to HEAD), which the
+    caller reads. A judge-surface path in it that no done unit declares in
+    `produces:` is a hit too (#3651): the produces guards check that declared
+    paths are in the diff, not that the diff stays inside them. Paths under
+    `.specfuse/features/` are the loop's own bookkeeping and never hit.
+    """
     feature_dir = Path(feature_dir)
     judge_paths = judge_paths_for_tree(feature_dir)
     plan = load_plan_graph(feature_dir)
@@ -730,28 +739,41 @@ def _terminal_judge_hits(
                 f"{wu['id']} declares produces_driver_helper "
                 f"{wu['produces_driver_helper']!r}",
             ))
+    declared = {key for key, _ in hits}
+    for p in sorted(set(changed_paths or ())):
+        if (p in declared or p.startswith(".specfuse/features/")
+                or not _matches_judge_path(p, judge_paths)):
+            continue
+        hits.append((p, f"gate diff changes {p} (not in produces: of any unit)"))
     return hits, acknowledgement
 
 
-def terminal_judge_edit_ack_keys(feature_dir: Path, gate_number: int) -> "list[str]":
+def terminal_judge_edit_ack_keys(
+    feature_dir: Path, gate_number: int,
+    changed_paths: "Iterable[str] | None" = None,
+) -> "list[str]":
     """The sorted entries a `judge_edit_acknowledged.paths` list must contain to
     cover every current hit of `gate_number`: each judge-surface path, plus
     `DRIVER_HELPER_ACK_KEY` when any unit declares `produces_driver_helper`.
-    Pure; empty when nothing hits."""
-    hits, _ = _terminal_judge_hits(Path(feature_dir), gate_number)
+    Pure; empty when nothing hits. *changed_paths* as in `_terminal_judge_hits`."""
+    hits, _ = _terminal_judge_hits(Path(feature_dir), gate_number, changed_paths)
     return sorted({key for key, _ in hits})
 
 
-def evaluate_terminal_judge_editing(feature_dir: Path, gate_number: int) -> ClassVerdict:
+def evaluate_terminal_judge_editing(
+    feature_dir: Path, gate_number: int,
+    changed_paths: "Iterable[str] | None" = None,
+) -> ClassVerdict:
     """Report which done substantive units of `gate_number` touch a judge surface.
 
     Not a successor-arm class: it is absent from `CLASS_NAMES` and `would_arm`
     never reads it. It is the terminal gate's counterpart of class 2 -- the arm
     predicate looks at *drafted* units of the next gate; nothing arms after the
     terminal gate, so this looks at the units that already ran and are about to
-    be closed over. Pure: reads PLAN.md and the gate's unit files only.
+    be closed over. Pure: reads PLAN.md and the gate's unit files only; the
+    gate's diff arrives as *changed_paths*, read by the caller (#3651).
     """
-    hits, acknowledgement = _terminal_judge_hits(feature_dir, gate_number)
+    hits, acknowledgement = _terminal_judge_hits(feature_dir, gate_number, changed_paths)
     if not hits:
         return ClassVerdict(
             "clean", "no done substantive unit touches judge-path surfaces"
