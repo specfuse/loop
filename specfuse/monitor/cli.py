@@ -370,6 +370,40 @@ def _write_watermark(path: Path, *, now: datetime) -> None:
     path.write_text(json.dumps({"since": now.isoformat()}), encoding="utf-8")
 
 
+#: Consecutive cycles one fingerprint may fail to file while still holding its
+#: environment's watermark (#3696). From this failure on it is still tried each
+#: cycle and named, but no longer stops the window from advancing: one finding
+#: GitHub always rejects must not freeze every other finding of the environment.
+FILING_HOLD_LIMIT = 3
+
+
+def _filing_failures_path(watermark_path: Path) -> Path:
+    """Sibling of the watermark: per-fingerprint consecutive filing failures."""
+    return watermark_path.with_name(f"{watermark_path.stem}.filing-failures.json")
+
+
+def _read_filing_failures(path: Path) -> dict:
+    """``{fingerprint: count}``; empty when absent or unreadable (best-effort,
+    like the watermark itself: a lost count only delays the release by a few
+    cycles)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items()
+            if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v > 0}
+
+
+def _write_filing_failures(path: Path, failures: dict) -> None:
+    if failures:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(failures, sort_keys=True), encoding="utf-8")
+    elif path.exists():
+        path.unlink()
+
+
 # ---------------------------------------------------------------------------
 # issue-lifecycle call classification (real runs only)
 # ---------------------------------------------------------------------------
@@ -608,6 +642,9 @@ def run_cycle(
         environment = selected_envs[env_name]
         watermark_path = watermark_dir / f"{env_name}.json"
         since, fallback_reason = _read_watermark(watermark_path, lookback=lookback, now=now)
+        failures_path = _filing_failures_path(watermark_path)
+        filing_failures = _read_filing_failures(failures_path)
+        attempted_fingerprints: set = set()
         if fallback_reason is not None:
             summary.append(
                 f"environment {env_name}: watermark fallback ({fallback_reason}) — "
@@ -684,6 +721,7 @@ def run_cycle(
                         repeats += 1
                         continue
                     filed_fingerprints.add(fingerprint)
+                    attempted_fingerprints.add(fingerprint)
                     recorder = _CallRecorder(gh_runner)
                     # #3579: a filing error (a truncated listing, a gh failure)
                     # is isolated like a check error (#3478): reported, the
@@ -696,13 +734,27 @@ def run_cycle(
                             seen=seen_by_fingerprint.get(fingerprint), ensure_label=ensure_label,
                         )
                     except Exception as exc:  # noqa: BLE001 — isolation is the point
-                        env_errored = True
                         errored_components.add(component_name)
-                        summary.append(
-                            f"{env_name}/{component_name}: filing errored — "
-                            f"{type(exc).__name__}: {exc}"
-                        )
+                        count = filing_failures.get(fingerprint, 0) + 1
+                        filing_failures[fingerprint] = count
+                        if count >= FILING_HOLD_LIMIT:
+                            # #3696: still a failed cycle, but the window
+                            # advances; the fingerprint is tried again next time.
+                            any_errored = True
+                            summary.append(
+                                f"{env_name}/{component_name}: filing failed "
+                                f"{count} cycles in a row for {fingerprint} — "
+                                f"{type(exc).__name__}: {exc}; no longer holding "
+                                "the watermark for it"
+                            )
+                        else:
+                            env_errored = True
+                            summary.append(
+                                f"{env_name}/{component_name}: filing errored — "
+                                f"{type(exc).__name__}: {exc}"
+                            )
                         continue
+                    filing_failures.pop(fingerprint, None)
                     outcome = _classify(recorder)
                     if outcome == "created":
                         created += 1
@@ -744,6 +796,11 @@ def run_cycle(
             )
         elif not dry_run:
             _write_watermark(watermark_path, now=now)
+        if not dry_run:
+            # Only consecutive failures count: a fingerprint this cycle did not
+            # try starts again from one if it comes back.
+            _write_filing_failures(failures_path, {
+                fp: n for fp, n in filing_failures.items() if fp in attempted_fingerprints})
 
     quiet_scope = checked_components - errored_components
     if repo is not None and quiet_scope:

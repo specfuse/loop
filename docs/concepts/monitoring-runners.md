@@ -99,8 +99,13 @@ between the two. These check types are deliberately not bounded by it:
   otherwise every matching row in retention is a finding, deduplicated only by
   `fingerprint_by`.
 
-A run in which any check errored leaves the watermark where it was, so the
-next run retries the same window.
+A run in which any check or filing errored leaves the watermark where it
+was, so the next run retries the same window. One exception: a finding whose
+filing has failed 3 runs in a row stops holding the watermark back. It is still
+tried on every run and named in the summary each time it fails, and the run
+still exits non-zero, but the window advances so the environment's other
+findings keep being filed. The counts live beside the watermark, in
+`<environment>.filing-failures.json`.
 
 The watermark directory is local runtime state, not something to commit.
 `specfuse init` adds `.specfuse/monitor-watermarks/` to a new project's
