@@ -1,8 +1,19 @@
 ---
 gate: 1
-status: open
+status: awaiting_review
 feature_oracle: "python3 -m unittest tests.test_heartbeat_outcome -v -b"
 cost_budget_usd: 24.00
+broad_run:
+  tree: 12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:33dcdb2d1c6b840cc6353618ffe334fc5f9dcff1:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:58e15fa93289676157a901961146e7fc36c31335:5b34668cbd3270700b80e318d44c8ed35ed9cb74:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:9b8bf38cc5edbcae1cde9b9cbcead7d4a4855d96:b851557ec220ffa7bd89af506712089670d73b57:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:c4deecf52338f33e2e31ce3fa12570c9c1cbbfa8:caffe2d63ceacde448842a91bc7a12c206a67523:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:e6031a21d6b4ab362e62f6c50b5f9b0062e7fe31:f97ad99b29268a96465b655d9160c3374d7a28f3:fa2f4f88657587b6e3b560977858810846b1d366
+  ran_at: 2026-12-13T14:53:56.569397+00:00
+  ok: false
+  failing:
+    - gate: tests
+      failure_class: tests
+      failure_signature: "(failures=1,"
+    - gate: coverage
+      failure_class: other
+      failure_signature: "no_gate_marker"
 ---
 
 # Gate 1 — the heartbeat check files outcome findings
