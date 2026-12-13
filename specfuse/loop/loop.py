@@ -4972,14 +4972,21 @@ def gate_changed_paths(feature_dir: Path, gate_number: int) -> "list[str] | None
     # What the branch already shares with the integration branch is not the
     # gate's own edit: when the merge-base descends from the gate's start (the
     # branch was re-cut from, or merged, the integration branch), diff from
-    # there instead (#3739). A merge-base at HEAD means the work sits on the
-    # integration branch itself (nothing to subtract), so the start stands.
+    # there instead (#3739). So too when the start is not in HEAD's history at
+    # all: the gate's earlier work was squash-merged and the branch re-cut from
+    # the integration branch, so `start..HEAD` would be a diff of two unrelated
+    # trees. A merge-base at HEAD means the work sits on the integration branch
+    # itself (nothing to subtract), so the start stands.
+    def _ancestor(older: str, newer: str) -> bool:
+        return subprocess.run(
+            ["git", "merge-base", "--is-ancestor", older, newer],
+            capture_output=True, text=True, check=False).returncode == 0
+
     _, merge_base = _feature_integration_merge_base(Path(feature_dir))
     head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
                           text=True, check=False).stdout.strip()
-    if merge_base and merge_base not in (start_sha, head) and subprocess.run(
-            ["git", "merge-base", "--is-ancestor", start_sha, merge_base],
-            capture_output=True, text=True, check=False).returncode == 0:
+    if merge_base and merge_base not in (start_sha, head) and (
+            _ancestor(start_sha, merge_base) or not _ancestor(start_sha, "HEAD")):
         start_sha = merge_base
     result = subprocess.run(
         ["git", "diff", "--name-only", "--no-renames", f"{start_sha}..HEAD"],
