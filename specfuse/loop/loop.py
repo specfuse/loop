@@ -4961,13 +4961,26 @@ def judge_unavailable_message(gate_number: int, judge_reason: str) -> str:
 def gate_changed_paths(feature_dir: Path, gate_number: int) -> "list[str] | None":
     """Paths the gate's own commits changed: `git diff --name-only` from the
     gate's start sha (`resolve_gate_start_sha`, the range the judge's gate diff
-    uses) to HEAD. None when no start sha resolves or git fails; the terminal
+    uses), or from the merge-base with the integration branch when that is
+    newer, to HEAD. None when no start sha resolves or git fails; the terminal
     judge-editing check then falls back to declared `produces:` only (#3651).
     """
     gate_file = Path(feature_dir) / f"GATE-{gate_number:02d}.md"
     start_sha, _ = resolve_gate_start_sha(gate_file, Path(feature_dir))
     if not start_sha:
         return None
+    # What the branch already shares with the integration branch is not the
+    # gate's own edit: when the merge-base descends from the gate's start (the
+    # branch was re-cut from, or merged, the integration branch), diff from
+    # there instead (#3739). A merge-base at HEAD means the work sits on the
+    # integration branch itself (nothing to subtract), so the start stands.
+    _, merge_base = _feature_integration_merge_base(Path(feature_dir))
+    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
+                          text=True, check=False).stdout.strip()
+    if merge_base and merge_base not in (start_sha, head) and subprocess.run(
+            ["git", "merge-base", "--is-ancestor", start_sha, merge_base],
+            capture_output=True, text=True, check=False).returncode == 0:
+        start_sha = merge_base
     result = subprocess.run(
         ["git", "diff", "--name-only", "--no-renames", f"{start_sha}..HEAD"],
         capture_output=True, text=True, check=False)

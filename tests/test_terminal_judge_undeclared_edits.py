@@ -28,6 +28,7 @@ from tests.test_arm_eval_terminal import _plan, _wu
 from tests.test_lifecycle_integration import _read_events, _read_frontmatter
 from tests.test_terminal_judge_editing_end_to_end import (
     FEATURE_ID as E2E_FEATURE_ID,
+    SLUG as E2E_SLUG,
     _acknowledge,
     _Base,
     _scaffold,
@@ -107,6 +108,8 @@ class UndeclaredEditHaltsTheRun(_Base):
 
     def _scaffold_with_undeclared_edit(self, root: Path) -> Path:
         fdir = _scaffold(root, produces="docs/x.md")
+        # The unit's work lands on the feature branch, as the driver commits it.
+        _git(root, "checkout", "-q", "-b", f"feat/{E2E_FEATURE_ID}-{E2E_SLUG}")
         entry = _git(root, "rev-parse", "HEAD")
         (root / "docs").mkdir(exist_ok=True)
         (root / "docs" / "x.md").write_text("doc\n")
