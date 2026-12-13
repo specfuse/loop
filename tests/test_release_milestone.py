@@ -607,6 +607,32 @@ class TestCandidates(GitRepoCase):
         out = self.dry_run_closed_at("2026-02-15T12:00:00Z")
         self.assertIn("would tag v0.2.0: #30 ", out)
 
+    def test_the_hour_is_measured_across_time_zones(self):
+        # #3753: a release at 14:00+02:00 is 12:00 UTC, so an issue closed at
+        # 13:30 UTC is 1.5 hours after it and did not ship.
+        self.release("0.1.0")
+        self.commit("docs: y\n\ncloses #30")
+        self.commit_at("2026-03-01T14:00:00+02:00", "chore(release): 0.2.0")
+        responses = issues(30)
+        responses[f"repos/{REPO}/issues/30"]["closed_at"] = "2026-03-01T13:30:00Z"
+        code, out, _ = self.dry_run(responses)
+        self.assertEqual(code, 0, out)
+        self.assertIn("skip #30: closed 2026-03-01T13:30:00Z, after the release", out)
+
+    def test_previous_release_may_be_a_higher_version(self):
+        # #3752: a backport 0.2.1 cut after 0.3.0 ranges from 0.3.0, the previous
+        # release commit with a different version, not from the last lower one.
+        self.release("0.2.0")
+        self.commit("docs: a\n\ncloses #6")
+        self.release("0.3.0")
+        self.commit("docs: b\n\ncloses #7")
+        self.release("0.2.1")
+        code, out, _ = self.run_main(["0.2.1", "--dry-run"], StubRunner(issues(6, 7)))
+        self.assertEqual(code, 0, out)
+        self.assertIn("v0.2.1: 1 candidate(s), 1 would be tagged", out)
+        self.assertIn("would tag v0.2.1: #7 ", out)
+        self.assertNotIn("#6", out)
+
     def test_a_release_commits_own_links_are_not_read(self):
         self.release("0.1.0")
         self.commit_at(RELEASED_AT, "chore(release): 0.2.0 (#41)\n\ncloses #5")
@@ -1043,6 +1069,17 @@ class TestMilestoneEdges(ReleasedCase):
         self.assertEqual(code, 0, out)
         self.assertIn(posts(21), gh.writes())
         self.assertIn("<!-- specfuse-release: v0.2.0 -->", gh.comments[21][-1]["body"])
+
+    def test_closing_an_existing_milestone_keeps_its_description(self):
+        # #3756: the run closes a milestone it did not create without rewriting it.
+        self.released(21)
+        gh = FakeGitHub([21])
+        gh.add_milestone("v0.2.0", "open", description="hand written")
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        milestone = next(m for m in gh.milestones if m["title"] == "v0.2.0")
+        self.assertEqual(milestone["state"], "closed")
+        self.assertEqual(milestone["description"], "hand written")
 
     def test_next_minor_after_a_patch_release_ends_in_zero(self):
         with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2026-03-01T12:00:00Z"}):
