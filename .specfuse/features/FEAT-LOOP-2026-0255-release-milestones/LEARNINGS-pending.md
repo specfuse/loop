@@ -49,3 +49,6 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 - [FEAT-LOOP-2026-0255/G1-CLOSE] A criterion asking a test to assert X "in the comment and
   description" passed with a test asserting a description without X. Green tests do not show that
   a test-only unit asserted what its criterion names.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] When narrowing a clause to "what an existing test asserts", break
+  each narrowed sentence once before recording the decision. "An existing milestone keeps its
+  description" had a test for a separate rewrite and none for one folded into the closing PATCH.

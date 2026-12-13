@@ -25,3 +25,5 @@
 - **FEAT-LOOP-2026-0255/T11**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0255/G1-CLOSE**: Terminal close recorded not_met - the milestone description never links release_url (clause 4), with two narrower wording differences (clauses 3, 6) and two proof gaps (clauses 1, 2) in FOLLOW-UPS.md.
   - note: Clause 4 needs an operator decision (narrow the clause or change code); settle the clause 3 and 6 wording in the same edit.
+- **FEAT-LOOP-2026-0255/G1-CLOSE**: Seventh terminal close written with advisory verdict met; narrowed clauses 3, 4 and 6 match the code, one new proof gap recorded as a follow-up, and an alternative reading of clause 2 disclosed for the judge.
+  - note: Clause 2's "PLAN.md (or one of its work units) reached status: done" is read as feature-level doneness; under the literal alternative the code does not satisfy it.
