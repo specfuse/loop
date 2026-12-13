@@ -7,7 +7,7 @@ roadmap_goal: Every issue a release shipped sits on that release's vX.Y.Z milest
 autonomy_default: auto
 status: active
 github_issue: 3676
-planned_cost_usd: 29.00
+planned_cost_usd: 34.00
 ---
 
 # Plan: Release milestones
@@ -81,6 +81,15 @@ recorded here as an assumption for review.
    substitutions over both modules before the close. If the fourth close is still `not_met` for
    proof gaps only, the fallback is merging with the feature `active` and the gaps tracked.
 
+13. **Fourth close `not_met` (2026-12-03), merged with the feature `active` (decision 12's
+   fallback); fifth round 2026-12-12.** The close made 113 new substitutions: 22 uncaught and
+   contrary to clause wording (#3718, #3719, #3721, #3722, #3723), 14 more it called arguably
+   contrary depending on grain, and one undecided point (#3720). Operator: "go", taking the
+   drafter's recommendations. T10 adds tests for all 36, test-only, and commits its mutation
+   table so the close can compare sets. #3720: clause 2 is narrowed to say what the code and
+   WU-01 already do — a release commit's own links are not read (it is the version bump; the
+   generator's rule, decision 1) — and T10 adds the test that fails when the skip is removed.
+
 ## Existing-mechanism search (mandatory — see `.specfuse/rules/planning-discipline.md` §1)
 
 - **Grep command run:** `grep -rn "milestone" specfuse/ scripts/ .github/workflows/ plugins/specfuse/skills/`
@@ -128,9 +137,12 @@ gates:
       - id: FEAT-LOOP-2026-0255/T09
         file: WU-09-mutation-sweep.md
         depends_on: [FEAT-LOOP-2026-0255/T08]
+      - id: FEAT-LOOP-2026-0255/T10
+        file: WU-10-converge-proof.md
+        depends_on: [FEAT-LOOP-2026-0255/T09]
       - id: FEAT-LOOP-2026-0255/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0255/T04, FEAT-LOOP-2026-0255/T09]
+        depends_on: [FEAT-LOOP-2026-0255/T04, FEAT-LOOP-2026-0255/T10]
 ```
 
 ## Post-merge checklist

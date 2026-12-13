@@ -1,9 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0255/G1-CLOSE
 type: close
-status: done
-verdict: not_met
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 judge_edit_acknowledged:
@@ -13,12 +12,6 @@ judge_edit_acknowledged:
 model: sonnet
 effort: high
 gate_set: plannext
-driver_version: 0.35.0
-started_at: 2026-12-03T23:31:26.338369+00:00
-duration_seconds: 927.754
-cost_usd: 1.931455
-input_tokens: 56
-output_tokens: 58168
 ---
 
 # G1-CLOSE — terminal close
@@ -30,6 +23,14 @@ proved and by which test, and what it did not reach.
 issues on its milestone (clauses 1–4), `release.yml` runs it (clause 5), and
 `specfuse.loop.feature_tracking` gives a picked feature its tracking issue (clause 6).
 Obligations: `.specfuse/rules/close-discipline.md`.
+
+**Fifth close.** The fourth close was `not_met` for proof gaps (#3718, #3719, #3721–#3723) and
+one wording point (#3720); the feature merged `active` (PLAN.md decision 13). Clause 2 is now
+narrowed to exclude a release commit's own links. T10 added tests for the fourth close's 22
+uncaught rows and its 14 grain rows, and committed its mutation table as `MUTATIONS-T10.md` in
+this folder. Re-run the fourth close's uncaught rows first, then probe. A substitution in a new
+category is in scope; one that only re-words a caught row is not a new gap. The fourth close's
+`FOLLOW-UPS.md` was removed at re-arm.
 
 **Fourth close.** The third close was `not_met` for proof gaps only (#3714–#3717; PLAN.md
 decision 12). T09 added those tests and swept at least 60 further substitutions; its RESULT

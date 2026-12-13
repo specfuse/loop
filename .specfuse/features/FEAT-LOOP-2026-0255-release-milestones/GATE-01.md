@@ -1,8 +1,8 @@
 ---
 gate: 1
-status: awaiting_review
+status: open
 feature_oracle: "python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -v -b"
-cost_budget_usd: 28.00
+cost_budget_usd: 34.00
 baseline:
   sha: 2053a69c0f485f4d81398d545a1f21a549ac3f8a
   probed_at: 2026-12-03T13:38:26.056246+00:00
@@ -29,7 +29,8 @@ that records every call. No test reaches GitHub.
    release commit (`chore(release): X.Y.Z` or `chore(release): <name> X.Y.Z (#N)`) and the
    previous release commit with a different version, prints one line per candidate issue with
    the reasons it is linked, prints what it would change, and makes no write call.
-2. **Candidates.** An issue is a candidate when a first-parent commit in the range links it:
+2. **Candidates.** An issue is a candidate when a first-parent commit in the range, other than a
+   release commit itself, links it:
    GitHub's closing reference of the PR named by the subject's trailing `(#M)`; a closing
    keyword (`closes`/`fixes`/`resolves #N`) in subject or body; a `fix(...)` subject's own
    `(#N)` other than the trailing PR number; or the `github_issue` of a feature whose PLAN.md
