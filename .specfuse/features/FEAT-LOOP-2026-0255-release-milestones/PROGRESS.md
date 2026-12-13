@@ -18,3 +18,5 @@
   - note: RELEASE_SUBJECT matches "chore(release): 0.2.0-rc1" as 0.2.0 (checked by running the regex); left untested, operator's call.
 - **FEAT-LOOP-2026-0255/G1-CLOSE**: Recorded the fourth close of gate 1 as not_met, with a rewritten RETROSPECTIVE.md, six FOLLOW-UPS.md entries and three staged lessons; the feature oracle passes (94 tests) but a new mutation probe found clause wording in clauses 1, 2, 3, 4 and 6 with no failing test, plus an undecided release-commit point under clause 2.
   - note: T09's sweep table is not persisted in events.jsonl; five follow-ups are proof gaps, while the release-commit one needs an operator choice between narrowing clause 2 and changing collect (PLAN.md decision 12 names the merge fallback).
+- **FEAT-LOOP-2026-0255/T10**: Added tests to the two test modules covering
+  - note: MUTATIONS-T10.md gives each substitution's module, description and newly failing test; a full probe takes over 10 minutes with 6 workers, so run it in the background.

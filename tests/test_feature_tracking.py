@@ -11,6 +11,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,9 +52,10 @@ status: active
 
 
 class StubGh:
-    def __init__(self, milestones=(), fail=None):
+    def __init__(self, milestones=(), fail=None, garbled=None):
         self.milestones = list(milestones)
         self.fail = fail
+        self.garbled = garbled  # verb prefix answered with unreadable output
         self.calls = []
 
     def __call__(self, args, check=True):
@@ -62,7 +64,9 @@ class StubGh:
         if self.fail and verb.startswith(self.fail):
             return subprocess.CompletedProcess(args, 1, "", "boom")
         out = ""
-        if verb == "issue create":
+        if self.garbled and verb.startswith(self.garbled):
+            out = "<html>"
+        elif verb == "issue create":
             out = "https://github.com/acme/widget/issues/42\n"
         elif args[1] == "api":
             out = json.dumps([{"title": t} for t in self.milestones])
@@ -234,6 +238,71 @@ class FeatureTrackingTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("FEAT-LOOP-2026-0999", err)
         self.assertEqual(gh.calls, [])
+
+
+    def test_only_the_features_own_section_and_plan_are_used(self):
+        early = ('<a id="feat-loop-2026-0800"></a>\n'
+                 "## FEAT-LOOP-2026-0800 — Early\n\n"
+                 "**Status: done.**\n\n**Tracking issue.** #7\n\n")
+        anchor = '<a id="feat-loop-2026-0900"></a>'
+        self.roadmap.write_text(ROADMAP.replace(anchor, early + anchor), encoding="utf-8")
+        early_plan = self.plan.parent.parent / "FEAT-LOOP-2026-0800-early" / "PLAN.md"
+        early_plan.parent.mkdir()
+        early_text = PLAN.replace(FID, "FEAT-LOOP-2026-0800")
+        early_plan.write_text(early_text, encoding="utf-8")
+        gh = StubGh(["v0.36.0"])
+        code, _, err = self.run_main(gh)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(gh.of("issue", "create")), 1)
+        self.assertEqual(gh.of("issue", "edit")[0][3], "42")
+        roadmap = self.roadmap.read_text(encoding="utf-8")
+        self.assertIn(early, roadmap)
+        self.assertIn("**Status: active.**\n\n**Tracking issue.** #42\n", roadmap)
+        self.assertEqual(early_plan.read_text(encoding="utf-8"), early_text)
+        self.assertIn("github_issue: 42\n---", self.plan.read_text(encoding="utf-8"))
+
+    def test_running_the_module_exits_with_mains_status(self):
+        # A feature with no detail section: exits before any `gh` call.
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(
+            [sys.executable, "-m", "specfuse.loop.feature_tracking", "FEAT-LOOP-2026-0999"],
+            capture_output=True, text=True, check=False,
+            env={**os.environ, "PYTHONPATH": str(root)})
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("FEAT-LOOP-2026-0999", result.stderr)
+
+    def test_tracking_line_mid_sentence_is_not_reused(self):
+        self.roadmap.write_text(
+            ROADMAP.replace("Widgets are dull.", "See the **Tracking issue.** #7 note."),
+            encoding="utf-8")
+        gh = StubGh(["v0.36.0"])
+        self.assertEqual(self.run_main(gh)[0], 0)
+        self.assertEqual(len(gh.of("issue", "create")), 1)
+
+    def test_indented_github_issue_does_not_count_as_recorded(self):
+        self.plan.write_text(
+            PLAN.replace("status: active", "status: active\nmeta:\n  github_issue: 3"),
+            encoding="utf-8")
+        self.assertEqual(self.run_main(StubGh(["v0.36.0"]))[0], 0)
+        self.assertIn("\ngithub_issue: 42\n---", self.plan.read_text(encoding="utf-8"))
+
+    def assert_unreadable_writes_nothing(self, verb, message):
+        before = (self.roadmap.read_bytes(), self.plan.read_bytes())
+        gh = StubGh(["v0.36.0"], garbled=verb)
+        code, _, err = self.run_main(gh)
+        self.assertEqual(code, 2)
+        self.assertIn(message, err)
+        self.assertEqual((self.roadmap.read_bytes(), self.plan.read_bytes()), before)
+        return gh
+
+    def test_unreadable_milestone_list_exits_2(self):
+        gh = self.assert_unreadable_writes_nothing("api ", "unreadable milestone list")
+        self.assertEqual(gh.of("issue", "edit"), [])
+
+    def test_unreadable_create_output_exits_2(self):
+        gh = self.assert_unreadable_writes_nothing(
+            "issue create", "cannot read an issue number")
+        self.assertEqual(gh.of("issue", "edit"), [])
 
 
 class SkillStepsTest(unittest.TestCase):

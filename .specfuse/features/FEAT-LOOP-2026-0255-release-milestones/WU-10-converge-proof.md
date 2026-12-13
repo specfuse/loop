@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0255/T10
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 produces:
   - tests/test_release_milestone.py
@@ -11,6 +11,12 @@ produces:
 model: sonnet
 effort: high
 gate_set: code
+driver_version: 0.36.0
+started_at: 2026-12-13T00:43:09.532175+00:00
+duration_seconds: 868.936
+cost_usd: 0.802412
+input_tokens: 10
+output_tokens: 3584
 ---
 
 # T10 — close the fourth close's proof gaps, all 36 rows, and commit the table

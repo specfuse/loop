@@ -180,6 +180,29 @@ class TestDryRun(GitRepoCase):
         self.assert_setup_error("0.1.0", "no previous release commit")
 
 
+    def test_running_the_module_exits_with_mains_status(self):
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(
+            [sys.executable, "-m", "specfuse.loop.release_milestone", "1.2"],
+            capture_output=True, text=True, check=False,
+            env={**os.environ, "PYTHONPATH": str(root)})
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("is not X.Y.Z", result.stderr)
+
+    def test_failed_git_command_exits_2(self):
+        self.history()
+        runner = StubRunner({})
+        code, _, err = self.run_main(["0.2.0", "--dry-run", "--from", "no-such-rev"], runner)
+        self.assertEqual(code, 2)
+        self.assertIn("git log failed", err)
+        self.assertEqual(runner.calls, [])
+
+    def test_unreadable_origin_exits_2(self):
+        self.history()
+        self.git("remote", "set-url", "origin", "nowhere")
+        self.assert_setup_error("0.2.0", "cannot read owner/repo")
+
+
 RELEASED_AT = "2026-03-01T12:00:00+00:00"
 
 
@@ -438,6 +461,150 @@ class TestCandidates(GitRepoCase):
     def test_closed_59_minutes_after_is_listed(self):
         self.assert_eligibility(
             {"state_reason": "completed", "closed_at": "2026-03-01T12:59:00Z"}, None)
+
+
+    def assert_no_candidate(self, responses: dict | None = None) -> None:
+        code, out, _ = self.dry_run(responses or {})
+        self.assertEqual(code, 0, out)
+        self.assertIn("v0.2.0: 0 candidate(s), 0 would be tagged", out)
+
+    def test_only_fix_colon_subjects_link_their_numbers(self):
+        self.release("0.1.0")
+        self.commit("fixup: y (#7) (#40)")
+        self.commit("fix typo (#9) (#41)")
+        self.release("0.2.0")
+        self.assert_no_candidate()
+
+    def test_number_without_parentheses_in_a_fix_subject_is_not_a_link(self):
+        self.release("0.1.0")
+        self.commit("fix: y #9 (#40)")
+        self.release("0.2.0")
+        self.assert_no_candidate()
+
+    FOLDER = ".specfuse/features/FEAT-LOOP-2026-0005-q"
+    FEATURE = "FEAT-LOOP-2026-0005"
+
+    def plan(self, status: str, **fields) -> None:
+        self.write(f"{self.FOLDER}/PLAN.md", feature_id=self.FEATURE, status=status, **fields)
+
+    def unit(self, name: str, **fields) -> None:
+        self.write(f"{self.FOLDER}/{name}", **fields)
+
+    def test_planned_feature_is_not_done(self):
+        self.release("0.1.0")
+        self.plan("planned", github_issue=9)
+        self.release("0.2.0")
+        self.assert_no_candidate()
+
+    def test_only_plan_md_is_read_as_a_plan(self):
+        self.release("0.1.0")
+        self.plan("planned")
+        self.unit("WU-01-a.md", status="done", github_issue=9)
+        self.release("0.2.0")
+        self.assert_no_candidate()
+
+    def test_only_wu_files_are_read_as_work_units(self):
+        self.release("0.1.0")
+        self.plan("done")
+        self.unit("RETROSPECTIVE.md", github_issue=9)
+        self.release("0.2.0")
+        self.assert_no_candidate()
+
+    def test_nested_wu_files_are_not_work_units(self):
+        self.release("0.1.0")
+        self.plan("done")
+        self.unit("work/WU-01-a.md", github_issue=9)
+        self.release("0.2.0")
+        self.assert_no_candidate()
+
+    def test_indented_github_issue_is_not_read(self):
+        self.release("0.1.0")
+        self.plan("done", **{"  github_issue": 9})
+        self.release("0.2.0")
+        self.assert_no_candidate()
+
+    def test_quoted_done_status_counts(self):
+        for folder, n, status in (("FEAT-LOOP-2026-0006-d", 9, '"done"'),
+                                  ("FEAT-LOOP-2026-0007-s", 10, "'done'")):
+            if n == 9:
+                self.release("0.1.0")
+            self.write(f".specfuse/features/{folder}/PLAN.md", status=status, github_issue=n)
+        self.release("0.2.0")
+        code, out, _ = self.dry_run(issues(9, 10))
+        self.assertEqual(code, 0, out)
+        for n in (9, 10):
+            self.assertIn(f"would tag v0.2.0: #{n} ", out)
+
+    def test_plan_without_feature_id_is_named_from_its_folder(self):
+        self.release("0.1.0")
+        self.write(f"{self.FOLDER}/PLAN.md", status="done", github_issue=9)
+        self.release("0.2.0")
+        code, out, _ = self.dry_run(issues(9))
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"would tag v0.2.0: #9 issue 9 ({self.FEATURE} done)", out.splitlines())
+
+    def test_plan_done_only_after_the_release_yields_nothing(self):
+        self.release("0.1.0")
+        self.plan("active", github_issue=9)
+        self.release("0.2.0")
+        self.plan("done", github_issue=9)
+        self.commit("feat: finish later")
+        self.assert_no_candidate()
+
+    def test_plan_reopened_after_the_release_still_shipped(self):
+        self.release("0.1.0")
+        self.plan("done", github_issue=9)
+        self.release("0.2.0")
+        self.plan("active", github_issue=9)
+        self.commit("chore: reopen")
+        code, out, _ = self.dry_run(issues(9))
+        self.assertEqual(code, 0, out)
+        self.assertIn("would tag v0.2.0: #9 ", out)
+
+    def test_work_units_are_read_at_the_release_commit(self):
+        self.release("0.1.0")
+        self.plan("done")
+        self.unit("WU-01-a.md", github_issue=9)
+        self.release("0.2.0")
+        self.unit("WU-01-a.md", github_issue=10)
+        self.unit("WU-02-b.md", github_issue=11)
+        self.commit("chore: later units")
+        code, out, _ = self.dry_run(issues(9, 10, 11))
+        self.assertEqual(code, 0, out)
+        self.assertIn("v0.2.0: 1 candidate(s), 1 would be tagged", out)
+        self.assertIn("would tag v0.2.0: #9 ", out)
+
+    def commit_at(self, when: str, subject: str) -> None:
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": when}):
+            self.commit(subject)
+
+    def dry_run_closed_at(self, closed_at: str) -> str:
+        """Previous release in January, release on 1 March, HEAD in April."""
+        self.commit_at("2026-01-01T12:00:00Z", "chore(release): 0.1.0")
+        self.commit("docs: y\n\ncloses #30")
+        self.release("0.2.0")
+        self.commit_at("2026-04-01T12:00:00Z", "docs: later")
+        responses = issues(30)
+        responses[f"repos/{REPO}/issues/30"]["closed_at"] = closed_at
+        code, out, _ = self.dry_run(responses)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def test_release_time_is_not_the_search_starts(self):
+        out = self.dry_run_closed_at("2026-03-02T12:00:00Z")
+        self.assertIn("skip #30: closed 2026-03-02T12:00:00Z, after the release", out)
+
+    def test_release_time_is_not_the_previous_releases(self):
+        out = self.dry_run_closed_at("2026-02-15T12:00:00Z")
+        self.assertIn("would tag v0.2.0: #30 ", out)
+
+    def test_a_release_commits_own_links_are_not_read(self):
+        self.release("0.1.0")
+        self.commit_at(RELEASED_AT, "chore(release): 0.2.0 (#41)\n\ncloses #5")
+        code, out, runner = self.dry_run(issues(5))
+        self.assertEqual(code, 0, out)
+        self.assertIn("v0.2.0: 0 candidate(s), 0 would be tagged", out)
+        self.assertEqual([c[2] for c in runner.calls], [MILESTONES])
 
 
 class FakeGitHub:
@@ -718,6 +885,40 @@ class TestWrites(ReleasedCase):
         self.assertIn("v0.2.0: 1 candidate(s), 0 shipped, 0 tagged now", out)
 
 
+    def preview(self, gh: FakeGitHub) -> list[str]:
+        code, out, _ = self.run_main(["0.2.0", "--dry-run"], gh)
+        self.assertEqual(code, 0, out)
+        return out.splitlines()
+
+    def test_preview_does_not_close_a_closed_milestone(self):
+        self.released(21)
+        lines = self.preview(FakeGitHub([21], milestones=[("v0.2.0", "closed")]))
+        self.assertNotIn("would close milestone v0.2.0", lines)
+
+    def test_preview_does_not_create_an_existing_milestone(self):
+        self.released(21)
+        lines = self.preview(FakeGitHub([21], milestones=[("v0.2.0", "open")]))
+        self.assertNotIn("would create milestone v0.2.0", lines)
+        self.assertIn("would close milestone v0.2.0", lines)
+
+    def test_preview_creates_no_milestone_when_nothing_shipped(self):
+        self.released(21)
+        gh = FakeGitHub()
+        gh.put_issue(21, state="open")
+        lines = self.preview(gh)
+        self.assertNotIn("would create milestone v0.2.0", lines)
+        self.assertIn("would create milestone v0.3.0", lines)
+
+    def test_next_minor_keeps_the_major(self):
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2026-03-01T12:00:00Z"}):
+            self.commit("chore(release): 1.2.0")
+            self.commit("chore(release): 1.3.0")
+        gh = FakeGitHub()
+        code, out, _ = self.run_main(["1.3.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([m["title"] for m in gh.milestones], ["v1.4.0"])
+
+
 class TestFailures(ReleasedCase):
     def run_failing(self, gh: FakeGitHub, *argv: str) -> list[str]:
         code, out, err = self.run_main(["0.2.0", *argv], gh)
@@ -840,6 +1041,51 @@ class TestMilestoneEdges(ReleasedCase):
         self.assertEqual(gh.milestones[-1]["title"], "v0.3.0")
 
 
+    def test_release_milestone_past_the_first_page_is_reused(self):
+        self.released(21)
+        gh = FakeGitHub(
+            [21], milestones=[(f"backlog-{i}", "closed") for i in range(100)]
+            + [("v0.2.0", "open")])
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([m["title"] for m in gh.milestones].count("v0.2.0"), 1)
+        self.assertEqual(gh.issues[21]["milestone"]["number"], 101)
+
+    def test_slipped_issues_on_every_page_are_named_once(self):
+        self.released(21)
+        gh = FakeGitHub([21], milestones=[("v0.2.0", "open")])
+        for n in range(1000, 1201):
+            gh.put_issue(n, "v0.2.0", state="open")
+
+        def runner(args, check=True):
+            # A page counter that never advances would loop for ever.
+            if len(gh.calls) > 50:
+                raise AssertionError("paging does not end")
+            return gh(args, check=check)
+
+        code, out, _ = self.run_main(["0.2.0"], runner)
+        self.assertEqual(code, 0, out)
+        slipped = [line.split(":")[0] for line in out.splitlines()
+                   if line.startswith("slipped ")]
+        self.assertEqual(slipped, [f"slipped #{n}" for n in range(1000, 1201)])
+
+    def test_unreadable_response_is_a_failure(self):
+        self.released(21)
+        for broken, name in ((f"repos/{REPO}/issues/21", "#21:"),
+                             (MILESTONES, "list milestones:")):
+            gh = FakeGitHub([21])
+
+            def runner(args, check=True, gh=gh, broken=broken):
+                if args[2] == broken:
+                    return subprocess.CompletedProcess(args, 0, "<html>", "")
+                return gh(args, check=check)
+
+            code, out, _ = self.run_main(["0.2.0"], runner)
+            self.assertEqual(code, 1, out)
+            self.assertIn(f"FAILED {name}", out)
+            self.assertIn("unreadable response", out)
+
+
 def load_bump_version():
     path = Path(__file__).resolve().parent.parent / "scripts" / "bump_version.py"
     spec = importlib.util.spec_from_file_location("bump_version_under_test", path)
@@ -885,6 +1131,14 @@ class TestWording(ReleasedCase):
         self.assertIn(
             f"Shipped in widget [v0.2.0](https://github.com/{REPO}/releases/tag/v0.2.0).",
             gh.comments[21][0]["body"])
+
+    def test_release_url_alone_is_used(self):
+        self.configure("release_url: https://example.com/{version}/notes/{version}\n")
+        gh = self.tagged()
+        self.assertIn(
+            "Shipped in widget [v0.2.0](https://example.com/0.2.0/notes/0.2.0).",
+            gh.comments[21][0]["body"])
+        self.assertEqual(gh.milestones[0]["description"], "Issues shipped in widget 0.2.0.")
 
     def test_unreadable_config_exits_2_without_calls(self):
         self.released(21)
