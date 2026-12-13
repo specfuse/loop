@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: awaiting_review
+status: passed
 feature_oracle: "python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -v -b"
 cost_budget_usd: 40.00
 baseline:

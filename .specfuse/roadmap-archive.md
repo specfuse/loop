@@ -43,6 +43,34 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0255"></a>
+## FEAT-LOOP-2026-0255 — Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next
+
+**Why.** Releases of this repository are not planned or recorded on GitHub milestones, so there is no single view of what the next release holds or of which issues a past release shipped. The generator already does both: its release script puts every issue a release closed on the `vX.Y.Z` milestone with a comment linking the release, and the next milestone is opened early and filled ahead of time. That tagger is a 400-line script living only in the generator, so this repository would otherwise copy it and the two would drift.
+
+**Goal.** A shipped module, `python3 -m specfuse.loop.release_milestone <X.Y.Z>` (idempotent, with `--dry-run`), puts every issue a release shipped on its `vX.Y.Z` milestone and comments the release link, counting an issue the same way the generator does today (PR closing reference, closing keyword, a `fix(...)` subject's `(#N)`, or a feature reaching `done` that names it in `github_issue`). This repository's `release.yml` runs it after publishing. Each feature carries a tracking issue in `PLAN.md`'s `github_issue`, which `/pick-feature` creates and places on the open milestone, so the milestone shows planned features as well as bugs. The generator then calls the shared module instead of its own script.
+
+**Benefits.** One implementation of release tagging for every Specfuse repository instead of two; the next release's scope is visible on one milestone page before it ships; every shipped issue links to the release that carried it without a manual step.
+
+**Status: done.**
+
+**Tracking issue.** #3676
+
+**Post-merge checklist.**
+
+- Read-only live check: `python3 -m specfuse.loop.release_milestone 0.35.0 --dry-run` from a
+  checkout of `main`. Expected: the seven issues on the closed `v0.35.0` milestone (#3639,
+  #3656, #3657, #3661, #3666, #3668, #3674) each listed as already on `v0.35.0` or as
+  would-comment, and anything else listed is an issue 0.35.0 did ship (e.g. #3638, closed by
+  a merged PR in the range but never put on the milestone) — check each by hand.
+- The first release after merge (0.36.0): its `release.yml` milestone job is green, the
+  `v0.36.0` milestone is closed, every issue on it carries the release comment, and `v0.37.0`
+  is open.
+- Generator: open an issue there to replace `scripts/tag-release-issues.py` with
+  `python3 -m specfuse.loop.release_milestone` (its `.specfuse/release.yml` sets
+  `release_name: specfuse-generator` and the generator-dist release URL), and retire the
+  script once a generator release has run through it.
+
 <a id="feat-loop-2026-0105"></a>
 ## FEAT-LOOP-2026-0105 — Parallel dispatch of the ready frontier
 

@@ -5,7 +5,7 @@ slug: release-milestones
 branch: feat/FEAT-LOOP-2026-0255-release-milestones
 roadmap_goal: Every issue a release shipped sits on that release's vX.Y.Z milestone with a comment linking the release, and the next release's planned features and fixes are visible on its open milestone before it ships — through one shared module both this repository and the generator run.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3676
 planned_cost_usd: 40.00
 ---
