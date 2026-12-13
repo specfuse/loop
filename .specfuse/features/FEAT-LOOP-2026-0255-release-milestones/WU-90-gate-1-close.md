@@ -12,13 +12,13 @@ judge_edit_acknowledged:
 model: sonnet
 effort: high
 gate_set: plannext
-verdict: not_met
 driver_version: 0.36.0
-started_at: 2026-12-13T03:29:59.507600+00:00
-duration_seconds: 917.502
-cost_usd: 1.644139
-input_tokens: 44
-output_tokens: 47326
+started_at: 2026-12-13T05:04:57.845376+00:00
+verdict: met
+duration_seconds: 713.664
+cost_usd: 1.486837
+input_tokens: 50
+output_tokens: 35213
 ---
 
 # G1-CLOSE — terminal close
@@ -30,6 +30,19 @@ proved and by which test, and what it did not reach.
 issues on its milestone (clauses 1–4), `release.yml` runs it (clause 5), and
 `specfuse.loop.feature_tracking` gives a picked feature its tracking issue (clause 6).
 Obligations: `.specfuse/rules/close-discipline.md`.
+
+**Seventh close.** The sixth close was `not_met` on three places where clause wording was
+broader than the code (#3749–#3751); the operator narrowed clauses 3, 4 and 6 to what the code
+does (PLAN.md decision 15). Its two proof gaps (#3752, #3753) are follow-ups under the rule in
+`GATE-01.md`. Check the narrowed clauses against the code and their tests first. The sixth close's
+`FOLLOW-UPS.md` was removed at re-arm.
+
+**Sixth close.** The fifth close was `not_met` for proof gaps (#3744–#3747) and one clause-6
+wording point (PLAN.md decision 14). T11 added those tests. `GATE-01.md` now says how a mutation
+probe counts: a surviving substitution where the unmodified code behaves as the clause says is a
+proof gap for `FOLLOW-UPS.md`, not a reason for `not_met`; a code defect, a clause with no test
+class, or a skipped test still is. Re-run the fifth close's rows first. The fifth close's
+`FOLLOW-UPS.md` was removed at re-arm.
 
 **Fifth close.** The fourth close was `not_met` for proof gaps (#3718, #3719, #3721–#3723) and
 one wording point (#3720); the feature merged `active` (PLAN.md decision 13). Clause 2 is now

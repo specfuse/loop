@@ -171,6 +171,26 @@ class FeatureTrackingTest(unittest.TestCase):
         self.assertEqual(len(out.splitlines()), 1)
         self.assertIn("no open vX.Y.Z milestone", out)
 
+    def test_lower_major_milestone_is_chosen(self):
+        gh = StubGh(["v1.0.0", "v0.36.0"])
+        self.assertEqual(self.run_main(gh)[0], 0)
+        self.assertEqual(gh.of("issue", "edit"),
+                         [["gh", "issue", "edit", "42", "--milestone", "v0.36.0"]])
+
+    def test_no_open_milestone_still_records_the_issue(self):
+        code, _, err = self.run_main(StubGh())
+        self.assertEqual(code, 0, err)
+        self.assertIn("**Status: active.**\n\n**Tracking issue.** #42\n",
+                      self.roadmap.read_text(encoding="utf-8"))
+        self.assertIn("github_issue: 42\n---", self.plan.read_text(encoding="utf-8"))
+
+    def test_existing_github_issue_is_left_as_is(self):
+        recorded = PLAN.replace("status: active", "status: active\ngithub_issue: 3")
+        self.plan.write_text(recorded, encoding="utf-8")
+        code, _, err = self.run_main(StubGh(["v0.36.0"]))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.plan.read_text(encoding="utf-8"), recorded)
+
     def test_two_runs_write_once(self):
         gh = StubGh(["v0.36.0"])
         self.run_main(gh)

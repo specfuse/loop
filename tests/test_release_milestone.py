@@ -108,6 +108,15 @@ class TestDryRun(GitRepoCase):
         self.assertEqual(code, 0)
         self.assertRegex(out, r"release 0\.2\.0 \([0-9a-f]{9}\), since [0-9a-f]{9}")
 
+    def test_hyphenated_release_name_is_a_release_commit(self):
+        self.commit("chore(release): specfuse-loop 0.1.0 (#1)")
+        previous = self.head()
+        self.commit("chore(release): specfuse-loop 0.2.0 (#4)")
+        release = self.head()
+        code, out, _ = self.run_main(["0.2.0", "--dry-run"], StubRunner({}))
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"release 0.2.0 ({release[:9]}), since {previous[:9]}", out)
+
     def test_since_skips_an_earlier_commit_of_the_same_version(self):
         self.commit("chore(release): 0.1.0")
         previous = self.head()
@@ -885,6 +894,16 @@ class TestWrites(ReleasedCase):
         self.assertIn("v0.2.0: 1 candidate(s), 0 shipped, 0 tagged now", out)
 
 
+    def test_nothing_shipped_still_slips_and_closes_the_release_milestone(self):
+        self.released()
+        gh = FakeGitHub(milestones=[("v0.2.0", "open")])
+        gh.put_issue(30, milestone="v0.2.0", state="open")
+        code, out, _ = self.run_main(["0.2.0"], gh)
+        self.assertEqual(code, 0, out)
+        self.assertIn("slipped #30: still open on v0.2.0; move it by hand", out.splitlines())
+        self.assertEqual(gh.milestones[0]["state"], "closed")
+        self.assertIn(close_of(1), gh.writes())
+
     def preview(self, gh: FakeGitHub) -> list[str]:
         code, out, _ = self.run_main(["0.2.0", "--dry-run"], gh)
         self.assertEqual(code, 0, out)
@@ -1139,6 +1158,14 @@ class TestWording(ReleasedCase):
             "Shipped in widget [v0.2.0](https://example.com/0.2.0/notes/0.2.0).",
             gh.comments[21][0]["body"])
         self.assertEqual(gh.milestones[0]["description"], "Issues shipped in widget 0.2.0.")
+
+    def test_release_name_alone_keeps_the_default_url(self):
+        self.configure("release_name: gadget\n")
+        gh = self.tagged()
+        self.assertIn(
+            f"Shipped in gadget [v0.2.0](https://github.com/{REPO}/releases/tag/v0.2.0).",
+            gh.comments[21][0]["body"])
+        self.assertEqual(gh.milestones[0]["description"], "Issues shipped in gadget 0.2.0.")
 
     def test_unreadable_config_exits_2_without_calls(self):
         self.released(21)
