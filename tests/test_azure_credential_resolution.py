@@ -28,15 +28,18 @@ as `build_credential` — the first attempt at this fix put the SDK import in `c
 and was caught by `test_no_provider_identifier_reaches_the_core`, the guard T01 shipped
 to keep the dispatcher provider-agnostic.
 
-`azure.identity` is not installed here and never will be — the package keeps zero
-runtime dependencies (`verification.yml`) — so the missing-SDK test exercises the real
-provider's real path rather than a simulated one.
+The package keeps zero runtime dependencies (`verification.yml`), but `azure.identity`
+can still be installed in a developer's environment (the opt-in live checks need it,
+#3758), so the missing-SDK test makes it unimportable itself and then exercises the real
+provider's real path.
 """
 
 from __future__ import annotations
 
+import sys
 import types
 import unittest
+from unittest import mock
 
 from specfuse.monitor.cli import MonitorCliError, _default_transport_resolver
 
@@ -112,12 +115,14 @@ class TestCredentialIsAnObject(unittest.TestCase):
     def test_missing_azure_identity_is_diagnosed_not_a_raw_importerror(self):
         """The first thing a new operator hits if the SDK extra is not installed.
 
-        Exercises the REAL provider's `build_credential`; `azure.identity` is
-        genuinely absent in this repo, so this is the real path, not a simulated one.
+        Exercises the REAL provider's `build_credential`, with `azure.identity` made
+        unimportable here so the result does not depend on what the environment has
+        installed (#3758: the opt-in live checks install it).
         """
         from specfuse.monitor.providers import azure_service_bus
 
-        with self.assertRaises(MonitorCliError) as ctx:
+        with mock.patch.dict(sys.modules, {"azure.identity": None}), \
+                self.assertRaises(MonitorCliError) as ctx:
             azure_service_bus.build_credential()
 
         message = str(ctx.exception)
