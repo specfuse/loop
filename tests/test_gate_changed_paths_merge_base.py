@@ -94,6 +94,27 @@ class GateChangedPathsTest(unittest.TestCase):
         self.assertIn(RULES, paths)
         self.assertNotIn("docs/main-only.md", paths)
 
+    def test_a_start_left_behind_by_a_squash_merge_is_not_used(self):
+        # The gate's earlier work lived on a branch that was squash-merged, so
+        # its start is not in HEAD's history; the resumed branch is cut from main.
+        _git(self.root, "checkout", "-q", "-b", "feat/old")
+        _commit(self.root, "docs/feature.md", "feature\n", "unit work, round 1")
+        _git(self.root, "checkout", "-q", "main")
+        _commit(self.root, RULES, "another PR\n", "other PR on main")
+        _git(self.root, "merge", "-q", "--squash", "feat/old")
+        _git(self.root, "commit", "-q", "-m", "feature squash-merged")
+        gate = self.fdir / "GATE-01.md"
+        old_start = _git(self.root, "rev-parse", "feat/old")
+        gate.write_text(gate.read_text().replace(self.start, old_start))
+        _git(self.root, "commit", "-q", "-am", "gate baseline from the old branch")
+        _git(self.root, "checkout", "-q", "-b", "feat/x")
+        _commit(self.root, "docs/round2.md", "round 2\n", "unit work, round 2")
+
+        paths = loop.gate_changed_paths(self.fdir, 1)
+
+        self.assertIn("docs/round2.md", paths)
+        self.assertNotIn(RULES, paths)
+
     def test_work_committed_on_the_integration_branch_itself_is_reported(self):
         _commit(self.root, RULES, "undeclared\n", "unit work on main")
 
