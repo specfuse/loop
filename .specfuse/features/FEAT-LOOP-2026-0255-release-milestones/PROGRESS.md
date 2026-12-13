@@ -23,3 +23,5 @@
 - **FEAT-LOOP-2026-0255/G1-CLOSE**: Fifth close written for FEAT-LOOP-2026-0255 with verdict not_met (proof gaps in clauses 1, 3, 4 and 6, plus one github_issue wording point in clause 6); follow-ups, lessons and one changelog fragment added.
   - note: close-k reads only [Unreleased] and changelog.d/, so a re-close after a release fails although the entries exist in the released section.
 - **FEAT-LOOP-2026-0255/T11**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0255/G1-CLOSE**: Terminal close recorded not_met - the milestone description never links release_url (clause 4), with two narrower wording differences (clauses 3, 6) and two proof gaps (clauses 1, 2) in FOLLOW-UPS.md.
+  - note: Clause 4 needs an operator decision (narrow the clause or change code); settle the clause 3 and 6 wording in the same edit.

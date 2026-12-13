@@ -43,3 +43,9 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   steps on the main path only.
 - [FEAT-LOOP-2026-0255/G1-CLOSE] Use the project's real shapes in fixtures. A release name of
   `widget` could not show that `specfuse-loop`, with its hyphen, is matched.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] Mutation probing cannot find behaviour the code never had. Also
+  compare each clause sentence with the real output, subject by subject ("the comment and the
+  description ... link"). Five closes missed a link absent from one of the two.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] A criterion asking a test to assert X "in the comment and
+  description" passed with a test asserting a description without X. Green tests do not show that
+  a test-only unit asserted what its criterion names.
