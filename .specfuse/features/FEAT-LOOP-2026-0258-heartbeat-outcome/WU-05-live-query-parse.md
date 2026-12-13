@@ -1,9 +1,10 @@
 ---
 id: FEAT-LOOP-2026-0258/T05
 type: human
-status: blocked_human
+status: done
 attempts: 0
 planned_cost_usd: 0.00
+evidence: "Ran on 2026-12-13, on this feature's branch after T01-T03 (HEAD 346f92c6), SPECFUSE_LIVE_TESTS=1 with SPECFUSE_LIVE_WORKSPACE_ID set to the consumer's production Log Analytics workspace (the one its monitor queries; ID withheld, public repository): python3 -m unittest tests.test_app_insights_query_schema_check.TestBuiltInQueriesRunAgainstLiveWorkspace -v. test_every_built_in_query_resolves_in_the_workspace ... ok, Ran 1 test in 5.708s, OK (not skipped). Every built-in query, including the changed heartbeat query (summarize with max, min and arg_max(TimeGenerated, Properties), then project of the four outcome columns), ran with | take 0 without error. azure-monitor-query and azure-identity installed into .venv for the run. Executed by the operator's Claude session at the operator's instruction."
 ---
 
 # T05 — run the changed heartbeat query against a real workspace
