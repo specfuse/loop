@@ -98,6 +98,15 @@ recorded here as an assumption for review.
    `not_met` (a code defect, an untested clause or a skipped test still is); and clause 6 says
    what the code and WU-05 already do — an existing `github_issue:` in PLAN.md is left as is.
 
+15. **Sixth close `not_met` (2026-12-12): three wording points, code as designed.** T11's gaps
+   closed; reading the code, the close found clause wording broader than the code in three places
+   (#3749–#3751) and two more proof gaps, now follow-ups under decision 14 (#3752, #3753). Operator:
+   "accept" — narrow all three clauses to what the code does and an existing test asserts: the
+   milestone description names the release but carries no link (the issue comment does) and an
+   existing milestone keeps its description (clause 4); a closed `vX.(Y+1).0` is not recreated
+   (clause 3); `feature_tracking` reads the first 100 open milestones (clause 6). No new unit; the
+   close runs again.
+
 ## Existing-mechanism search (mandatory — see `.specfuse/rules/planning-discipline.md` §1)
 
 - **Grep command run:** `grep -rn "milestone" specfuse/ scripts/ .github/workflows/ plugins/specfuse/skills/`

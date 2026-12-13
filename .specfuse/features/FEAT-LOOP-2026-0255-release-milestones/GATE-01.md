@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: awaiting_review
+status: open
 feature_oracle: "python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -v -b"
 cost_budget_usd: 40.00
 baseline:
@@ -49,11 +49,13 @@ asserting it, or a skipped test still does.
    carrying `<!-- specfuse-release: vX.Y.Z -->`, posted before its milestone is set; an issue
    on another release's milestone moves, and its comment names where from; a second run
    makes no write; open issues on the milestone are printed as slipped; the milestone is
-   closed; then, if no `vX.Y.Z` milestone is open, `vX.(Y+1).0` is created. Exit 0 when every
+   closed; then, if no `vX.Y.Z` milestone is open and no milestone titled `vX.(Y+1).0` exists (a closed one
+   is not recreated), `vX.(Y+1).0` is created. Exit 0 when every
    candidate was handled, 1 when a GitHub call failed (each named), 2 on a usage or setup
    error (no such release commit, no previous one, version not `X.Y.Z`).
-4. **Per-repository wording.** The comment and milestone description name `release_name` and
-   link `release_url` (with `{version}`/`{tag}` filled) from `.specfuse/release.yml`,
+4. **Per-repository wording.** The comment names `release_name` and links `release_url` (with
+   `{version}`/`{tag}` filled) from `.specfuse/release.yml`, and the description of a milestone
+   the run creates names `release_name` (a milestone that already exists keeps its own),
    defaulting to the repository name and its GitHub release page; this repository's file sets
    `specfuse-loop` and the PyPI page, and `scripts/bump_version.py` still reads it unchanged.
 5. **Release workflow.** `.github/workflows/release.yml` has a job that needs `publish`, has
@@ -61,7 +63,8 @@ asserting it, or a skipped test still does.
    `python3 -m specfuse.loop.release_milestone <version>` for the tag's version.
 6. **Feature tracking.** `python3 -m specfuse.loop.feature_tracking <FEAT-ID>` reuses the
    tracking issue named by the feature's roadmap detail section (`**Tracking issue.** #N`) or
-   creates one, puts it on the lowest-versioned open `vX.Y.Z` milestone (none open: left off,
+   creates one, puts it on the lowest-versioned open `vX.Y.Z` milestone among the first 100 open milestones
+   GitHub returns (none open: left off,
    said so), writes the line into the detail section, and writes `github_issue: N` into the
    feature's PLAN.md when it exists and has none (an existing `github_issue:` is left as is). With `gh` failing it prints the command and exits 2,
    writing nothing. `/pick-feature` runs it on a pick, and `/draft-feature` writes

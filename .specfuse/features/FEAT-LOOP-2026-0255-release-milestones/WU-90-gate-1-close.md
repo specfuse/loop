@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0255/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 judge_edit_acknowledged:
@@ -12,13 +12,6 @@ judge_edit_acknowledged:
 model: sonnet
 effort: high
 gate_set: plannext
-driver_version: 0.36.0
-started_at: 2026-12-13T04:24:52.456099+00:00
-verdict: not_met
-duration_seconds: 1125.13
-cost_usd: 1.514825
-input_tokens: 50
-output_tokens: 39527
 ---
 
 # G1-CLOSE — terminal close
@@ -30,6 +23,12 @@ proved and by which test, and what it did not reach.
 issues on its milestone (clauses 1–4), `release.yml` runs it (clause 5), and
 `specfuse.loop.feature_tracking` gives a picked feature its tracking issue (clause 6).
 Obligations: `.specfuse/rules/close-discipline.md`.
+
+**Seventh close.** The sixth close was `not_met` on three places where clause wording was
+broader than the code (#3749–#3751); the operator narrowed clauses 3, 4 and 6 to what the code
+does (PLAN.md decision 15). Its two proof gaps (#3752, #3753) are follow-ups under the rule in
+`GATE-01.md`. Check the narrowed clauses against the code and their tests first. The sixth close's
+`FOLLOW-UPS.md` was removed at re-arm.
 
 **Sixth close.** The fifth close was `not_met` for proof gaps (#3744–#3747) and one clause-6
 wording point (PLAN.md decision 14). T11 added those tests. `GATE-01.md` now says how a mutation
