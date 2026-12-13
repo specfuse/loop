@@ -49,13 +49,13 @@ def _row(name="hourly-cache-warm", last="2026-07-28T10:00:00Z", **values):
     }
 
 
-def _findings(rows, targets):
+def _findings(rows, targets, reference=_REFERENCE):
     adapter = aai.HeartbeatAdapter(
         component="acme-functions-host",
         environment=_ENVIRONMENT,
         transport=StubTransport(rows=rows),
         targets=targets,
-        reference_time=_REFERENCE,
+        reference_time=reference,
     )
     return list(adapter.fetch_failures())
 
@@ -143,7 +143,7 @@ class FailingScheduleTest(unittest.TestCase):
             "consecutiveFailures: 2",
             "lastSucceededAt: 2026-07-27T10:00:00Z",
             "lastFinishedAt: 2026-07-28T09:00:05Z",
-            "lastStartedAt: (empty)",
+            "lastStartedAt: unknown",
             "2026-07-28T10:00:00Z",
             "max_consecutive_failures: 1",
             "lag the job by one tick",
@@ -171,6 +171,202 @@ class FailingScheduleTest(unittest.TestCase):
         )
         self.assertEqual(len(artifacts), 2)
         self.assertNotEqual(*[fingerprint_artifact(a) for a in artifacts])
+
+
+def _at(clock, day=28):
+    return f"2026-07-{day}T{clock}:00Z"
+
+
+# Late enough that a heartbeat logged at 11:00 or 11:30 is not itself silent.
+_LATE_REFERENCE = datetime(2026, 7, 28, 11, 45, 0, tzinfo=timezone.utc)
+
+
+def _outcome_findings(event, targets=None, **values):
+    return _findings(
+        [_row(last=event, **values)], targets or [_target()], _LATE_REFERENCE
+    )
+
+
+class StuckTickTest(unittest.TestCase):
+    def test_unfinished_tick_with_a_firing_since_files_one_finding(self):
+        for label, finished in (
+            ("finished before the start", _at("09:05")),
+            ("never finished", ""),
+        ):
+            with self.subTest(finished=label):
+                artifacts = _outcome_findings(
+                    _at("11:00"),
+                    lastStartedAt=_at("10:00"),
+                    lastFinishedAt=finished,
+                )
+                self.assertEqual(
+                    _identity(artifacts),
+                    [("stuck-tick", "heartbeat:hourly-cache-warm")],
+                )
+
+    def test_no_expected_firing_since_the_start_files_nothing(self):
+        # The monitor's clock is past 11:00; only the event's time counts.
+        artifacts = _outcome_findings(
+            _at("10:30"),
+            lastStartedAt=_at("10:00"),
+            lastFinishedAt=_at("09:05"),
+        )
+        self.assertEqual([a.failure_class for a in artifacts], ["silent-schedule"])
+
+    def test_finished_after_the_start_files_nothing(self):
+        self.assertEqual(
+            _outcome_findings(
+                _at("11:00"),
+                lastStartedAt=_at("10:00"),
+                lastFinishedAt=_at("10:20"),
+            ),
+            [],
+        )
+
+    def test_unknown_or_unparseable_time_files_nothing(self):
+        for label, started, finished in (
+            ("unparseable start", "soon", _at("09:05")),
+            ("empty start", "", _at("09:05")),
+            ("unparseable finish", _at("10:00"), "soon"),
+        ):
+            with self.subTest(value=label):
+                self.assertEqual(
+                    _outcome_findings(
+                        _at("11:00"),
+                        lastStartedAt=started,
+                        lastFinishedAt=finished,
+                    ),
+                    [],
+                )
+
+    def test_seven_digit_fractions_are_read(self):
+        artifacts = _outcome_findings(
+            _at("11:00"),
+            lastStartedAt="2026-07-28T10:00:00.1234567Z",
+            lastFinishedAt="2026-07-28T09:00:05.7654321+00:00",
+        )
+        self.assertEqual([a.failure_class for a in artifacts], ["stuck-tick"])
+
+    def test_expected_firing_follows_the_dialect_and_timezone(self):
+        # Noon in Paris is 10:00 UTC in July.
+        target = _target(
+            cron="0 0 12 * * *", dialect="seconds-first-6", timezone="Europe/Paris"
+        )
+        artifacts = _outcome_findings(
+            _at("11:30"), [target], lastStartedAt=_at("09:30"), lastFinishedAt=""
+        )
+        self.assertEqual([a.failure_class for a in artifacts], ["stuck-tick"])
+
+    def test_target_without_cron_is_not_evaluated(self):
+        self.assertEqual(
+            _outcome_findings(
+                _at("11:00"),
+                [{"name": "hourly-cache-warm"}],
+                lastStartedAt=_at("10:00"),
+                lastFinishedAt="",
+            ),
+            [],
+        )
+
+
+class NoRecentSuccessTest(unittest.TestCase):
+    def test_without_success_within_an_old_success_files_nothing(self):
+        self.assertEqual(
+            _outcome_findings(_at("11:00"), lastSucceededAt=_at("11:00", day=1)), []
+        )
+
+    def test_success_older_than_the_window_files_one_finding(self):
+        artifacts = _outcome_findings(
+            _at("11:00"),
+            [_target(success_within="6h")],
+            lastSucceededAt=_at("04:00"),
+        )
+        self.assertEqual(
+            _identity(artifacts),
+            [("no-recent-success", "heartbeat:hourly-cache-warm")],
+        )
+
+    def test_success_inside_the_window_or_unknown_files_nothing(self):
+        for label, succeeded in (
+            ("five hours", _at("06:00")),
+            ("empty", ""),
+            ("unparseable", "yesterday"),
+        ):
+            with self.subTest(value=label):
+                self.assertEqual(
+                    _outcome_findings(
+                        _at("11:00"),
+                        [_target(success_within="6h")],
+                        lastSucceededAt=succeeded,
+                    ),
+                    [],
+                )
+
+
+def _all_outcomes(target):
+    """One row that trips all three outcome conditions, logged long enough
+    ago that the schedule is also silent."""
+    return _findings(
+        [
+            _row(
+                last=_at("08:00"),
+                consecutiveFailures="2",
+                lastSucceededAt=_at("00:00", day=27),
+                lastStartedAt=_at("07:00"),
+                lastFinishedAt="",
+            )
+        ],
+        [target],
+        _LATE_REFERENCE,
+    )
+
+
+class OutcomeContextTest(unittest.TestCase):
+    def _outcomes(self, target):
+        return [
+            a for a in _all_outcomes(target) if a.failure_class != "silent-schedule"
+        ]
+
+    def test_all_classes_on_one_target_fingerprint_apart(self):
+        artifacts = _all_outcomes(_target(success_within="6h"))
+        self.assertEqual(
+            sorted(a.failure_class for a in artifacts),
+            [
+                "failing-schedule",
+                "no-recent-success",
+                "silent-schedule",
+                "stuck-tick",
+            ],
+        )
+        self.assertEqual(len({fingerprint_artifact(a) for a in artifacts}), 4)
+
+    def test_each_finding_carries_values_time_thresholds_and_lag(self):
+        artifacts = self._outcomes(
+            _target(success_within="6h", max_consecutive_failures=2)
+        )
+        self.assertEqual(len(artifacts), 3)
+        for artifact in artifacts:
+            text = "\n".join(artifact.context.values())
+            for expected in (
+                "consecutiveFailures: 2",
+                f"lastSucceededAt: {_at('00:00', day=27)}",
+                "lastFinishedAt: unknown",
+                f"lastStartedAt: {_at('07:00')}",
+                _at("08:00"),
+                "max_consecutive_failures: 2",
+                "success_within: 6h",
+                "lag the job by one tick",
+            ):
+                with self.subTest(finding=artifact.failure_class, expected=expected):
+                    self.assertIn(expected, text)
+            self.assertNotIn("severity", text.lower())
+
+    def test_unset_thresholds_show_their_defaults(self):
+        for artifact in self._outcomes(_target()):
+            with self.subTest(finding=artifact.failure_class):
+                thresholds = artifact.context["Thresholds"]
+                self.assertIn("max_consecutive_failures: 1", thresholds)
+                self.assertIn("success_within: not set", thresholds)
 
 
 class HeartbeatQueryTest(unittest.TestCase):
