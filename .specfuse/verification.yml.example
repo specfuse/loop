@@ -108,6 +108,14 @@
 # while `command` still runs whole in the broad run; that is orthogonal to
 # `tier` and most gates need only one or the other, not both.
 #
+# PER-GATE `timeout_seconds` (optional). The wall-clock ceiling for this gate's
+# command, in seconds; a gate that exceeds it is killed (with its whole process
+# group) and FAILS with "GATE TIMEOUT". ABSENT KEY MEANS THE DRIVER'S DEFAULT,
+# 900 s, which is what every gate used before this key existed. Raise it for a
+# suite that legitimately runs longer — typically the full `tests` command in
+# the once-per-gate broad run — rather than for a gate that hangs. A value that
+# is not an integer >= 1 is a CONFIGURATION ERROR.
+#
 # PER-GATE `narrow_selection` (optional, FEAT-2026-0110). Controls how a
 # dispatched unit's tests are selected and turned into the
 # `{selected_test_modules}` a `narrow_command` substitutes — for repos whose
