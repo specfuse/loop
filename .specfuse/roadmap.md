@@ -136,7 +136,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0255 | Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next | done | `.specfuse/features/FEAT-LOOP-2026-0255-release-milestones/` | [→ archive](roadmap-archive.md#feat-loop-2026-0255) |
 | FEAT-LOOP-2026-0256 | Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule | planned | — | [→ detail](#feat-loop-2026-0256) |
 | FEAT-LOOP-2026-0257 | Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age) | planned | — | [→ detail](#feat-loop-2026-0257) |
-| FEAT-LOOP-2026-0258 | Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance | planned | — | [→ detail](#feat-loop-2026-0258) |
+| FEAT-LOOP-2026-0258 | Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance | active | `.specfuse/features/FEAT-LOOP-2026-0258-heartbeat-outcome/` | [→ detail](#feat-loop-2026-0258) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -997,7 +997,7 @@ Sequenced after FEAT-LOOP-2026-0256, whose Container Insights queries it reuses.
 
 **Benefits.** A scheduled job that keeps failing, hangs, or has not succeeded in too long becomes a finding with coordinates instead of passing as healthy; a slow-ingesting component stops filing false `silent-schedule` findings.
 
-**Status: planned.**
+**Status: active.**
 
 **Tracking issue.** #3754
 
