@@ -9,6 +9,8 @@ Proof gaps with correct code (`GATE-01.md`, "How a mutation probe counts").
 
 ### No test fails when a tick that finished at its start instant counts as unfinished (clause 3)
 
+**Tracked as #3759.**
+
 **Criterion (verbatim).** "it fires when `lastFinishedAt` is earlier than `lastStartedAt` (or empty
 while `lastStartedAt` is set)"
 
@@ -20,6 +22,8 @@ passing (exit 0). The unmodified code treats equal times as finished.
 later firing due asserts no finding, and fails under that substitution.
 
 ### No test fails when a success exactly `success_within` old files a finding (clause 4)
+
+**Tracked as #3760.**
 
 **Criterion (verbatim).** "fires when `lastSucceededAt` is older than `success_within` before the
 event's time"
