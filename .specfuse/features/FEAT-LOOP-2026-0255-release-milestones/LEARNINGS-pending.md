@@ -37,3 +37,9 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   naming `python3 -m <module>`: the `__main__` block and the exit status need one subprocess test.
 - [FEAT-LOOP-2026-0255/G1-CLOSE] A unit asked to record a table "in the RESULT notes" leaves no
   auditable record: `events.jsonl` did not keep it. Ask for a file the unit commits.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] A definition of done written as "then A; then B" needs a test of
+  each later step under each branch of the earlier condition (nothing shipped but the milestone
+  exists; no milestone open but the files are still written). Every round of tests here covered the
+  steps on the main path only.
+- [FEAT-LOOP-2026-0255/G1-CLOSE] Use the project's real shapes in fixtures. A release name of
+  `widget` could not show that `specfuse-loop`, with its hyphen, is matched.

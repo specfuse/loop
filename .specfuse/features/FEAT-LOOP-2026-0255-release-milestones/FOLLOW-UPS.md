@@ -1,102 +1,88 @@
-# Follow-ups — FEAT-LOOP-2026-0255, gate 1, fourth close
+<!--
+Copyright 2026 Specfuse Contributors
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-->
 
-Substitution tables and probe results are in `RETROSPECTIVE.md` § "Mutation probe".
+# Follow-ups — FEAT-LOOP-2026-0255, fifth close
 
-### Clause 1: dry run — the command and its preview are not fully proven
+Probe method and full tables: `RETROSPECTIVE.md` § "Mutation probe". Each probe substitutes one
+text in a copy of the tree and runs
+`python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -b`; "exit 0" below
+means all 126 tests passed with the rule broken.
 
-**Tracked as #3718.**
+### Clause 1: no test uses a hyphenated release name
 
-**Criterion (verbatim):** "**Dry run.** `python3 -m specfuse.loop.release_milestone X.Y.Z --dry-run` finds the
-release commit (`chore(release): X.Y.Z` or `chore(release): <name> X.Y.Z (#N)`) and the
-previous release commit with a different version, prints one line per candidate issue with
-the reasons it is linked, prints what it would change, and makes no write call."
+**Tracked as #3744.**
 
-**Evidence:** `python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -b` in a
-temporary copy still passes with each of: the `__main__` block deleted; the preview printing
-"would close" for a closed milestone; the preview ignoring existing milestones; the preview
-counting candidates instead of shipped issues. The unmodified code behaves as the clause says.
+**Criterion (verbatim).** "**Dry run.** `python3 -m specfuse.loop.release_milestone X.Y.Z
+--dry-run` finds the release commit (`chore(release): X.Y.Z` or `chore(release): <name> X.Y.Z
+(#N)`) and the previous release commit with a different version, prints one line per candidate
+issue with the reasons it is linked, prints what it would change, and makes no write call."
 
-**Re-run condition:** a test fails under each of those four substitutions.
+**Evidence.** p01: in `RELEASE_SUBJECT`, `(?:\S+ )?` changed to `(?:\w+ )?`; exit 0. This
+repository's release commits are named `specfuse-loop`. The unmodified code finds such a commit.
 
-### Clause 2: candidates — qualifiers with no failing test
+**Re-run condition.** A test with `chore(release): specfuse-loop X.Y.Z (#N)` commits fails under
+p01.
 
-**Tracked as #3719.**
+### Clause 3: an existing release milestone with nothing shipped is untested
 
-**Criterion (verbatim):** "**Candidates.** An issue is a candidate when a first-parent commit in the range links it:
-GitHub's closing reference of the PR named by the subject's trailing `(#M)`; a closing
-keyword (`closes`/`fixes`/`resolves #N`) in subject or body; a `fix(...)` subject's own
-`(#N)` other than the trailing PR number; or the `github_issue` of a feature whose PLAN.md
-(or one of its work units) reached `status: done` in the range and was not already done at
-the previous release, compared by unkeyed feature ID. A bare `(#N)` in any other subject is
-not one. A candidate that is a pull request, still open, closed as other than completed, or
-closed more than an hour after the release commit is skipped with that reason."
+**Tracked as #3745.**
 
-**Evidence:** the same two test modules still pass with each of: `FIX_SUBJECT` as `^fix`;
-`FIX_SUBJECT` without the colon; unparenthesised `#N` accepted in a fix subject; any status but
-`active` counted as done; any `.md` read as a plan; any `.md` beside the plan read as a work unit;
-plans read at `HEAD`; work units read at `HEAD`; release time taken from the search start; release
-time taken from the previous release commit. Probes show the unmodified code behaves as the clause
-says (the last by reading).
+**Criterion (verbatim).** "**Writes.** Without `--dry-run`: the `vX.Y.Z` milestone is created if
+absent and at least one issue shipped (due at the release commit's time; a release that shipped
+nothing creates none); each shipped issue gets one comment linking the release and carrying
+`<!-- specfuse-release: vX.Y.Z -->`, posted before its milestone is set; an issue on another
+release's milestone moves, and its comment names where from; a second run makes no write; open
+issues on the milestone are printed as slipped; the milestone is closed; then, if no `vX.Y.Z`
+milestone is open, `vX.(Y+1).0` is created. Exit 0 when every candidate was handled, 1 when a
+GitHub call failed (each named), 2 on a usage or setup error (no such release commit, no previous
+one, version not `X.Y.Z`)."
 
-**Re-run condition:** a test fails under each of those ten substitutions.
+**Evidence.** p30: `if milestone is not None:` changed to `if milestone is not None and shipped:`;
+p31: `if needs_close(milestone):` gains `and shipped`; p33: it gains `and tagged`. Each exit 0.
+The unmodified code lists the slipped issue and closes the milestone.
 
-### Clause 2: links on a release commit itself are never read — decide wording or behaviour
+**Re-run condition.** A test with an open `vX.Y.Z` milestone, one open issue on it and nothing
+shipped asserts the slipped line and the close, and fails under p30, p31 and p33.
 
-**Tracked as #3720.**
+### Clause 4: a file setting only `release_name` is untested
 
-**Criterion (verbatim):** "An issue is a candidate when a first-parent commit in the range links it"
+**Tracked as #3746.**
 
-**Evidence:** probe on unmodified code: a release commit `chore(release): 0.2.0 (#41)` with
-`closes #5` in its body gives `0 candidate(s)` and no GraphQL query. `collect` skips every commit
-matching `RELEASE_SUBJECT`, as WU-01 asks. Removing the skip fails no test.
+**Criterion (verbatim).** "**Per-repository wording.** The comment and milestone description name
+`release_name` and link `release_url` (with `{version}`/`{tag}` filled) from
+`.specfuse/release.yml`, defaulting to the repository name and its GitHub release page; this
+repository's file sets `specfuse-loop` and the PyPI page, and `scripts/bump_version.py` still
+reads it unchanged."
 
-**Re-run condition:** either the operator narrows clause 2 to exclude release commits and a test
-fails when the skip is removed, or the code reads their links and a test proves it.
+**Evidence.** p50: the default URL is dropped when `release_name` is set; p51: `release_name` is
+ignored unless `release_url` is set. Each exit 0. The unmodified code treats the keys
+independently.
 
-### Clause 3: writes — the command's exit status and the next milestone's major
+**Re-run condition.** A test whose `release.yml` sets only `release_name` asserts that name and the
+GitHub release URL in the comment, and fails under p50 and p51.
 
-**Tracked as #3721.**
+### Clause 6: major-version ordering, the none-open writes, and an existing `github_issue`
 
-**Criterion (verbatim):** "then, if no `vX.Y.Z` milestone is open, `vX.(Y+1).0` is created. Exit 0 when every
-candidate was handled, 1 when a GitHub call failed (each named), 2 on a usage or setup
-error (no such release commit, no previous one, version not `X.Y.Z`)."
+**Tracked as #3747.**
 
-**Evidence:** the two test modules still pass with `sys.exit(main())` replaced by `main()`, and
-with the next milestone built as `v0.(Y+1).0` (every fixture release has major 0). A probe of
-`1.3.0` on unmodified code previews `v1.4.0`.
+**Criterion (verbatim).** "**Feature tracking.** `python3 -m specfuse.loop.feature_tracking
+<FEAT-ID>` reuses the tracking issue named by the feature's roadmap detail section
+(`**Tracking issue.** #N`) or creates one, puts it on the lowest-versioned open `vX.Y.Z` milestone
+(none open: left off, said so), writes the line into the detail section, and writes
+`github_issue: N` into the feature's PLAN.md when it exists. With `gh` failing it prints the
+command and exits 2, writing nothing. `/pick-feature` runs it on a pick, and `/draft-feature`
+writes `github_issue:` from the detail section."
 
-**Re-run condition:** a test runs the module as `python3 -m` and asserts a non-zero exit status,
-and a release with a non-zero major asserts its next milestone.
+**Evidence.** p70: `min(versions)` orders by minor and patch only; p71: the roadmap line is written
+only when a milestone is open; p72: `PLAN.md` is written only when a milestone is open. Each exit
+0. The unmodified code behaves as the clause says on all three. Separately, with
+`github_issue: 3` already in `PLAN.md` and no tracking line, the unmodified code creates issue 42,
+writes it to the roadmap and leaves `PLAN.md` at 3; WU-05 asks for exactly that, the clause does
+not say it.
 
-### Clause 4: per-repository wording — `release_url` set on its own
-
-**Tracked as #3722.**
-
-**Criterion (verbatim):** "The comment and milestone description name `release_name` and
-link `release_url` (with `{version}`/`{tag}` filled) from `.specfuse/release.yml`,
-defaulting to the repository name and its GitHub release page"
-
-**Evidence:** the two test modules still pass when `release_url` is ignored unless `release_name`
-is also set. A probe with only `release_url` on unmodified code uses it.
-
-**Re-run condition:** a test setting only `release_url` fails under that substitution.
-
-### Clause 6: feature tracking — the command, the section and the plan chosen
-
-**Tracked as #3723.**
-
-**Criterion (verbatim):** "**Feature tracking.** `python3 -m specfuse.loop.feature_tracking <FEAT-ID>` reuses the
-tracking issue named by the feature's roadmap detail section (`**Tracking issue.** #N`) or
-creates one, puts it on the lowest-versioned open `vX.Y.Z` milestone (none open: left off,
-said so), writes the line into the detail section, and writes `github_issue: N` into the
-feature's PLAN.md when it exists."
-
-**Evidence:** the two test modules still pass with each of: the `__main__` block deleted;
-`sys.exit(main())` replaced by `main()`; the section read from the top of the roadmap;
-`github_issue` written into every feature's plan; written into the first plan found. In the
-fixture the target is the first section and the only feature folder. Probes on unmodified code
-choose the right section and plan.
-
-**Re-run condition:** a fixture with an earlier section (carrying its own tracking line) and an
-earlier feature folder, plus a `python3 -m` run asserting exit status, fails under each of those
-five substitutions.
+**Re-run condition.** A test with open `v1.0.0` and `v0.36.0` milestones fails under p70; a test
+with no open milestone asserts both writes and fails under p71 and p72; and the operator either
+narrows clause 6 to "when it exists and has none" with a test pinning that, or has the helper
+overwrite, with a test.

@@ -2,7 +2,7 @@
 gate: 1
 status: awaiting_review
 feature_oracle: "python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -v -b"
-cost_budget_usd: 28.00
+cost_budget_usd: 34.00
 baseline:
   sha: 2053a69c0f485f4d81398d545a1f21a549ac3f8a
   probed_at: 2026-12-03T13:38:26.056246+00:00
@@ -11,8 +11,8 @@ baseline:
   source: attributed:FEAT-LOOP-2026-0255/T01
   failing: []
 broad_run:
-  tree: 12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:279c6f7258cbac84953ec5b69196786638737ebe:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:646169c76cf6849e89e98680396c82fa940214b2:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:adf8ce63a02b3cd78a00804a2d0564225e0b90c1:bbd1aea514612d76722a18c7aece7c767cf1a076:beec2690ba4bb389380e1d139db0f708d1d66b4f:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:caffe2d63ceacde448842a91bc7a12c206a67523:ced5478236e32f20c7e58002040f287087b1dddb:e11e074d7318174b85fc180281911847211b5b11:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:e6031a21d6b4ab362e62f6c50b5f9b0062e7fe31:e650cbf493210acb54911182878b6dc553316c7c:fa2f4f88657587b6e3b560977858810846b1d366
-  ran_at: 2026-12-03T23:31:25.877131+00:00
+  tree: 12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:5775d04346dc95bb00a83d382f561ff1d0301f9d:58e15fa93289676157a901961146e7fc36c31335:7babd2a77aec2bea0cd52484624bc6cd88b740ef:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:853eb6c913978d663eb1fe23f5cc30fa4b79d8c6:9adae330140841b84a09ced90ece21b71a1b065e:9b8bf38cc5edbcae1cde9b9cbcead7d4a4855d96:b851557ec220ffa7bd89af506712089670d73b57:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:caffe2d63ceacde448842a91bc7a12c206a67523:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:e6031a21d6b4ab362e62f6c50b5f9b0062e7fe31:fa2f4f88657587b6e3b560977858810846b1d366
+  ran_at: 2026-12-13T03:29:58.796097+00:00
   ok: true
   failing: []
 ---
@@ -29,7 +29,8 @@ that records every call. No test reaches GitHub.
    release commit (`chore(release): X.Y.Z` or `chore(release): <name> X.Y.Z (#N)`) and the
    previous release commit with a different version, prints one line per candidate issue with
    the reasons it is linked, prints what it would change, and makes no write call.
-2. **Candidates.** An issue is a candidate when a first-parent commit in the range links it:
+2. **Candidates.** An issue is a candidate when a first-parent commit in the range, other than a
+   release commit itself, links it:
    GitHub's closing reference of the PR named by the subject's trailing `(#M)`; a closing
    keyword (`closes`/`fixes`/`resolves #N`) in subject or body; a `fix(...)` subject's own
    `(#N)` other than the trailing PR number; or the `github_issue` of a feature whose PLAN.md
