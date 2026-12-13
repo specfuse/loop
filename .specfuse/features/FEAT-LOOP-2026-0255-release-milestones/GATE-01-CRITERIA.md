@@ -270,3 +270,57 @@
 - **criterion:** `python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -b` passes, and the
 - **state:** `unverified`
 - **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T10#1
+
+- **criterion:** **#3718 (clause 1).** Fails under each of: the `if __name__ == "__main__"` block of
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
+
+### T10#2
+
+- **criterion:** **#3719 (clause 2).** Fails under each of: `FIX_SUBJECT` as `^fix`; `FIX_SUBJECT` with no colon;
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
+
+### T10#3
+
+- **criterion:** **#3720 (clause 2).** A release commit `chore(release): 0.2.0 (#41)` with `closes #5` in its
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
+
+### T10#4
+
+- **criterion:** **#3721 (clause 3).** A test runs `python3 -m specfuse.loop.release_milestone` as a subprocess
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
+
+### T10#5
+
+- **criterion:** **#3722 (clause 4).** A `.specfuse/release.yml` setting only `release_url` asserts that URL in
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
+
+### T10#6
+
+- **criterion:** **#3723 (clause 6).** A fixture with an earlier roadmap section carrying its own
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
+
+### T10#7
+
+- **criterion:** **Grain rows (14).** Fails under each of: a failed git command, and an unreadable origin,
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
+
+### T10#8
+
+- **criterion:** **Table.** Commit `MUTATIONS-T10.md` in the feature folder: one row per substitution run
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
+
+### T10#9
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -b` passes, and the
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
