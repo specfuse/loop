@@ -135,7 +135,7 @@ lost in that noise.
 four properties describing how the schedule's job has been going:
 
 - `consecutiveFailures` — how many runs in a row have failed;
-- `lastSucceededAt` — when a run last succeeded;
+- `lastSucceededAt` — when the last successful run started;
 - `lastFinishedAt` — when a run last finished;
 - `lastStartedAt` — when a run last started.
 
