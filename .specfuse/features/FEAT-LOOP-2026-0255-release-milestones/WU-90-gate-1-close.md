@@ -16,9 +16,9 @@ verdict: not_met
 driver_version: 0.36.0
 started_at: 2026-12-13T03:29:59.507600+00:00
 duration_seconds: 917.502
-cost_usd: 1.283063
-input_tokens: 34
-output_tokens: 42482
+cost_usd: 1.644139
+input_tokens: 44
+output_tokens: 47326
 ---
 
 # G1-CLOSE — terminal close
