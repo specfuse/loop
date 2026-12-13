@@ -12,6 +12,8 @@ means all 126 tests passed with the rule broken.
 
 ### Clause 1: no test uses a hyphenated release name
 
+**Tracked as #3744.**
+
 **Criterion (verbatim).** "**Dry run.** `python3 -m specfuse.loop.release_milestone X.Y.Z
 --dry-run` finds the release commit (`chore(release): X.Y.Z` or `chore(release): <name> X.Y.Z
 (#N)`) and the previous release commit with a different version, prints one line per candidate
@@ -24,6 +26,8 @@ repository's release commits are named `specfuse-loop`. The unmodified code find
 p01.
 
 ### Clause 3: an existing release milestone with nothing shipped is untested
+
+**Tracked as #3745.**
 
 **Criterion (verbatim).** "**Writes.** Without `--dry-run`: the `vX.Y.Z` milestone is created if
 absent and at least one issue shipped (due at the release commit's time; a release that shipped
@@ -44,6 +48,8 @@ shipped asserts the slipped line and the close, and fails under p30, p31 and p33
 
 ### Clause 4: a file setting only `release_name` is untested
 
+**Tracked as #3746.**
+
 **Criterion (verbatim).** "**Per-repository wording.** The comment and milestone description name
 `release_name` and link `release_url` (with `{version}`/`{tag}` filled) from
 `.specfuse/release.yml`, defaulting to the repository name and its GitHub release page; this
@@ -58,6 +64,8 @@ independently.
 GitHub release URL in the comment, and fails under p50 and p51.
 
 ### Clause 6: major-version ordering, the none-open writes, and an existing `github_issue`
+
+**Tracked as #3747.**
 
 **Criterion (verbatim).** "**Feature tracking.** `python3 -m specfuse.loop.feature_tracking
 <FEAT-ID>` reuses the tracking issue named by the feature's roadmap detail section
