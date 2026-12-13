@@ -324,3 +324,39 @@
 - **criterion:** `python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -b` passes, and the
 - **state:** `unverified`
 - **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py, .specfuse/features/FEAT-LOOP-2026-0255-release-milestones/MUTATIONS-T10.md
+
+### T11#1
+
+- **criterion:** **#3744 (clause 1).** A history whose release commits read
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T11#2
+
+- **criterion:** **#3745 (clause 3).** With an open `vX.Y.Z` milestone holding one open issue and nothing
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T11#3
+
+- **criterion:** **#3746 (clause 4).** A `.specfuse/release.yml` setting only `release_name` puts that name and
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T11#4
+
+- **criterion:** **#3747 (clause 6).** Open `v1.0.0` and `v0.36.0` milestones put the issue on `v0.36.0`; fails
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T11#5
+
+- **criterion:** The unit's RESULT notes list each substitution and the test that newly fails under it.
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
+
+### T11#6
+
+- **criterion:** `python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -b` passes, and the
+- **state:** `unverified`
+- **covers:** tests/test_release_milestone.py, tests/test_feature_tracking.py
