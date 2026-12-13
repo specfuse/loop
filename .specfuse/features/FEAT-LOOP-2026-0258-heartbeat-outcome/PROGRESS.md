@@ -1,0 +1,2 @@
+- **FEAT-LOOP-2026-0258/T01**: The heartbeat query now projects each schedule's latest four outcome values in one query, and the heartbeat adapter files failing-schedule from consecutiveFailures against max_consecutive_failures (default 1).
+  - note: T02 can add its findings inside HeartbeatAdapter._outcome_artifacts and reuse _build_outcome_artifact and _outcome_context; `specfuse run --show-narrow` resolved to the installed pipx build and warned about it.

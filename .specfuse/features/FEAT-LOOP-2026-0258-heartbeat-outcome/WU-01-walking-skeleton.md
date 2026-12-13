@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0258/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 2
 planned_cost_usd: 4.00
 produces:
   - specfuse/monitor/providers/azure_app_insights.py
@@ -11,6 +11,12 @@ produces:
 model: sonnet
 effort: high
 gate_set: code
+driver_version: 0.36.0
+started_at: 2026-12-13T14:13:36.222831+00:00
+duration_seconds: 118.766
+cost_usd: 0.777433
+input_tokens: 26
+output_tokens: 16479
 ---
 
 # T01 — walking skeleton: `failing-schedule` from the heartbeat's outcome values
