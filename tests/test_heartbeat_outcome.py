@@ -223,6 +223,17 @@ class StuckTickTest(unittest.TestCase):
             [],
         )
 
+    def test_finished_at_the_start_instant_counts_as_finished(self):
+        # #3759: a tick whose finish equals its start finished; it is not stuck.
+        self.assertEqual(
+            _outcome_findings(
+                _at("11:00"),
+                lastStartedAt=_at("10:00"),
+                lastFinishedAt=_at("10:00"),
+            ),
+            [],
+        )
+
     def test_unknown_or_unparseable_time_files_nothing(self):
         for label, started, finished in (
             ("unparseable start", "soon", _at("09:05")),
@@ -284,6 +295,17 @@ class NoRecentSuccessTest(unittest.TestCase):
         self.assertEqual(
             _identity(artifacts),
             [("no-recent-success", "heartbeat:hourly-cache-warm")],
+        )
+
+    def test_success_exactly_the_window_old_files_nothing(self):
+        # #3760: "older than success_within" is strict; exactly 6h old is not older.
+        self.assertEqual(
+            _outcome_findings(
+                _at("11:00"),
+                [_target(success_within="6h")],
+                lastSucceededAt=_at("05:00"),
+            ),
+            [],
         )
 
     def test_success_inside_the_window_or_unknown_files_nothing(self):
