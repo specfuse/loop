@@ -780,8 +780,18 @@ def resolve_post_merge_issue(verification_cfg: dict) -> bool:
 
 # Per-gate-command wall-clock ceiling. A gate that exceeds it is killed and the gate
 # FAILS (not hangs) — so a deadlocked command (e.g. a test blocked on input()) can't
-# stall the whole driver indefinitely. Generous vs real suites (this repo's is ~20s).
+# stall the whole driver indefinitely. The default for a gate that does not declare
+# its own `timeout_seconds:` in verification.yml (`_gate_timeout`).
 GATE_TIMEOUT_SECONDS = 900
+
+
+def _gate_timeout(gate: dict) -> int:
+    """*gate*'s wall-clock ceiling: its `timeout_seconds`, else the default.
+
+    `order_gate_set` rejects a malformed value as a CONFIGURATION ERROR before
+    any gate runs, so a value reaching here is an integer >= 1 or absent.
+    """
+    return gate.get("timeout_seconds") or GATE_TIMEOUT_SECONDS
 
 # How to launch a fresh agent. {model} and {effort} are filled per WU; prompt is piped on stdin.
 CLAUDE_CMD = ["claude", "-p", "--model", "{model}", "--effort", "{effort}"]
@@ -7350,7 +7360,7 @@ def order_gate_set(gate_set: list, verification_cfg: "dict | None" = None) -> li
     "CONFIGURATION ERROR" shape used for an unknown `extra_gates` name.
 
     The same applies to a gate `inputs:` that is not a non-empty list of
-    non-empty strings, and to a `defaults.max_parallel` in *verification_cfg*
+    non-empty strings, to a gate `timeout_seconds:` that is not an integer >= 1, and to a `defaults.max_parallel` in *verification_cfg*
     that is not an integer >= 1 (FEAT-LOOP-2026-0253/T04), and likewise to
     `defaults.max_parallel_sessions` (FEAT-LOOP-2026-0105/T09).
     """
@@ -7369,6 +7379,13 @@ def order_gate_set(gate_set: list, verification_cfg: "dict | None" = None) -> li
                 f"got {limit!r}"
             )
     for gate in gate_set:
+        if "timeout_seconds" in gate:
+            ceiling = gate["timeout_seconds"]
+            if type(ceiling) is not int or ceiling < 1:
+                raise ValueError(
+                    f"gate {gate['name']!r} declares `timeout_seconds: "
+                    f"{ceiling!r}` but it must be an integer >= 1"
+                )
         if "inputs" not in gate:
             continue
         inputs = gate["inputs"]
@@ -7570,7 +7587,7 @@ def _run_gate(
         **popen_kwargs, **spawn_kwargs,
     )
     try:
-        out, _ = proc.communicate(timeout=GATE_TIMEOUT_SECONDS)
+        out, _ = proc.communicate(timeout=_gate_timeout(gate))
         ok = proc.returncode == 0
         if _capture_returncodes is not None:
             _capture_returncodes[gate["name"]] = proc.returncode
@@ -7598,7 +7615,7 @@ def _run_gate(
         out, _ = proc.communicate()
         ok = False
         tail = select_gate_report_lines(out, window=10) + [
-            f"GATE TIMEOUT: exceeded {GATE_TIMEOUT_SECONDS}s and was killed "
+            f"GATE TIMEOUT: exceeded {_gate_timeout(gate)}s and was killed "
             f"(process group) — a hang (test reading stdin, infinite loop, "
             f"or a wedged subprocess)."
         ]

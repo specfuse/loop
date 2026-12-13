@@ -61,6 +61,9 @@ code:
     # or a changed path is unmapped, the full `command` above runs instead —
     # fail safe, never open. Preview: `specfuse run --show-narrow <WU-ID>`.
     narrow_command: "python3 -m unittest {selected_test_modules} -v -b"
+    # The full suite runs ~12 min on an idle machine and past the driver's
+    # 900 s default on a loaded one; give the broad run room (timeout_seconds).
+    timeout_seconds: 1800
 
   - name: lint
     command: "ruff check specfuse .specfuse/scripts tests scripts"
