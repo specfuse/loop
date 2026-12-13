@@ -20,3 +20,5 @@
   - note: T09's sweep table is not persisted in events.jsonl; five follow-ups are proof gaps, while the release-commit one needs an operator choice between narrowing clause 2 and changing collect (PLAN.md decision 12 names the merge fallback).
 - **FEAT-LOOP-2026-0255/T10**: Added tests to the two test modules covering
   - note: MUTATIONS-T10.md gives each substitution's module, description and newly failing test; a full probe takes over 10 minutes with 6 workers, so run it in the background.
+- **FEAT-LOOP-2026-0255/G1-CLOSE**: Fifth close written for FEAT-LOOP-2026-0255 with verdict not_met (proof gaps in clauses 1, 3, 4 and 6, plus one github_issue wording point in clause 6); follow-ups, lessons and one changelog fragment added.
+  - note: close-k reads only [Unreleased] and changelog.d/, so a re-close after a release fails although the entries exist in the released section.
