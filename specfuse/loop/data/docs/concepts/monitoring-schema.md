@@ -186,7 +186,7 @@ triggers as `targets[]` is what keeps that property satisfiable.
 | `dlq` | **required** | `subscription` (required), `function` (required) | `subscription` is what the harvester queries; `function` is what a human diagnoses by — a subscription name alone rarely tells an on-call engineer which handler failed. |
 | `queue-stalled` | **required** | `subscription` (required), `function` (required), `stall_after` (optional, `<integer><unit>` with unit `s`/`m`/`h`/`d`, e.g. `15m`) | Same `subscription`/`function` coordinates as `dlq` — same subscription, same on-call-facing handler name. `stall_after` (how long is too long since the last message) must match `<integer><unit>` with unit `s`, `m`, `h` or `d` (e.g. `15m`, `90s`, `2h`, `1d`); the linter rejects any other value — the harvester would refuse it on its first poll. A target with no `stall_after` is skipped and recorded at runtime. Only the grammar is checked, not a range. |
 | `backlog-stalled` | **required** | `name` (required), `stall_after` (required), `silent_after` (optional) | `name` is the `backlogName` the component emits. Both durations use the `<integer><unit>` grammar (unit `s`/`m`/`h`/`d`, e.g. `15m`); the linter rejects any other value. Only the grammar is checked, not a range. |
-| `heartbeat` | optional | `name` (required), `cron` (optional), `dialect` (required when `cron` present), `timezone` (optional) | One target per schedule, so a single silent timer among several stays individually visible. A single-schedule component may omit the list. |
+| `heartbeat` | optional | `name` (required), `cron` (optional), `dialect` (required when `cron` present), `timezone` (optional), `ingestion_lag` (optional, default `5m`), `max_consecutive_failures` (optional, default `1`; `0` turns `failing-schedule` off), `success_within` (optional, no default) | One target per schedule, so a single silent timer among several stays individually visible. A single-schedule component may omit the list. `ingestion_lag` is how long after a firing it is judged; it and `success_within` are durations (`<integer><unit>`, unit `s`/`m`/`h`/`d`), and `max_consecutive_failures` is an integer of at least 0. |
 | `invariant` | **forbidden** | — | `fingerprint_by` is already this check type's enumeration key; permitting `targets` too would give it two competing enumeration keys. |
 | `error-logs` | **forbidden** | — | Role-name keyed and genuinely component-scoped; the validator rejects `targets` here. |
 | `http-5xx` | **forbidden** | — | Same reason as `error-logs`. |
@@ -200,6 +200,16 @@ one exception: a `heartbeat` target's `cron` expression has its *field count*
 checked against its declared `dialect` (below); its field *values* are never
 parsed. An IANA timezone name is checked only for presence, never parsed, the
 same way `invariant.query` is.
+
+**`heartbeat`'s outcome findings.** Besides `silent-schedule`, a target may
+yield three finding classes, judged from the optional outcome values on the
+`ScheduleHeartbeat` event (the emission contract is in
+`.specfuse/rules/design-for-diagnosis.md`). The values lag the job by one tick,
+and an empty value means unknown.
+
+- `failing-schedule` — fires when `consecutiveFailures` is at or above `max_consecutive_failures`.
+- `stuck-tick` — fires when the last tick started, did not finish, and a later firing of the target's `cron` was due by the event's time (needs `cron`).
+- `no-recent-success` — off by default; with `success_within` set, fires when `lastSucceededAt` is older than that at the event's time.
 
 **`heartbeat`'s `dialect` field.** A `heartbeat` target that carries `cron`
 must also carry `dialect`, naming which cron dialect the expression is

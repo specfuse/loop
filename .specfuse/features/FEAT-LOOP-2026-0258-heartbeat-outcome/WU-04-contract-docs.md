@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0258/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.50
 produces:
   - .specfuse/rules/design-for-diagnosis.md
@@ -15,6 +15,12 @@ produces:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.36.0
+started_at: 2026-12-13T14:40:25.827504+00:00
+duration_seconds: 42.953
+cost_usd: 0.257315
+input_tokens: 14
+output_tokens: 5027
 ---
 
 # T04 — document the outcome values and hold the contract in step

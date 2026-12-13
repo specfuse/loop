@@ -2,3 +2,4 @@
   - note: T02 can add its findings inside HeartbeatAdapter._outcome_artifacts and reuse _build_outcome_artifact and _outcome_context; `specfuse run --show-narrow` resolved to the installed pipx build and warned about it.
 - **FEAT-LOOP-2026-0258/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0258/T03**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0258/T04**: attempt 1 outcome=passed

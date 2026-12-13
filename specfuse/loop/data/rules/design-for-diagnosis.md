@@ -131,6 +131,18 @@ indistinguishable from one whose schedule has stopped — the check reports ever
 target as silent from its first run, and the real silence, when it comes, is
 lost in that noise.
 
+**Optional outcome values.** The same `ScheduleHeartbeat` event may also carry
+four properties describing how the schedule's job has been going:
+
+- `consecutiveFailures` — how many runs in a row have failed;
+- `lastSucceededAt` — when a run last succeeded;
+- `lastFinishedAt` — when a run last finished;
+- `lastStartedAt` — when a run last started.
+
+Each is the value from *before* the tick that logs the event, so outcome
+findings lag the job by one tick. An empty value means unknown, never zero. An
+event without these properties is judged as before, on its presence alone.
+
 ## Data-store work queues report a backlog snapshot
 
 A component that keeps a work queue in its own data store — a transactional
