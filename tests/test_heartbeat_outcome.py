@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from specfuse.monitor.fingerprint import fingerprint_artifact
 from specfuse.monitor.providers import azure_app_insights as aai
@@ -367,6 +367,31 @@ class OutcomeContextTest(unittest.TestCase):
                 thresholds = artifact.context["Thresholds"]
                 self.assertIn("max_consecutive_failures: 1", thresholds)
                 self.assertIn("success_within: not set", thresholds)
+
+
+class IngestionLagTest(unittest.TestCase):
+    """The 10:00 firing was missed; the 09:00 one was reported."""
+
+    def _missed(self, age, **extra):
+        firing = datetime(2026, 7, 28, 10, 0, 0, tzinfo=timezone.utc)
+        return _identity(
+            _findings(
+                [_row(last=_at("09:00"))], [_target(**extra)], firing + age
+            )
+        )
+
+    def test_declared_lag_judges_a_firing_once_it_has_passed(self):
+        self.assertEqual(
+            self._missed(timedelta(seconds=61), ingestion_lag="1m"),
+            [("silent-schedule", "heartbeat:hourly-cache-warm")],
+        )
+
+    def test_without_the_key_the_five_minute_default_holds(self):
+        self.assertEqual(self._missed(timedelta(seconds=61)), [])
+        self.assertEqual(
+            self._missed(timedelta(minutes=6)),
+            [("silent-schedule", "heartbeat:hourly-cache-warm")],
+        )
 
 
 class HeartbeatQueryTest(unittest.TestCase):

@@ -1067,7 +1067,8 @@ class HeartbeatAdapter:
     under its declared dialect (``specfuse.monitor.schedule``, reading T04's
     dialect rather than inferring it) was expected to fire, and compares
     that against the target's last observed heartbeat row. A firing younger
-    than `HEARTBEAT_INGESTION_LAG` is not judged yet (#3690). A target that
+    than `HEARTBEAT_INGESTION_LAG` -- or the target's own `ingestion_lag`, when
+    set (#3698) -- is not judged yet (#3690). A target that
     reported in at or after its most recent expected firing (less
     `HEARTBEAT_EARLY_FIRING_TOLERANCE`) yields nothing;
     only a target that has gone silent yields a `silent-schedule`
@@ -1110,9 +1111,14 @@ class HeartbeatAdapter:
             cron, dialect = target.get("cron"), target.get("dialect")
             if not cron or not dialect:
                 continue
+            lag = HEARTBEAT_INGESTION_LAG
+            if target.get("ingestion_lag"):
+                lag = timedelta(seconds=parse_duration_seconds(
+                    str(target["ingestion_lag"]), "ingestion_lag"
+                ))
             expected = most_recent_firing(
                 cron, dialect, target.get("timezone", "Etc/UTC"),
-                self._reference_time - HEARTBEAT_INGESTION_LAG,
+                self._reference_time - lag,
             )
             evaluated.append((target, expected))
         functions = {

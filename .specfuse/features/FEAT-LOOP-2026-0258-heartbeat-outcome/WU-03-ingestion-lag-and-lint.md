@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0258/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 produces:
   - specfuse/monitor/providers/azure_app_insights.py
@@ -12,6 +12,12 @@ produces:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.36.0
+started_at: 2026-12-13T14:16:57.098238+00:00
+duration_seconds: 77.2
+cost_usd: 0.315019
+input_tokens: 18
+output_tokens: 6340
 ---
 
 # T03 — per-target `ingestion_lag`, and the lint for the three new keys
