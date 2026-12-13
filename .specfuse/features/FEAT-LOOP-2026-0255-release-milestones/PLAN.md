@@ -7,7 +7,7 @@ roadmap_goal: Every issue a release shipped sits on that release's vX.Y.Z milest
 autonomy_default: auto
 status: active
 github_issue: 3676
-planned_cost_usd: 34.00
+planned_cost_usd: 40.00
 ---
 
 # Plan: Release milestones
@@ -90,6 +90,14 @@ recorded here as an assumption for review.
    WU-01 already do — a release commit's own links are not read (it is the version bump; the
    generator's rule, decision 1) — and T10 adds the test that fails when the skip is removed.
 
+14. **Fifth close `not_met` (2026-12-12): proof gaps again, plus one wording point.** Every
+   earlier finding was discharged; new substitutions found four more gaps (#3744–#3747), the code
+   correct on each. Each close probes places no earlier one tried, so "every clause is proven"
+   read as "no substitution survives" cannot converge. Operator chose "2": T11 closes those four
+   gaps; the definition of done now says a proof gap with correct code is a follow-up, not a
+   `not_met` (a code defect, an untested clause or a skipped test still is); and clause 6 says
+   what the code and WU-05 already do — an existing `github_issue:` in PLAN.md is left as is.
+
 ## Existing-mechanism search (mandatory — see `.specfuse/rules/planning-discipline.md` §1)
 
 - **Grep command run:** `grep -rn "milestone" specfuse/ scripts/ .github/workflows/ plugins/specfuse/skills/`
@@ -140,9 +148,12 @@ gates:
       - id: FEAT-LOOP-2026-0255/T10
         file: WU-10-converge-proof.md
         depends_on: [FEAT-LOOP-2026-0255/T09]
+      - id: FEAT-LOOP-2026-0255/T11
+        file: WU-11-last-proof-gaps.md
+        depends_on: [FEAT-LOOP-2026-0255/T10]
       - id: FEAT-LOOP-2026-0255/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0255/T04, FEAT-LOOP-2026-0255/T10]
+        depends_on: [FEAT-LOOP-2026-0255/T04, FEAT-LOOP-2026-0255/T11]
 ```
 
 ## Post-merge checklist

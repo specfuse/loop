@@ -1,8 +1,8 @@
 ---
 gate: 1
-status: awaiting_review
+status: open
 feature_oracle: "python3 -m unittest tests.test_release_milestone tests.test_feature_tracking -v -b"
-cost_budget_usd: 34.00
+cost_budget_usd: 40.00
 baseline:
   sha: 2053a69c0f485f4d81398d545a1f21a549ac3f8a
   probed_at: 2026-12-03T13:38:26.056246+00:00
@@ -21,9 +21,15 @@ broad_run:
 
 ## Definition of done
 
-Every clause is proven by a class in `tests/test_release_milestone.py` or
-`tests/test_feature_tracking.py`, against a temporary git repository and a stub `gh` runner
-that records every call. No test reaches GitHub.
+Every clause has a test class in `tests/test_release_milestone.py` or
+`tests/test_feature_tracking.py` that asserts its behaviour, against a temporary git repository
+and a stub `gh` runner that records every call. No test reaches GitHub.
+
+**How a mutation probe counts.** A substitution that breaks clause wording with no test failing,
+where the unmodified code does behave as the clause says, is a proof gap: the close records it
+in `FOLLOW-UPS.md` as a follow-up, and on its own it does not make the verdict `not_met`. A probe
+or reading that shows the unmodified code contradicting a clause, a clause with no test class
+asserting it, or a skipped test still does.
 
 1. **Dry run.** `python3 -m specfuse.loop.release_milestone X.Y.Z --dry-run` finds the
    release commit (`chore(release): X.Y.Z` or `chore(release): <name> X.Y.Z (#N)`) and the
@@ -57,7 +63,7 @@ that records every call. No test reaches GitHub.
    tracking issue named by the feature's roadmap detail section (`**Tracking issue.** #N`) or
    creates one, puts it on the lowest-versioned open `vX.Y.Z` milestone (none open: left off,
    said so), writes the line into the detail section, and writes `github_issue: N` into the
-   feature's PLAN.md when it exists. With `gh` failing it prints the command and exits 2,
+   feature's PLAN.md when it exists and has none (an existing `github_issue:` is left as is). With `gh` failing it prints the command and exits 2,
    writing nothing. `/pick-feature` runs it on a pick, and `/draft-feature` writes
    `github_issue:` from the detail section.
 
