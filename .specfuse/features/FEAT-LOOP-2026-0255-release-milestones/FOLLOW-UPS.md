@@ -10,6 +10,8 @@ sixth close found are already tracked (#3752, #3753) and are not repeated here.
 
 ### No test fails when closing a milestone also rewrites its description (clause 4)
 
+**Tracked as #3756.**
+
 **Criterion (verbatim).** "the description of a milestone the run creates names `release_name` (a
 milestone that already exists keeps its own)"
 
