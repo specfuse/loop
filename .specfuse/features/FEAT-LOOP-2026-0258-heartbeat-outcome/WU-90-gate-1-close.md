@@ -1,10 +1,15 @@
 ---
 id: FEAT-LOOP-2026-0258/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
+judge_edit_acknowledged:
+  paths:
+    - .specfuse/rules/design-for-diagnosis.md
+    - specfuse/loop/data/rules/design-for-diagnosis.md
+  reason: "It better reflects the reality"
 model: sonnet
 effort: high
 ---
