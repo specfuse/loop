@@ -26,6 +26,35 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+## [0.37.0+umbrella.0.17.0] - 2026-12-13
+
+### Fixed
+
+- The terminal judge-editing stop reads the gate's own diff (gate entry to HEAD) as well as the units' produces: lists, so a unit that edits a judge-surface file it did not declare (a rule, a template, a judge module) now halts the close and must be named in judge_edit_acknowledged.paths, instead of closing unreviewed. (#3651)
+- specfuse agent no longer counts triage items against max_items / max_items_per_day, so a run that meets a full inbox triages it and still dispatches the bugs it found, instead of spending the whole item cap on triage and stopping with nothing fixed. Triage stays bounded by the token and time caps, and the run summary reports it on its own line (items triaged). (#3670)
+- specfuse monitor no longer lets one finding that cannot be filed hold its environment's watermark back forever: after 3 consecutive filing failures of the same fingerprint the window advances, the finding is still tried and named every run (which still exits non-zero), and a successful filing clears its count. Counts are kept beside the watermark in <environment>.filing-failures.json. (#3696)
+- specfuse upgrade no longer warns 'not in the shipped scaffold' about, or prunes, files that .specfuse/orchestrator-install.json records as written by specfuse-orchestrator (its rules in a component repository); files nobody claims still warn. (#3728)
+- The bug lane's rules.bugs.max_diff_lines cap counts production lines only: lines in files under rules.bugs.test_paths no longer count, so a red-test-first fix is not declined diff_too_large for the test the lane asks for. The decline evidence names both figures. (#3731)
+- The terminal judge-editing stop also diffs from the merge-base when the gate's start was left behind by a squash merge and the branch was re-cut from the integration branch. (#3739)
+- The terminal judge-editing stop no longer reports changes the feature branch already shares with the integration branch as the gate's own undeclared edits. (#3739)
+
+### Added
+
+- specfuse lint warns on an acceptance criterion of a not-yet-done unit that cites the RESULT block as its evidence ('listed in the RESULT', 'RESULT notes'): a passing attempt's RESULT is not retained, so the close and the judge cannot check it. The warning points at a committed evidence file in produces: instead. (#3684)
+- A verification.yml gate may declare `timeout_seconds` to raise its wall-clock ceiling above the driver's 900 s default; a malformed value is a configuration error. (#3742)
+- A `heartbeat` target may set `ingestion_lag` to change how long after a firing it is judged (default 5m); `lint_monitoring` validates it. (FEAT-LOOP-2026-0258)
+- A `heartbeat` target may set `max_consecutive_failures` (default 1, 0 turns `failing-schedule` off); `lint_monitoring` validates it. (FEAT-LOOP-2026-0258)
+- A `heartbeat` target may set `success_within` to turn on `no-recent-success`; `lint_monitoring` validates it. (FEAT-LOOP-2026-0258)
+- The `design-for-diagnosis` rule lets a `ScheduleHeartbeat` event carry optional `consecutiveFailures`, `lastSucceededAt`, `lastFinishedAt` and `lastStartedAt` values; empty means unknown. (FEAT-LOOP-2026-0258)
+- The heartbeat check files a `failing-schedule` finding when a schedule reports `consecutiveFailures` at or above the target's limit (default 1, so it is on for any component already emitting that value). (FEAT-LOOP-2026-0258)
+- The heartbeat check files a `no-recent-success` finding when a target sets `success_within` and the last successful run is older than that. (FEAT-LOOP-2026-0258)
+- The heartbeat check files a `stuck-tick` finding when a schedule's last tick started, did not finish, and a later firing was due. (FEAT-LOOP-2026-0258)
+
+### Changed
+
+- Clarifies the 0.36.0 note on `release_name` and `release_url`: the release comment names and links the release; a milestone the run creates names it in its description without a link, and an existing milestone keeps its description. (FEAT-LOOP-2026-0255)
+- Clarifies the 0.36.0 note on `specfuse.loop.feature_tracking`: it adds `github_issue:` to a PLAN.md only when that file has none; an existing value is left as it is. (FEAT-LOOP-2026-0255)
+
 ## [0.36.0+umbrella.0.17.0] - 2026-12-03
 
 ### Added
