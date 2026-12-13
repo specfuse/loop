@@ -3,3 +3,5 @@
 - **FEAT-LOOP-2026-0258/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0258/T03**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0258/T04**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0258/G1-CLOSE**: Wrote the gate 1 terminal close (retrospective, follow-ups, pending learnings, criteria state, seven changelog fragments, verdict met); closing lint exits 0.
+  - note: failing-schedule is on by default and PLAN.md says generated jobs already emit the values, so check the upgrade effect before release.
