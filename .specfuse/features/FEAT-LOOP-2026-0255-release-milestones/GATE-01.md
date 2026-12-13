@@ -12,15 +12,9 @@ baseline:
   failing: []
 broad_run:
   tree: 12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:28ba861f8f0f0d36a054a2fa1e24232f2154066d:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:58e15fa93289676157a901961146e7fc36c31335:62e72500f7d023fb69d9afe627856e55c0e1b5ec:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:9adae330140841b84a09ced90ece21b71a1b065e:9b8bf38cc5edbcae1cde9b9cbcead7d4a4855d96:a6c521a8029ef6eb0da26b1a92815b33ba7fbc98:b851557ec220ffa7bd89af506712089670d73b57:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:caffe2d63ceacde448842a91bc7a12c206a67523:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:e6031a21d6b4ab362e62f6c50b5f9b0062e7fe31:fa2f4f88657587b6e3b560977858810846b1d366
-  ran_at: 2026-12-13T01:13:44.462595+00:00
-  ok: false
-  failing:
-    - gate: tests
-      failure_class: tests
-      failure_signature: "#207: surefire failures name Class.method, not 'FAIL: test_*' — ... ok"
-    - gate: coverage
-      failure_class: other
-      failure_signature: "no_gate_marker"
+  ran_at: 2026-12-13T01:30:36.041534+00:00
+  ok: true
+  failing: []
 ---
 
 # Gate 1 — releases tag their shipped issues; picked features land on the next milestone
