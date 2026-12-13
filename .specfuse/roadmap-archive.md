@@ -43,6 +43,27 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0258"></a>
+## FEAT-LOOP-2026-0258 — Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance
+
+**Why.** The `heartbeat` check reads the `ScheduleHeartbeat` event only to see that a schedule fired, so a job that fires on time and fails every time passes it (#3754). Generated scheduled jobs now put their outcome on that same event (`consecutiveFailures`, `lastSucceededAt`, `lastFinishedAt`, `lastStartedAt`, each lagging one tick, empty meaning unknown). Separately, the fixed five-minute ingestion allowance cannot be raised for a component whose telemetry arrives later (#3698); both touch the same targets, query and lint path.
+
+**Goal.** The `heartbeat` check files three new findings, each its own `failure_class` so it fingerprints apart from `silent-schedule`: `failing-schedule` (`consecutiveFailures` at or above the target's `max_consecutive_failures`, default 1, 0 off), `stuck-tick` (a tick started and not finished, with an expected firing of the target's cron passed since it started, measured from the event's own time), and `no-recent-success` (`lastSucceededAt` older than `success_within`; off unless set). An event without the dimensions behaves exactly as today; an empty or unparseable value skips the condition that needs it. Severity stays the diagnosis's call; the finding's context carries the values, their event time, the thresholds and the one-tick lag. A heartbeat target may also override the ingestion allowance. `lint_monitoring` validates the new keys, and `design-for-diagnosis.md` documents the four dimensions as an optional extension of the heartbeat contract. Out of scope: per-job importance tiers.
+
+**Benefits.** A scheduled job that keeps failing, hangs, or has not succeeded in too long becomes a finding with coordinates instead of passing as healthy; a slow-ingesting component stops filing false `silent-schedule` findings.
+
+**Status: done.**
+
+**Tracking issue.** #3754
+
+**Post-merge checklist.**
+
+- Real outcome data: once a generated scheduled job in a consumer workspace has failed or hung,
+  a monitor run files `failing-schedule` (or `stuck-tick`) for it with the four values in the
+  context, and a healthy job on the same component files nothing.
+- Open a follow-up issue for the `derive-monitoring` audit to note components whose heartbeat
+  carries no outcome values (#3754, optional item).
+
 <a id="feat-loop-2026-0255"></a>
 ## FEAT-LOOP-2026-0255 — Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next
 

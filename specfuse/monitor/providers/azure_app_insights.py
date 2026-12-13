@@ -959,6 +959,20 @@ class InvariantAdapter:
 # tests/test_heartbeat_emission_contract.py holds the two in step.
 HEARTBEAT_EVENT_NAME = "ScheduleHeartbeat"
 HEARTBEAT_SCHEDULE_PROPERTY = "scheduleName"
+# The outcome values the same event may also carry (#3754): each is the value
+# from before the tick that logs the event, empty when unknown.
+HEARTBEAT_CONSECUTIVE_FAILURES_PROPERTY = "consecutiveFailures"
+HEARTBEAT_LAST_SUCCEEDED_PROPERTY = "lastSucceededAt"
+HEARTBEAT_LAST_FINISHED_PROPERTY = "lastFinishedAt"
+HEARTBEAT_LAST_STARTED_PROPERTY = "lastStartedAt"
+_HEARTBEAT_OUTCOME_PROPERTIES = (
+    HEARTBEAT_CONSECUTIVE_FAILURES_PROPERTY,
+    HEARTBEAT_LAST_SUCCEEDED_PROPERTY,
+    HEARTBEAT_LAST_FINISHED_PROPERTY,
+    HEARTBEAT_LAST_STARTED_PROPERTY,
+)
+# A target without `max_consecutive_failures` alerts on the first failure.
+DEFAULT_MAX_CONSECUTIVE_FAILURES = 1
 
 
 def _heartbeat_query(
@@ -972,7 +986,8 @@ def _heartbeat_query(
     carry several heartbeat targets (T04's `acme-functions-host` shape). Also
     carries each schedule's earliest heartbeat, whose minimum across rows is
     the component's earliest heartbeat — the instant before which no firing is
-    evaluated (FEAT-2026-0204/T04).
+    evaluated (FEAT-2026-0204/T04) — and the outcome values of each schedule's
+    latest event, as columns named like the properties (#3754).
 
     Still one query (FEAT-2026-0204/T08): *functions* maps a schedule name to
     the function it triggers, and adds that function's last `AppRequests`
@@ -982,13 +997,18 @@ def _heartbeat_query(
     scans the component's whole request history; absent *since*, a 30-day
     lookback bounds them."""
     bound = f"datetime({_iso(since)})" if since is not None else "ago(30d)"
+    outcomes = ", ".join(
+        f"{key} = tostring(Properties.{key})" for key in _HEARTBEAT_OUTCOME_PROPERTIES
+    )
     query = (
         "AppEvents "
         f"| where AppRoleName == '{component}' "
         f"and Name == '{HEARTBEAT_EVENT_NAME}' "
         "| summarize last_heartbeat = max(TimeGenerated), "
-        "first_heartbeat = min(TimeGenerated) by "
-        f"name = tostring(Properties.{HEARTBEAT_SCHEDULE_PROPERTY})"
+        "first_heartbeat = min(TimeGenerated), "
+        "arg_max(TimeGenerated, Properties) by "
+        f"name = tostring(Properties.{HEARTBEAT_SCHEDULE_PROPERTY}) "
+        f"| project name, last_heartbeat, first_heartbeat, {outcomes}"
     )
     if functions:
         cases = ", ".join(
@@ -1047,13 +1067,27 @@ class HeartbeatAdapter:
     under its declared dialect (``specfuse.monitor.schedule``, reading T04's
     dialect rather than inferring it) was expected to fire, and compares
     that against the target's last observed heartbeat row. A firing younger
-    than `HEARTBEAT_INGESTION_LAG` is not judged yet (#3690). A target that
+    than `HEARTBEAT_INGESTION_LAG` -- or the target's own `ingestion_lag`, when
+    set (#3698) -- is not judged yet (#3690). A target that
     reported in at or after its most recent expected firing (less
     `HEARTBEAT_EARLY_FIRING_TOLERANCE`) yields nothing;
-    only a target that has gone silent yields a `FailureArtifact`, built
-    through `FailureArtifact.from_target` so its `name` round-trips into
-    `target_coordinates` and keeps distinct silent schedules on one
-    component individually fingerprinted (T02).
+    only a target that has gone silent yields a `silent-schedule`
+    `FailureArtifact`, built through `FailureArtifact.from_target` so its
+    `name` round-trips into `target_coordinates` and keeps distinct silent
+    schedules on one component individually fingerprinted (T02).
+
+    Independently of silence, the outcome values on a schedule's latest event
+    yield, each under its own failure class (#3754):
+
+    - `failing-schedule` when its `consecutiveFailures` reaches the target's
+      `max_consecutive_failures`;
+    - `stuck-tick` when the last tick started and did not finish, and the
+      target's cron expected a firing between that start and the event;
+    - `no-recent-success` when the target sets `success_within` and
+      `lastSucceededAt` is older than that at the event's time.
+
+    Times are judged against the event's own time, never the monitor's clock.
+    Only `stuck-tick` needs a cron.
     """
 
     def __init__(
@@ -1077,9 +1111,14 @@ class HeartbeatAdapter:
             cron, dialect = target.get("cron"), target.get("dialect")
             if not cron or not dialect:
                 continue
+            lag = HEARTBEAT_INGESTION_LAG
+            if target.get("ingestion_lag"):
+                lag = timedelta(seconds=parse_duration_seconds(
+                    str(target["ingestion_lag"]), "ingestion_lag"
+                ))
             expected = most_recent_firing(
                 cron, dialect, target.get("timezone", "Etc/UTC"),
-                self._reference_time - HEARTBEAT_INGESTION_LAG,
+                self._reference_time - lag,
             )
             evaluated.append((target, expected))
         functions = {
@@ -1127,6 +1166,87 @@ class HeartbeatAdapter:
             yield self._build_artifact(
                 target, expected, observed, details.get(name, {}), host_last_seen, earliest
             )
+
+        for target in self._targets:
+            name = target.get("name")
+            observed = last_seen.get(name)
+            if observed is None:
+                continue
+            yield from self._outcome_artifacts(target, observed, details[name])
+
+    def _outcome_artifacts(
+        self,
+        target: Mapping[str, object],
+        event_time: datetime,
+        detail: Mapping[str, object],
+    ) -> Iterator[FailureArtifact]:
+        """Findings from the outcome values of the event logged at
+        ``event_time``. An empty, missing or unparseable value is unknown and
+        skips the condition that needs it."""
+        name = target["name"]
+        failures = _whole_number(detail.get(HEARTBEAT_CONSECUTIVE_FAILURES_PROPERTY))
+        limit = _whole_number(target.get("max_consecutive_failures"))
+        if limit is None:
+            limit = DEFAULT_MAX_CONSECUTIVE_FAILURES
+        success_within = target.get("success_within")
+        context = _outcome_context(
+            detail,
+            event_time,
+            {
+                "max_consecutive_failures": limit,
+                "success_within": success_within or "not set",
+            },
+        )
+
+        def finding(failure_class: str, observed_text: str) -> FailureArtifact:
+            return self._build_outcome_artifact(
+                target, failure_class, observed_text, dict(context)
+            )
+
+        if failures is not None and limit > 0 and failures >= limit:
+            yield finding(
+                "failing-schedule",
+                f"schedule '{name}' reports {failures} consecutive "
+                f"failure(s) (heartbeat at {_iso(event_time)})",
+            )
+
+        started = _outcome_time(detail.get(HEARTBEAT_LAST_STARTED_PROPERTY))
+        if _is_stuck(target, event_time, started, detail):
+            yield finding(
+                "stuck-tick",
+                f"schedule '{name}': the tick started at {_iso(started)} had not "
+                f"finished when a later firing was due (heartbeat at "
+                f"{_iso(event_time)})",
+            )
+
+        succeeded = _outcome_time(detail.get(HEARTBEAT_LAST_SUCCEEDED_PROPERTY))
+        if success_within and succeeded is not None:
+            window = parse_duration_seconds(str(success_within), "success_within")
+            if event_time - succeeded > timedelta(seconds=window):
+                yield finding(
+                    "no-recent-success",
+                    f"schedule '{name}' last succeeded at {_iso(succeeded)}, "
+                    f"longer than success_within {success_within} before the "
+                    f"heartbeat at {_iso(event_time)}",
+                )
+
+    def _build_outcome_artifact(
+        self,
+        target: Mapping[str, object],
+        failure_class: str,
+        observed_text: str,
+        context: dict,
+    ) -> FailureArtifact:
+        name = str(target["name"])
+        artifact = FailureArtifact.from_target(
+            component=self._component,
+            check_type="heartbeat",
+            target={"name": name},
+            failure_class=failure_class,
+            failure_signature=f"heartbeat:{name}",
+            observed_text=observed_text,
+        )
+        return redact_artifact(replace(artifact, context=context))
 
     def _build_artifact(
         self,
@@ -1205,6 +1325,61 @@ def _heartbeat_context(
             f"{_iso(earliest)} (component-wide; firings before it are not evaluated)"
         )
     return context
+
+
+def _whole_number(value: object) -> Optional[int]:
+    try:
+        return int(str(value).strip())
+    except ValueError:
+        return None
+
+
+def _outcome_time(value: object) -> Optional[datetime]:
+    """A time among the outcome values, or ``None`` when unknown. Fractions are
+    cut or padded to microseconds: .NET writes seven digits, which Python 3.10
+    refuses."""
+    text = re.sub(r"\.(\d+)", lambda m: "." + m[1][:6].ljust(6, "0"), str(value))
+    return _as_utc(text)
+
+
+def _is_stuck(
+    target: Mapping[str, object],
+    event_time: datetime,
+    started: Optional[datetime],
+    detail: Mapping[str, object],
+) -> bool:
+    cron, dialect = target.get("cron"), target.get("dialect")
+    if not cron or not dialect or started is None:
+        return False
+    finished_value = detail.get(HEARTBEAT_LAST_FINISHED_PROPERTY)
+    if finished_value not in (None, ""):
+        finished = _outcome_time(finished_value)
+        if finished is None or finished >= started:
+            return False
+    expected = most_recent_firing(
+        str(cron), str(dialect), str(target.get("timezone", "Etc/UTC")), event_time
+    )
+    return expected > started
+
+
+def _outcome_context(
+    detail: Mapping[str, object],
+    event_time: datetime,
+    thresholds: Mapping[str, object],
+) -> dict:
+    values = []
+    for key in _HEARTBEAT_OUTCOME_PROPERTIES:
+        value = detail.get(key)
+        values.append(f"{key}: {'unknown' if value in (None, '') else value}")
+    return {
+        "Outcome values": "\n".join(values),
+        "Event time (UTC)": _iso(event_time),
+        "Thresholds": "\n".join(f"{k}: {v}" for k, v in thresholds.items()),
+        "Lag": (
+            "these values are from before the tick that logged the event, so "
+            "they lag the job by one tick"
+        ),
+    }
 
 
 def _duration_text(delta: timedelta) -> str:

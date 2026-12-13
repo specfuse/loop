@@ -51,6 +51,19 @@ class TestRuleDocumentsTheContract(unittest.TestCase):
         self.assertIn(f"`{event}`", self.text)
         self.assertIn(f"`{prop}`", self.text)
 
+    def test_heartbeat_section_names_the_outcome_properties(self):
+        start = self.text.index("## Scheduled work emits one heartbeat event")
+        end = self.text.find("\n## ", start + 1)
+        section = self.text[start:end if end != -1 else len(self.text)]
+        for constant in (
+            "HEARTBEAT_CONSECUTIVE_FAILURES_PROPERTY",
+            "HEARTBEAT_LAST_SUCCEEDED_PROPERTY",
+            "HEARTBEAT_LAST_FINISHED_PROPERTY",
+            "HEARTBEAT_LAST_STARTED_PROPERTY",
+        ):
+            with self.subTest(constant=constant):
+                self.assertIn(f"`{getattr(azure_app_insights, constant)}`", section)
+
     def test_contract_section_follows_the_role_name_rule(self):
         headings = [
             line for line in self.text.splitlines() if line.startswith("## ")

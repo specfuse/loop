@@ -122,7 +122,7 @@ def validate_monitoring(path: str | Path | None = None) -> list[str]:
 
     findings: list[str] = []
     findings.extend(_check_environments(parsed.get("environments")))
-    findings.extend(_check_components(parsed.get("components")))
+    findings.extend(_check_components(parsed.get("components"), str(p)))
     return findings
 
 
@@ -176,7 +176,7 @@ def _check_credentials(node: object, where: str) -> list[str]:
     return findings
 
 
-def _check_components(components: object) -> list[str]:
+def _check_components(components: object, source: str) -> list[str]:
     findings: list[str] = []
     if components is None:
         findings.append("missing top-level 'components' key")
@@ -216,12 +216,14 @@ def _check_components(components: object) -> list[str]:
 
         checks = component.get("checks")
         if checks is not None:
-            findings.extend(_check_checks(checks, label))
+            findings.extend(_check_checks(checks, label, source))
 
     return findings
 
 
-def _check_checks(checks: object, component_label: str) -> list[str]:
+def _check_checks(
+    checks: object, component_label: str, source: str
+) -> list[str]:
     findings: list[str] = []
     if not isinstance(checks, list):
         findings.append(f"component '{component_label}': 'checks' must be a list")
@@ -282,7 +284,9 @@ def _check_checks(checks: object, component_label: str) -> list[str]:
                     )
 
         findings.extend(
-            _check_targets(check.get("targets"), check_type, component_label, index)
+            _check_targets(
+                check.get("targets"), check_type, component_label, index, source
+            )
         )
 
     return findings
@@ -404,7 +408,11 @@ _TARGETLESS_CHECK_TYPES = frozenset(
 
 
 def _check_targets(
-    targets: object, check_type: str, component_label: str, check_index: int
+    targets: object,
+    check_type: str,
+    component_label: str,
+    check_index: int,
+    source: str,
 ) -> list[str]:
     """Validate an optional `checks[].targets` list.
 
@@ -455,6 +463,9 @@ def _check_targets(
                 )
         if check_type == "heartbeat":
             findings.extend(_check_cron_dialect(target, where, t_index))
+            findings.extend(
+                _check_heartbeat_keys(target, f"{source}: {where}", t_index)
+            )
         if check_type == "queue-stalled" and target.get("stall_after") is not None:
             try:
                 parse_duration_seconds(str(target["stall_after"]))
@@ -486,6 +497,35 @@ def _check_backlog_durations(target: dict, where: str, t_index: int) -> list[str
                 f"'{field}' value {value!r} is not a valid duration — "
                 f"expected {DURATION_GRAMMAR}"
             )
+    return findings
+
+
+def _check_heartbeat_keys(target: dict, where: str, t_index: int) -> list[str]:
+    """The optional `ingestion_lag`, `success_within` and
+    `max_consecutive_failures` of one `heartbeat` target. *where* names the
+    file, component and check."""
+    prefix = f"{where}: targets[{t_index}]: 'heartbeat' target"
+    findings: list[str] = []
+    for field in ("ingestion_lag", "success_within"):
+        value = target.get(field)
+        if value is None:
+            continue
+        try:
+            parse_duration_seconds(str(value), field)
+        except ValueError:
+            findings.append(
+                f"{prefix} '{field}' value {value!r} is not a valid duration — "
+                f"expected {DURATION_GRAMMAR}"
+            )
+
+    limit = target.get("max_consecutive_failures")
+    if limit is not None and (
+        not isinstance(limit, int) or isinstance(limit, bool) or limit < 0
+    ):
+        findings.append(
+            f"{prefix} 'max_consecutive_failures' must be an integer of at "
+            f"least 0, got {limit!r}"
+        )
     return findings
 
 
