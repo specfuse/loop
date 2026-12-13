@@ -5,7 +5,7 @@ slug: heartbeat-outcome
 branch: feat/FEAT-LOOP-2026-0258-heartbeat-outcome
 roadmap_goal: A scheduled job that keeps failing, hangs, or has not succeeded in too long becomes a monitoring finding with coordinates instead of passing the heartbeat check as healthy, and a slow-ingesting component can widen its own allowance instead of filing false silent-schedule findings.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3754
 planned_cost_usd: 18.50
 ---
