@@ -10,6 +10,8 @@ are missing tests only; the code behaves as the clause says.
 
 ### Clause 4: the milestone description does not link `release_url`
 
+**Tracked as #3749.**
+
 **Criterion (verbatim).** "**Per-repository wording.** The comment and milestone description name
 `release_name` and link `release_url` (with `{version}`/`{tag}` filled) from
 `.specfuse/release.yml`, defaulting to the repository name and its GitHub release page; this
@@ -38,6 +40,8 @@ in the description of both a newly created and a pre-existing `vX.Y.Z` milestone
 
 ### Clause 3: no next milestone when a closed one already has that title
 
+**Tracked as #3750.**
+
 **Criterion (verbatim).** "then, if no `vX.Y.Z` milestone is open, `vX.(Y+1).0` is created."
 
 **Evidence.** With a closed `v0.3.0` and no open release milestone, a run of `0.2.0` exited 0 and
@@ -48,6 +52,8 @@ twice) and `test_existing_closed_next_milestone_is_not_recreated` asserts it.
 milestone or opens a later one, with a test.
 
 ### Clause 6: only the first 100 open milestones are read
+
+**Tracked as #3751.**
 
 **Criterion (verbatim).** "puts it on the lowest-versioned open `vX.Y.Z` milestone (none open: left
 off, said so)"
@@ -60,6 +66,8 @@ limit.
 
 ### Clause 1: no test with a previous release of a higher version
 
+**Tracked as #3752.**
+
 **Criterion (verbatim).** "finds the release commit (`chore(release): X.Y.Z` or `chore(release):
 <name> X.Y.Z (#N)`) and the previous release commit with a different version"
 
@@ -69,6 +77,8 @@ tests passing. The unmodified code takes `0.3.0` as the previous release of `0.2
 **Re-run condition.** A test with a backport-shaped history fails under that substitution.
 
 ### Clause 2: the one-hour limit is not tested with a time-zone offset
+
+**Tracked as #3753.**
 
 **Criterion (verbatim).** "A candidate that is a pull request, still open, closed as other than
 completed, or closed more than an hour after the release commit is skipped with that reason."
