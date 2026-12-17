@@ -214,6 +214,31 @@ def _reproduce_5xx_query(component: str, operation_ids: Sequence[str]) -> str:
     )
 
 
+def _exception_class(row: Mapping[str, object]) -> str:
+    """The row's failure class: its exception type, or the error a JSON payload names.
+
+    A Flutter web app reports browser errors as a `window.onerror` payload
+    serialized as JSON, and that whole blob arrives as the exception type, so
+    the class, the issue title and the signature carried its URL, line and
+    column instead of the error (#3697). A type that parses as a JSON object
+    with a non-empty `error` (else `message`) string uses that string. Any
+    other type is returned unchanged.
+    """
+    exception_type = str(row.get("type") or "UnknownException")
+    if not exception_type.lstrip().startswith("{"):
+        return exception_type
+    try:
+        payload = json.loads(exception_type)
+    except ValueError:
+        return exception_type
+    if isinstance(payload, dict):
+        for key in ("error", "message"):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return exception_type
+
+
 class ErrorLogsAdapter:
     """``TelemetryAdapter`` for the ``error-logs`` check type."""
 
@@ -246,13 +271,13 @@ class ErrorLogsAdapter:
 
     @staticmethod
     def _signature(row: Mapping[str, object]) -> str:
-        exception_type = str(row.get("type") or "UnknownException")
+        exception_type = _exception_class(row)
         return f"{exception_type}:{normalize_message(str(row.get('outerMessage') or ''))}"
 
     def _build_artifact(
         self, row: Mapping[str, object], sample_ids: Sequence[str] = ()
     ) -> FailureArtifact:
-        exception_type = str(row.get("type") or "UnknownException")
+        exception_type = _exception_class(row)
         raw_message = str(row.get("outerMessage") or "")
         failure_signature = f"{exception_type}:{normalize_message(raw_message)}"
         artifact = FailureArtifact(
