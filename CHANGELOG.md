@@ -26,6 +26,10 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- The bug lane reads a headless /fix-bug session's outcome from its marker line (outcome: <word>, or blocked_reason: <word>: ...) before counting outcome words anywhere in its output, so a session that refused and mentioned could_not_proceed in its prose is classified refused instead of could_not_proceed. The headless prompt now asks for that final outcome line, and the escalation for a session that named no single outcome says it named none or several instead of claiming it produced no marker at all. (#3771)
+
 ## [0.37.0+umbrella.0.17.0] - 2026-12-13
 
 ### Fixed

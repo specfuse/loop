@@ -14,8 +14,11 @@ Public contract:
   through the `command` keyword for a project whose skill resolves under a
   different spelling.
 - `classify_outcome(...)` -- given a completed session's result text, returns
-  exactly one member of `OUTCOMES`. Fails closed to `could_not_proceed` on
-  anything it cannot classify.
+  exactly one member of `OUTCOMES`. An outcome stated on a marker line
+  (`outcome: <word>`) wins over outcome words in prose. Fails closed to
+  `could_not_proceed` on anything it cannot classify.
+- `outcome_naming(...)` -- whether that text named `"none"`, `"one"` or
+  `"several"` outcomes, by the same rule (#3771).
 
 This module runs nothing itself: no process spawn, no network, no `gh`, no
 `claude` launch, and no import of its own -- `test_subject_runs_nothing_itself`
@@ -92,25 +95,87 @@ def build_invocation(issue_number, repo, working_dir, model="sonnet", effort="me
         "Run the fix-bug skill in headless mode (mode: headless) against the "
         f"issue named above. {_SAFETY_FLOOR}\n\n"
         "Resolve to exactly one of the closed outcome set: refused, "
-        "could_not_proceed, completed."
+        "could_not_proceed, completed. End your final message with one line "
+        "of the form `outcome: <word>` naming it."
     )
     return argv, prompt
+
+
+#: Line keys whose value is the session's outcome: the line the prompt asks for,
+#: and the RESULT block's `blocked_reason:`, which the skill opens with the
+#: outcome word ("blocked_reason: refused: Step 2 ...").
+_OUTCOME_KEYS = ("outcome", "headless outcome", "headless_outcome", "blocked_reason")
+#: Markdown decoration around a marker line ("**Outcome:** `refused`").
+_DECORATION = " \t>*`-"
+
+
+def _starts_with_outcome(value):
+    """The outcome *value* opens with, as a whole word, or None."""
+    for outcome in OUTCOMES:
+        if value.startswith(outcome):
+            rest = value[len(outcome):]
+            if not rest or not (rest[0].isalnum() or rest[0] == "_"):
+                return outcome
+    return None
+
+
+def _marked_outcomes(result_text):
+    """Outcomes the session stated on a marker line, in order (#3771).
+
+    A marker line is `outcome: <word>` (or another `_OUTCOME_KEYS` key),
+    or a line holding only the word, optionally followed by `: <reason>`.
+    Outcome words elsewhere in prose ("rather than could_not_proceed") are not
+    markers, which is what the bare substring count got wrong.
+    """
+    found = []
+    for raw in result_text.splitlines():
+        line = raw.strip(_DECORATION)
+        lowered = line.lower()
+        label = next((lab for lab in _OUTCOME_KEYS if lowered.startswith(lab)), None)
+        if label is not None:
+            rest = line[len(label):].lstrip(_DECORATION)
+            if rest[:1] in (":", "="):
+                outcome = _starts_with_outcome(rest[1:].strip(_DECORATION))
+                if outcome:
+                    found.append(outcome)
+            continue
+        outcome = _starts_with_outcome(line)
+        if outcome:
+            tail = line[len(outcome):].strip(_DECORATION + ".")
+            if not tail or tail.startswith(":"):
+                found.append(outcome)
+    return found
+
+
+def outcome_naming(result_text):
+    """How many outcomes the session named: `"none"`, `"one"` or `"several"`.
+
+    Marker lines decide when there are any (#3771); otherwise every outcome
+    word anywhere in the output counts, as before.
+    """
+    if not result_text or not result_text.strip():
+        return "none"
+    named = set(_marked_outcomes(result_text)) or {
+        outcome for outcome in OUTCOMES if outcome in result_text
+    }
+    return {0: "none", 1: "one"}.get(len(named), "several")
 
 
 def classify_outcome(result_text):
     """Classify a completed headless session's result text into `OUTCOMES`.
 
-    Fails closed to `could_not_proceed` on empty output, output naming no
-    outcome, or output naming more than one outcome -- never `completed` for
+    An outcome stated on a marker line wins over outcome words in prose
+    (#3771). Fails closed to `could_not_proceed` on empty output, output
+    naming no outcome, or output naming more than one outcome (marker lines
+    that disagree, or several words with no marker) -- never `completed` for
     an unclassifiable result.
     """
-    if not result_text or not result_text.strip():
+    if outcome_naming(result_text) != "one":
         return "could_not_proceed"
-
-    found = [outcome for outcome in OUTCOMES if outcome in result_text]
-    if len(found) != 1:
-        return "could_not_proceed"
-    return found[0]
+    marked = _marked_outcomes(result_text)
+    if marked:
+        return marked[-1]
+    return next(outcome for outcome in OUTCOMES if outcome in result_text)
 
 
 def outcome_was_named(result_text) -> bool:
@@ -131,9 +196,7 @@ def outcome_was_named(result_text) -> bool:
     Read from the same text by the same rule as `classify_outcome`, so the two
     cannot disagree about what "named" means.
     """
-    if not result_text or not result_text.strip():
-        return False
-    return len([outcome for outcome in OUTCOMES if outcome in result_text]) == 1
+    return outcome_naming(result_text) == "one"
 
 
 #: How much of the session's own words to carry. Long enough for a paragraph

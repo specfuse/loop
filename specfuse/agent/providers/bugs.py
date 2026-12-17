@@ -324,20 +324,23 @@ def _fix_bug_stopped_payload(
         )
     else:
         why_not_auto = (
-            "The session produced **no outcome marker at all**, so nothing "
-            "about this issue is established -- `classify_outcome` fails "
-            "closed to `could_not_proceed` for output naming no outcome, "
-            "which covers both a real refusal and a session that never "
-            "started. Its output above is the evidence for which happened. "
-            "Do not read this as `/fix-bug` having judged the issue."
+            "The session did **not name exactly one outcome** -- either none "
+            "at all, or several that disagree -- so nothing about this issue "
+            "is established: `classify_outcome` fails closed to "
+            "`could_not_proceed` for both (#3771). No outcome usually means "
+            "the session never started; several means it ran but its result "
+            "is ambiguous. Its output above is the evidence for which "
+            "happened. Do not read this as `/fix-bug` having judged the issue."
         )
         recommendation = (
-            "Check the runner's own setup before touching this issue -- a "
-            "session that named no outcome usually did not run at all (a "
-            "command that does not resolve, a missing binary, an auth "
-            "failure), and that cause is identical for every issue in the "
-            "queue. Promoting this to a feature on the strength of this "
-            "escalation would be acting on a judgement nobody made."
+            "Read the session's output above first. If it names no outcome, "
+            "check the runner's own setup before touching this issue -- such "
+            "a session usually did not run at all (a command that does not "
+            "resolve, a missing binary, an auth failure), and that cause is "
+            "identical for every issue in the queue. If it names several, "
+            "decide from its account which one it reached. Either way, "
+            "promoting this to a feature on the strength of this escalation "
+            "would be acting on a judgement nobody made."
         )
     return EscalationPayload(
         target_issue=issue_number,
