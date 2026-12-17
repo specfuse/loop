@@ -1131,6 +1131,71 @@ def check_produces_mentioned(feature_dir: Path, gates: list) -> None:
                 )
 
 
+_REMOVAL_VERBS = (
+    "move", "moves", "moved", "rename", "renames", "renamed",
+    "delete", "deletes", "deleted", "remove", "removes", "removed",
+)
+
+
+def _body_removes(path: str, body: str) -> bool:
+    """Whether *body* says the unit moves, renames or deletes *path* (#3767).
+
+    Recognised: the source of a `git mv`, a `git rm` target, a removal verb
+    directly before the path ("moved `a/x` to `b/x`", "delete a/x"), and
+    "<path> no longer exists". The full path only, never its file name: a
+    move keeps the name, so the destination would match too.
+    """
+    quoted = r"[`'\"]?" + re.escape(path) + r"[`'\"]?"
+    end = r"(?![\w/-]|\.\w)"
+    patterns = (
+        r"\bgit[ \t]+mv[ \t]+(?:-\S+[ \t]+)*" + quoted + r"[ \t]+\S",
+        r"\bgit[ \t]+rm[ \t]+(?:\S+[ \t]+)*?" + quoted + end,
+        r"\b(?:" + "|".join(_REMOVAL_VERBS) + r")[ \t]+" + quoted + end,
+        quoted + r"[ \t]+no[ \t]+longer[ \t]+exists\b",
+    )
+    return any(re.search(pat, body, re.IGNORECASE) for pat in patterns)
+
+
+def check_produces_removed(feature_dir: Path, gates: list) -> None:
+    """WARN when a dispatchable WU's `produces:` names a path its body removes.
+
+    `produces:` says "this path exists after the unit". A unit that moves a
+    file and lists the old path is refused before verification with
+    `declared deliverable absent`; one such session restored the old file to
+    satisfy the check, which defeated the move (#3767). Dispatchable means
+    any status but `done` / `abandoned`. WARN-only.
+    """
+    for gate in gates:
+        for entry in gate.get("work_units") or []:
+            wid, wfile = entry.get("id"), entry.get("file")
+            if not wid or not wfile:
+                continue
+            wpath = feature_dir / wfile
+            if not wpath.exists():
+                continue
+            wfm, body = read_frontmatter(wpath)
+            if wfm.get("status") in ("done", "abandoned"):
+                continue
+            produces_raw = wfm.get("produces")
+            if not produces_raw:
+                continue
+            raw_entries = (
+                produces_raw if isinstance(produces_raw, list) else [produces_raw]
+            )
+            for p in raw_entries:
+                p_s = str(p).strip()
+                if not p_s or not _body_removes(p_s, body):
+                    continue
+                print(
+                    f"WARN: {wfile}: {wid} declares produces path {p_s!r}, but "
+                    f"its body moves, renames or deletes it. produces: lists "
+                    f"paths that exist after the unit, so the driver refuses "
+                    f"the attempt with 'declared deliverable absent'. Drop it "
+                    f"from produces: and state the removal as an acceptance "
+                    f"criterion."
+                )
+
+
 # Ceremony-proportionality threshold (docs/methodology.md §6): one fact, one
 # home. Referenced, not redefined, in the draft-feature skill.
 GATE_PROPORTIONALITY_THRESHOLD = 12  # was 8 until #3426
@@ -2368,6 +2433,7 @@ def _lint_impl(feature_dir: Path) -> list[str]:
     errs.extend(check_convergent_wu_wiring(feature_dir, fm, gates))
     check_produces_satisfiability(feature_dir, gates)
     check_produces_mentioned(feature_dir, gates)
+    check_produces_removed(feature_dir, gates)
     lint_gate_proportionality(feature_dir, gates)
     errs.extend(check_produces_shape(feature_dir, gates))
     errs.extend(check_judge_edit_acknowledged(feature_dir, gates))
