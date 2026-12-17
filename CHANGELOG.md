@@ -26,6 +26,10 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+### Added
+
+- specfuse lint WARNs when a work unit's produces: names a path its body moves, renames or deletes (the source of a git mv, a git rm target, "moved/deleted <path>", "<path> no longer exists"): produces: lists paths that exist after the unit, and declaring the old path gets the attempt refused as declared deliverable absent. The authoring-work-units skill's section 13 says the same. (#3767)
+
 ## [0.37.0+umbrella.0.17.0] - 2026-12-13
 
 ### Fixed
