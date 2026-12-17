@@ -3599,6 +3599,12 @@ def _target_is_cwd_repo(target: Path) -> bool:
     return here is not None and here == there
 
 
+# Subject of the commit `_persist_scaffold_sync` writes. `gate_changed_paths`
+# reads it back: paths only such commits changed are the driver's, not a unit's
+# (#3769).
+SCAFFOLD_SYNC_SUBJECT_PREFIX = "chore(loop): sync scaffold to "
+
+
 def _persist_scaffold_sync(installed: str, target: Path | None = None) -> None:
     """After auto_sync overlays a newer scaffold, keep the tree clean for the
     rest of the run. On a non-default branch, commit the scaffold-managed
@@ -3633,7 +3639,7 @@ def _persist_scaffold_sync(installed: str, target: Path | None = None) -> None:
             file=sys.stderr,
         )
         return
-    commit_bookkeeping(sorted(dirty), f"chore(loop): sync scaffold to {installed}")
+    commit_bookkeeping(sorted(dirty), f"{SCAFFOLD_SYNC_SUBJECT_PREFIX}{installed}")
     print(
         f"auto_sync: scaffold upgraded to {installed}; committed "
         f"{len(dirty)} scaffold file(s) on '{branch}'.",
@@ -5003,7 +5009,33 @@ def gate_changed_paths(feature_dir: Path, gate_number: int) -> "list[str] | None
         capture_output=True, text=True, check=False)
     if result.returncode != 0:
         return None
-    return [line for line in result.stdout.splitlines() if line]
+    paths = [line for line in result.stdout.splitlines() if line]
+    sync_only = _scaffold_sync_only_paths(f"{start_sha}..HEAD")
+    return [p for p in paths if p not in sync_only]
+
+
+def _scaffold_sync_only_paths(rev_range: str) -> "set[str]":
+    """Paths in *rev_range* that only the driver's scaffold-sync commits changed.
+
+    The sync commit (`SCAFFOLD_SYNC_SUBJECT_PREFIX`) lays the released scaffold
+    over the tree; it is the driver's edit, not a unit's, so the terminal
+    judge-editing check must not ask an operator to acknowledge it (#3769). A
+    path any other commit also changed stays in the gate's diff. Empty when git
+    fails, so the check falls back to the full diff.
+    """
+    result = subprocess.run(
+        ["git", "log", "--no-renames", "--name-only", "--format=%x00%s", rev_range],
+        capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return set()
+    sync_paths: "set[str]" = set()
+    other_paths: "set[str]" = set()
+    for entry in result.stdout.split("\0")[1:]:
+        subject, _, names = entry.partition("\n")
+        bucket = (sync_paths if subject.startswith(SCAFFOLD_SYNC_SUBJECT_PREFIX)
+                  else other_paths)
+        bucket.update(line for line in names.splitlines() if line)
+    return sync_paths - other_paths
 
 
 def stop_for_terminal_judge_edit(
