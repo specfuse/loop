@@ -26,6 +26,10 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- The bug lane's rules.bugs.max_diff_lines cap no longer counts files the PR base branch's .gitattributes marks linguist-generated (for example **/Migrations/*.Designer.cs linguist-generated=true), so an EF Core migration fix is not declined diff_too_large for its scaffolded snapshot. The attributes are read from origin/<base>, never from the PR, so a fix cannot mark its own files generated; when they cannot be read every file counts, as before. The decline evidence names the generated lines. (#3770)
+
 ## [0.37.0+umbrella.0.17.0] - 2026-12-13
 
 ### Fixed
