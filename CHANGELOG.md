@@ -29,6 +29,7 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 ### Fixed
 
 - The terminal judge-editing stop no longer reports paths that only the driver's own scaffold-sync commit (chore(loop): sync scaffold to X.Y.Z) changed, so a mid-feature driver upgrade no longer blocks the close for an operator acknowledgement of an edit no unit made. A unit that edits the same path before or after the sync is still reported. (#3769)
+- The bug lane reads a headless /fix-bug session's outcome from its marker line (outcome: <word>, or blocked_reason: <word>: ...) before counting outcome words anywhere in its output, so a session that refused and mentioned could_not_proceed in its prose is classified refused instead of could_not_proceed. The headless prompt now asks for that final outcome line, and the escalation for a session that named no single outcome says it named none or several instead of claiming it produced no marker at all. (#3771)
 
 ## [0.37.0+umbrella.0.17.0] - 2026-12-13
 
