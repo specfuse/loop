@@ -26,6 +26,10 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- specfuse monitor's error-logs check uses the error a JSON exception payload names as the failure class: an exception type that parses as a JSON object with a non-empty error (else message) string, such as a Flutter web window.onerror payload, files as that error instead of the whole blob, so the issue title and signature stop carrying the payload's URL, line and column. Findings from such payloads get a new signature once, so each existing issue is followed by one fresh one. (#3697)
+
 ## [0.37.0+umbrella.0.17.0] - 2026-12-13
 
 ### Fixed
