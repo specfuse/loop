@@ -66,6 +66,7 @@ from specfuse.monitor.diagnosis import parse as parse_diagnosis
 from specfuse.monitor.autofix_invoke import (
     build_invocation,
     classify_outcome,
+    outcome_naming,
     outcome_was_named,
     extract_stop_rationale,
 )
@@ -185,6 +186,14 @@ class BugLaneResult:
     #: never started" are different situations with different fixes, and the
     #: escalation asserted the first for 55 issues when the second was true.
     outcome_named: bool = True
+    #: Whether an unnamed outcome was unnamed because the session named
+    #: *several* that disagree, rather than none (#3781). Since #3771
+    #: `outcome_named` is false for both; only "none" can mean the session
+    #: never started. A session that named several ran and read the issue, so
+    #: its stop is about that issue, not the runner, and must not feed the
+    #: run-level breaker. Defaults False so a hand-built result keeps today's
+    #: reading.
+    outcomes_conflicting: bool = False
     #: `(branch, commit_count)` when a stopped run left committed work behind
     #: that no remote has. `None` when the stop really did leave nothing --
     #: the two are not distinguishable from the outcome constant alone, and
@@ -1033,6 +1042,7 @@ def _run_bug_lane(
             unpushed_work=unpushed_work_for_issue(runner, issue_number),
             stop_rationale=extract_stop_rationale(session_output),
             outcome_named=outcome_was_named(session_output),
+            outcomes_conflicting=outcome_naming(session_output) == "several",
             dispatch_profile=_profile
         )
 
