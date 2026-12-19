@@ -219,8 +219,11 @@ def extract_stop_rationale(result_text: str, *, limit: int = STOP_RATIONALE_LIMI
     the operator could not tell which without redoing the analysis by hand.
 
     Prefers an explicit `blocked_reason:` (the RESULT-block field
-    `result-contract.md` defines) and otherwise falls back to the output's
-    tail, which is where a session's closing explanation lands. Returns `""`
+    `result-contract.md` defines), followed by the session's closing report --
+    the prose before its fenced `result` block, where it frames options and a
+    recommendation (#3773). Without a reason field it returns that report
+    alone, and without either it falls back to the output's tail, which is
+    where a session's closing explanation lands. Returns `""`
     rather than guessing when there is nothing usable -- an empty rationale
     is honest; an invented one is worse than none.
     """
@@ -239,7 +242,43 @@ def extract_stop_rationale(result_text: str, *, limit: int = STOP_RATIONALE_LIMI
                     break
                 reason = f"{reason} {continuation.strip()}"
             if reason:
-                return reason[:limit].strip()
+                reason = reason[:limit].strip()
+                report = _closing_report(lines)
+                return f"{reason}\n\n{report}" if report else reason
 
+    report = _closing_report(lines)
+    if report:
+        return report
     tail = [line.strip() for line in lines if line.strip()][-6:]
     return " ".join(tail)[:limit].strip()
+
+
+#: How much of a session's closing report to carry next to its
+#: `blocked_reason` (#3773). A `could_not_proceed` session often ends with the
+#: decision already framed -- options, trade-offs, a recommendation -- and the
+#: one-line reason alone drops all of it.
+CLOSING_REPORT_LIMIT = 1500
+
+
+def _closing_report(lines: list, limit: int = CLOSING_REPORT_LIMIT) -> str:
+    """The prose before the output's last fenced `result` block, or `""`.
+
+    That prose is the session's own report to whoever reads it next; the block
+    after it is the machine-read summary. Line breaks are kept so a numbered
+    list of options stays a list. A report over `limit` keeps its end, cut at a
+    line boundary, because the recommendation is what a report closes with.
+    Without a fenced block there is no telling report from chatter, so nothing
+    is returned and the caller keeps its own fallback.
+    """
+    fence = None
+    for index, line in enumerate(lines):
+        if line.strip().lower() == "```result":
+            fence = index
+    if fence is None:
+        return ""
+    report = "\n".join(lines[:fence]).strip()
+    if len(report) > limit:
+        cut = report[-limit:]
+        newline = cut.find("\n")
+        report = "...\n" + (cut[newline + 1:] if newline != -1 else cut)
+    return report

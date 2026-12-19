@@ -203,12 +203,15 @@ class TheTemplateStopsAssertingARefusal(unittest.TestCase):
         established = _fix_bug_stopped_payload(
             1916, "could_not_proceed", "no repro", outcome_named=True
         )
-        self.assertIn("refusal or precondition check", established.why_not_auto)
+        # #3773: a named `could_not_proceed` has its own wording, no longer
+        # the shared "refusal or precondition check" text.
+        self.assertIn("missing precondition", established.why_not_auto)
 
         unestablished = _fix_bug_stopped_payload(
             1916, "could_not_proceed", "Unknown command: /fix-bug", outcome_named=False
         )
         self.assertNotIn("refusal or precondition check", unestablished.why_not_auto)
+        self.assertNotIn("missing precondition", unestablished.why_not_auto)
         self.assertIn("no outcome", unestablished.why_not_auto.lower())
         self.assertNotIn(
             "promoting rather than forcing", unestablished.recommendation,
