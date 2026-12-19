@@ -358,9 +358,15 @@ def remember_run(
     The run's events are later told apart by timestamp, not by a byte offset:
     `run()` may check out the feature branch, whose `events.jsonl` can be
     longer or shorter than the one the run started on (#3626).
+
+    Paths are made absolute here (#3784). `run()` passes a relative feature
+    folder; a stop record resolved against a later cwd writes the status file
+    into whatever folder that is -- every test run wrote one into the loop
+    checkout's own `.specfuse/` that way.
     """
     global _stop
-    _stop = _Stop(feature, Path(feature_dir), Path(events_path),
+    _stop = _Stop(feature, Path(feature_dir).absolute(),
+                  Path(events_path).absolute(),
                   dt.datetime.now(dt.timezone.utc), load_graph)
 
 
