@@ -547,47 +547,86 @@ def _find_pr_for_issue(runner: Callable, repo: str, issue_number: int) -> Option
     return None
 
 
+def _generated_paths(
+    runner: Callable, working_dir: str, base_ref: Any, paths: list,
+) -> set:
+    """The *paths* the PR's base branch marks `linguist-generated` (#3770).
+
+    Read with `git check-attr --source` from `origin/<base_ref>`, never from
+    the checkout: the checkout is the PR's own tree, and a fix that marks its
+    hand-written file generated must not shrink its own size count. Empty --
+    so every file counts, as before -- when there is no base ref, the ref is
+    not fetched, git is too old for `--source`, or anything else fails.
+    """
+    if not isinstance(base_ref, str) or not base_ref or not paths:
+        return set()
+    try:
+        result = runner(
+            ["git", "-C", working_dir, "check-attr", "-z",
+             f"--source=origin/{base_ref}", "linguist-generated", "--", *paths],
+            check=False,
+        )
+    except Exception:  # noqa: BLE001 - a failed lookup counts every file
+        return set()
+    if getattr(result, "returncode", 1) != 0:
+        return set()
+    fields = (getattr(result, "stdout", "") or "").split("\0")
+    generated = set()
+    for index in range(0, len(fields) - 2, 3):
+        path, _, value = fields[index:index + 3]
+        if value in ("set", "true"):
+            generated.add(path)
+    return generated
+
+
 def _pr_changed_files_and_diff_lines(
     runner: Callable, repo: str, pr_number: int, test_paths=(),
-) -> tuple[list[str], int, int]:
-    """`(changed files, production lines, test lines)` of the PR.
+    working_dir: str = _DEFAULT_WORKING_DIR,
+) -> tuple[list[str], int, int, int]:
+    """`(changed files, production lines, test lines, generated lines)` of the PR.
 
     A line in a file under *test_paths* counts as a test line, not toward
     `rules.bugs.max_diff_lines` (#3731): the lane asks for a red-test-first
-    fix, so the cap must not charge it for the test it asked for.
+    fix, so the cap must not charge it for the test it asked for. Neither
+    does a line in a file the base branch's `.gitattributes` marks
+    `linguist-generated` (#3770), such as an EF Core migration's
+    `.Designer.cs` snapshot.
     """
     result = runner(
-        ["gh", "pr", "view", str(pr_number), "--repo", repo, "--json", "files"],
+        ["gh", "pr", "view", str(pr_number), "--repo", repo,
+         "--json", "files,baseRefName"],
         check=False,
     )
     if getattr(result, "returncode", 1) != 0 or not getattr(result, "stdout", None):
-        return [], 0, 0
+        return [], 0, 0, 0
     try:
         data = json.loads(result.stdout)
     except ValueError:
-        return [], 0, 0
+        return [], 0, 0, 0
     files = data.get("files") if isinstance(data, dict) else None
     if not isinstance(files, list):
-        return [], 0, 0
+        return [], 0, 0, 0
 
-    changed_files: list[str] = []
+    entries = [entry for entry in files if isinstance(entry, dict)]
+    changed_files = [e["path"] for e in entries if isinstance(e.get("path"), str)]
+    generated = _generated_paths(
+        runner, working_dir, data.get("baseRefName"), changed_files)
     diff_lines = 0
     test_lines = 0
-    for entry in files:
-        if not isinstance(entry, dict):
-            continue
+    generated_lines = 0
+    for entry in entries:
         path = entry.get("path")
-        if isinstance(path, str):
-            changed_files.append(path)
         is_test = isinstance(path, str) and bool(select_test_files([path], test_paths))
         for key in ("additions", "deletions"):
             value = entry.get(key)
             if isinstance(value, int) and not isinstance(value, bool):
                 if is_test:
                     test_lines += value
+                elif path in generated:
+                    generated_lines += value
                 else:
                     diff_lines += value
-    return changed_files, diff_lines, test_lines
+    return changed_files, diff_lines, test_lines, generated_lines
 
 
 def _issue_provenance(runner: Callable, repo: str, issue_number: int) -> Optional[dict]:
@@ -746,6 +785,7 @@ def _evidence_for(
     *,
     red_on_base_reason: str = "",
     test_lines: int = 0,
+    generated_lines: int = 0,
 ) -> tuple:
     """Render the measurement behind *reason* as sentences a human can read."""
     if reason == REASON_RED_ON_BASE_UNVERIFIED and red_on_base_reason:
@@ -770,8 +810,11 @@ def _evidence_for(
         return (
             f"Diff is {diff_lines} production lines against a "
             f"`rules.bugs.max_diff_lines` cap of {limits.get('max_diff_lines')}, "
-            f"plus {test_lines} test lines under `rules.bugs.test_paths`, "
-            f"which the cap does not count.",
+            f"plus {test_lines} test lines under `rules.bugs.test_paths`"
+            + (f" and {generated_lines} lines in files the base branch's "
+               f"`.gitattributes` marks `linguist-generated`"
+               if generated_lines else "")
+            + ", which the cap does not count.",
         )
     if reason == REASON_NO_TEST_EVIDENCE:
         paths = ", ".join(f"`{p}`" for p in limits.get("test_paths") or ())
@@ -1015,8 +1058,9 @@ def _run_bug_lane(
         )
 
     limits = bug_lane_limits(policy_path)
-    changed_files, diff_lines, test_lines = _pr_changed_files_and_diff_lines(
-        runner, repo, pr_number, limits["test_paths"])
+    changed_files, diff_lines, test_lines, generated_lines = (
+        _pr_changed_files_and_diff_lines(
+            runner, repo, pr_number, limits["test_paths"], working_dir))
     provenance = _issue_provenance(runner, repo, issue_number)
 
     # Shape first, CI second. Every guardrail below is decidable from the PR
@@ -1036,7 +1080,7 @@ def _run_bug_lane(
             runner, repo, pr_number, shape.reason, working_dir,
             evidence=_evidence_for(
                 shape.reason, changed_files, diff_lines, limits,
-                test_lines=test_lines,
+                test_lines=test_lines, generated_lines=generated_lines,
             ),
             dispatch_profile=_profile,
         )
@@ -1127,6 +1171,7 @@ def _run_bug_lane(
         evidence=_evidence_for(
             decision.reason, changed_files, diff_lines, limits,
             red_on_base_reason=red_on_base_reason, test_lines=test_lines,
+            generated_lines=generated_lines,
         ),
         dispatch_profile=_profile,
     )
