@@ -33,6 +33,10 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 - The bug lane's rules.bugs.max_diff_lines cap no longer counts files the PR base branch's .gitattributes marks linguist-generated (for example **/Migrations/*.Designer.cs linguist-generated=true), so an EF Core migration fix is not declined diff_too_large for its scaffolded snapshot. The attributes are read from origin/<base>, never from the PR, so a fix cannot mark its own files generated; when they cannot be read every file counts, as before. The decline evidence names the generated lines. (#3770)
 - specfuse monitor's error-logs check uses the error a JSON exception payload names as the failure class: an exception type that parses as a JSON object with a non-empty error (else message) string, such as a Flutter web window.onerror payload, files as that error instead of the whole blob, so the issue title and signature stop carrying the payload's URL, line and column. Findings from such payloads get a new signature once, so each existing issue is followed by one fresh one. (#3697)
 
+### Added
+
+- specfuse lint WARNs when a work unit's produces: names a path its body moves, renames or deletes (the source of a git mv, a git rm target, "moved/deleted <path>", "<path> no longer exists"): produces: lists paths that exist after the unit, and declaring the old path gets the attempt refused as declared deliverable absent. The authoring-work-units skill's section 13 says the same. (#3767)
+
 ## [0.37.0+umbrella.0.17.0] - 2026-12-13
 
 ### Fixed

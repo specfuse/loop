@@ -254,6 +254,10 @@ empty, recording `deliverable_missing`; a body-level `test -s` is advisory.
 - Don't hand-copy path folklore into the body: run `specfuse lint <feature-dir>` before
   arming and read `check_produces_satisfiability` (WARN on a path a `done` WU already
   delivered) and `check_produces_boundary` (ERROR on a Do-not-touch collision).
+- List only paths that exist after the unit. A path the unit moves, renames or deletes
+  does not belong in `produces:`: the driver refuses the attempt as `declared deliverable
+  absent`. State the removal as an acceptance criterion instead;
+  `check_produces_removed` WARNs on it (#3767).
 
 *Prevents:* the zero-deliverable and partial-bundle hollow passes the
 no-code-written guard left open (`[FEAT-2026-0020/G2/hollow-pass-presence-gates]`).
