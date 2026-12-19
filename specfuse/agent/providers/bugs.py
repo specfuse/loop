@@ -295,7 +295,10 @@ def _rationale_block(rationale: str) -> str:
             "worth noting -- `/fix-bug`'s contract says the recorded reason "
             "names which criterion fired."
         )
-    return f"\n\nIts own account of why:\n\n> {rationale}"
+    quoted = "\n".join(
+        f"> {line}" if line.strip() else ">" for line in rationale.splitlines()
+    )
+    return f"\n\nIts own account of why:\n\n{quoted}"
 
 
 def _fix_bug_stopped_payload(
@@ -309,18 +312,82 @@ def _fix_bug_stopped_payload(
     `could_not_proceed` and **nothing about a refusal is established** — the
     session may never have started. Defaults True so a caller predating this
     keeps today's text rather than silently getting the weaker claim.
+
+    A named `could_not_proceed` gets its own wording (#3773): it means a
+    precondition was missing -- the environment, a repro that will not reduce
+    to a test, a gate needing a decision, or nothing left to code -- not that
+    the fix is feature-scoped, and the session's closing report usually frames
+    the real decision already. Only `refused` points at promoting.
     """
-    if outcome_named:
+    generic_options = [
+        ("Fix it by hand", "unblocks the issue directly", "costs a human's time"),
+        (
+            "Promote to a feature via /draft-feature",
+            "right call if the fix turned out to be feature-scoped",
+            "slower than a bug fix would have been",
+        ),
+        (
+            "Close the issue",
+            "right call if it is not actionable",
+            "loses whatever the report was pointing at",
+        ),
+    ]
+    options = generic_options
+    decision_needed = (
+        "Whether a human should fix this bug directly, promote it to a "
+        "feature, or close it."
+    )
+    if outcome_named and outcome == OUTCOME_REFUSED:
         why_not_auto = (
-            "`/fix-bug`'s own refusal or precondition check stopped the run "
-            "before a PR existed; the bug lane never reached a guardrail or "
-            "merge decision on this path."
+            "`/fix-bug`'s own refusal check stopped the run before a PR "
+            "existed; the bug lane never reached a guardrail or merge "
+            "decision on this path."
         )
         recommendation = (
             "Read `/fix-bug`'s own reasoning first -- a `refused` outcome "
             "usually means the fix is feature-scoped, which points at "
             "promoting rather than forcing a bug-sized fix. Re-running the "
             "lane unchanged will reach the same outcome."
+        )
+    elif outcome_named:
+        why_not_auto = (
+            "`/fix-bug` stopped on a missing precondition before a PR "
+            "existed -- the environment, a repro that would not reduce to a "
+            "failing test, a gate failure needing a decision, or nothing left "
+            "to code. That is not a judgement that the fix is feature-scoped, "
+            "and the bug lane never reached a guardrail or merge decision on "
+            "this path."
+        )
+        decision_needed = (
+            "What to do about the precondition the session says is missing. "
+            "Its own account above names it and, when it framed options, "
+            "which one it recommends."
+        )
+        options = [
+            (
+                "Act on the session's own recommendation above",
+                "it framed the decision with the issue and the code in front of it",
+                "check the preconditions it lists first; the action may be one "
+                "the bug lane cannot take, such as a production write",
+            ),
+            (
+                "Supply the missing precondition and re-run the lane",
+                "right call when the blocker was environmental or a missing repro",
+                "re-running unchanged reaches the same outcome",
+            ),
+            (
+                "Close the issue",
+                "right call when nothing is left to do, for example the fix is "
+                "already on the default branch",
+                "loses whatever follow-up the report pointed at",
+            ),
+        ]
+        recommendation = (
+            "Read the session's account above first and start from its own "
+            "options. A `could_not_proceed` means a precondition was missing, "
+            "not a verdict on the size of the fix, so promoting the issue to a "
+            "feature is rarely the answer. Re-running the lane unchanged will "
+            "reach the same outcome."
         )
     else:
         why_not_auto = (
@@ -353,24 +420,9 @@ def _fix_bug_stopped_payload(
             f"The bug lane could not fix this issue automatically -- "
             f"`/fix-bug` reported `{outcome}`."
         ),
-        decision_needed=(
-            "Whether a human should fix this bug directly, promote it to a "
-            "feature, or close it."
-        ),
+        decision_needed=decision_needed,
         why_not_auto=why_not_auto,
-        options=[
-            ("Fix it by hand", "unblocks the issue directly", "costs a human's time"),
-            (
-                "Promote to a feature via /draft-feature",
-                "right call if the fix turned out to be feature-scoped",
-                "slower than a bug fix would have been",
-            ),
-            (
-                "Close the issue",
-                "right call if it is not actionable",
-                "loses whatever the report was pointing at",
-            ),
-        ],
+        options=options,
         recommendation=recommendation,
         category="blocked-wu",
     )
