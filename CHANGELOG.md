@@ -26,6 +26,10 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- The terminal judge-editing stop no longer reports paths that only the driver's own scaffold-sync commit (chore(loop): sync scaffold to X.Y.Z) changed, so a mid-feature driver upgrade no longer blocks the close for an operator acknowledgement of an edit no unit made. A unit that edits the same path before or after the sync is still reported. (#3769)
+
 ## [0.37.0+umbrella.0.17.0] - 2026-12-13
 
 ### Fixed
