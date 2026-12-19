@@ -898,11 +898,15 @@ class BugsProvider:
         # from the session's own text (#3343). A `refused` is `/fix-bug`
         # reading the issue and judging it out of scope; three of those say the
         # queue holds three feature-scoped issues, not that anything is broken.
+        # Since #3771 `outcome_named` is also false for a session that named
+        # several outcomes; that one ran, so it is not environmental (#3781).
         return ActionOutcome(
             status=STATUS_ESCALATED,
             detail=f"{detail}{profile_note}",
             escalation=escalation,
-            environmental=not result.outcome_named,
+            environmental=(
+                not result.outcome_named and not result.outcomes_conflicting
+            ),
             spend=spend,
         )
 
