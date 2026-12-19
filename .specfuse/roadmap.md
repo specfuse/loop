@@ -137,6 +137,9 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0256 | Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule | planned | — | [→ detail](#feat-loop-2026-0256) |
 | FEAT-LOOP-2026-0257 | Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age) | planned | — | [→ detail](#feat-loop-2026-0257) |
 | FEAT-LOOP-2026-0258 | Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance | done | `.specfuse/features/FEAT-LOOP-2026-0258-heartbeat-outcome/` | [→ archive](roadmap-archive.md#feat-loop-2026-0258) |
+| FEAT-LOOP-2026-0259 | Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight | planned | — | [→ detail](#feat-loop-2026-0259) |
+| FEAT-LOOP-2026-0260 | Monitor: cap new issues per component per run and roll the overflow into one summary issue | planned | — | [→ detail](#feat-loop-2026-0260) |
+| FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | planned | — | [→ detail](#feat-loop-2026-0261) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -987,6 +990,41 @@ Sequenced after FEAT-LOOP-2026-0256, whose Container Insights queries it reuses.
 **Status: planned.**
 
 **Tracking issue.** #3729
+
+<a id="feat-loop-2026-0259"></a>
+## FEAT-LOOP-2026-0259 — Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight
+
+**Why.** `specfuse-agent`, autofix, diagnose and triage start their sessions as a plain `claude -p --model … --effort …` (`specfuse/agent/invoke.py`, `build_claude_argv`), so the permission mode comes from the invoking user's own Claude Code settings, outside the project. An operator whose interactive default is `bypassPermissions` gets that mode in every scheduled, unattended session. Those sessions read finding and issue bodies that carry attacker-influenceable telemetry text, which is a prompt-injection path to the operator's cloud and GitHub credentials (#3642). Two neighbouring gaps widen it. `rules.bugs.automerge: "off"` stops the lane's own merge but does not bound a `contents: write` token on a default branch with no pull-request rule (#3643). Diagnose and autofix sessions that query Log Analytics themselves bypass the monitor's redaction (#3647). The loop driver already treats skipping permissions as an explicit, audited choice (`unsandboxed: true` plus a rationale); the agent lanes have no equivalent.
+
+**Goal.** Every unattended session launches with an explicit settings profile that the project controls (for example `.specfuse/agent-settings.json`, shipped with a conservative default allowlist) and an explicit permission mode. A run refuses to start, or warns loudly in its summary, when the effective mode is `bypassPermissions` and the policy has not opted in with a recorded rationale. An `agent doctor`/preflight check reads the default branch's merge posture (does it require a PR? can the token edit `.github/workflows`? is the identity a ruleset bypass actor?) and warns when automerge is off but merges are not actually gated. `lifecycles.md` documents running the agent as a dedicated OS user, and the redaction gap until a redacting query helper exists.
+
+**Benefits.** What an unattended session may do is decided in the repository, reviewed like code, and the same on every host, instead of depending on one operator's personal settings file. "Automerge off" means what operators assume it means, or the run says plainly that it does not. Closes the one part of the pipeline the privacy documentation cannot currently describe.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0260"></a>
+## FEAT-LOOP-2026-0260 — Monitor: cap new issues per component per run and roll the overflow into one summary issue
+
+**Why.** `specfuse monitor run` files one issue per new fingerprint with no upper bound. When something splits one failure into many fingerprints, the run files all of them: #3592 filed 339 issues in one hour against one repository, 336 for one component. #3592 fixed that cause (per-message tokens left in the signature), but the next normalisation gap, a new provider or a real incident across many endpoints will do the same (#3593). Past about 100 issues an hour GitHub's secondary rate limit fails `gh issue create`, the filing error holds the watermark, and the next run re-scans a wider window and tries again, so the flood feeds itself. The run summary's `throttled` counter counts comment throttling on existing issues and reported 0 during that run.
+
+**Goal.** A per-component cap on issues created in one run, with a default (for example 10) and an override in `monitoring.yml`. Findings past the cap roll into one deduplicated summary issue per component that later runs update, listing each fingerprint with its title, occurrence count and first-seen time. The run summary reports the overflow (`created 10, rolled up 326`) and the run marks the component degraded or exits non-zero. Rolled-up findings count as recorded, so the watermark advances; a filing error still holds it. Settle #3593's open questions in drafting: the cap's scope, whether a rolled-up fingerprint later gets its own issue, and whether hitting the cap also backs off before GitHub rate-limits the run.
+
+**Benefits.** One normalisation bug costs one summary issue instead of hundreds, and a noisy component cannot bury findings from the others. The run stops feeding GitHub's rate limiter and its own widening re-scan window. Operators see the overflow as a number instead of discovering it in their issue list.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0261"></a>
+## FEAT-LOOP-2026-0261 — Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks
+
+**Why.** The terminal judge's prompt (`render_judge_prompt` in `specfuse/loop/judge.py`) tells it to re-run every oracle a criterion names and to treat a criterion it could not verify as `not_met`. That is right for oracles the judge can run, but a live `feature_oracle` with `oracle_env: macos_local` or `linux_docker` needs a local host, containers or listeners that the judge's sandboxed session cannot see. The judge then reads a connection failure as a failed criterion and lowers a met close, even though the driver's own `feature_oracle` gate passed on the same tree minutes earlier (#3768: driver `feature_oracle PASS`, judge `not_met` on `curl` returning 000, the operator's hand re-run 10 passed). A feature with a live local oracle cannot pass a judged close; the only way out is `judge_disabled`, which removes the judge for every criterion. #3684 is another case of the judge failing criteria it has no access to.
+
+**Goal.** The judge bundle carries the driver's own gate results for the judged tree: command, exit code and the tree SHA they ran on. When a criterion's oracle is the gate's `feature_oracle`, that oracle declares an `oracle_env` the judge session does not have, and the driver's run passed on the same tree the judge is grading, the prompt tells the judge to take that recorded pass as the oracle's evidence instead of re-running it, and to say so in its answer. Everything else is unchanged: oracles the judge can run are still re-run, a recorded pass from a different tree is still only a claim, and a `feature_oracle` the driver ran and failed is still `not_met`. The judged event records which criteria were settled by the driver's record, so a later review can tell them apart. Settle in drafting: how the judge learns which environments its session has, and whether the same rule should cover the other driver gates.
+
+**Benefits.** A feature whose acceptance test needs a live local stack can pass a judged close without `judge_disabled`, so the judge stays on for the criteria it can check. The judge stops filing follow-ups for work that is already done. The trust it gives up is narrow and recorded: one oracle, one environment the judge cannot enter, a pass on the exact tree, and a trace in the event log.
+
+**Tracking issue.** #3768
+
+**Status: planned.**
 
 ## Notes
 
