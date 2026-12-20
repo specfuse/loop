@@ -35,6 +35,7 @@ import tempfile
 import re
 import time
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from specfuse.loop.agent_policy import (
@@ -60,6 +61,7 @@ from specfuse.loop.bug_lane_state import GitHubMergeCapState, record_merge
 from specfuse.loop.labels import provision_labels
 from specfuse.loop.loop import parse_claude_json_output
 from specfuse.loop.red_on_base import probe_red_on_base, select_test_files
+from specfuse.loop.scratch import scratch_root as _scratch_root
 from specfuse.loop.triage import parse_marker
 from specfuse.monitor.diagnosis import DiagnosisParseError
 from specfuse.monitor.diagnosis import parse as parse_diagnosis
@@ -386,6 +388,15 @@ def pr_ci_conclusion(
         if clock() - started >= deadline_seconds:
             return "pending"
         sleep(poll_seconds)
+
+
+def red_on_base_worktree_root(cwd: "Path | None" = None) -> str:
+    """Where the red-on-base checkout goes: the repository's own
+    ``<git-common-dir>/specfuse-tmp``, not the system temp dir every agent in
+    a sandbox shares (#3789). The system temp dir only outside a repository,
+    where the checkout cannot be made anyway."""
+    root = _scratch_root(cwd if cwd is not None else Path.cwd())
+    return str(root) if root is not None else tempfile.gettempdir()
 
 
 def add_guardrail_label(
@@ -1126,7 +1137,7 @@ def _run_bug_lane(
             head_sha=head_sha,
             test_files=select_test_files(changed_files, limits["test_paths"]),
             command_template=resolve_red_on_base_command(policy_path),
-            worktree_root=tempfile.gettempdir(),
+            worktree_root=red_on_base_worktree_root(),
         )
         red_on_base, red_on_base_reason = probe.verdict, probe.reason
 

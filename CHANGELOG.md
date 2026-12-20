@@ -35,6 +35,7 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 - The bug lane's escalation for a headless /fix-bug session that ends could_not_proceed has its own wording, options and recommendation instead of the refused text that pointed at promoting to a feature, and it quotes the session's closing report (the prose before its result block, where it frames options and a recommendation) next to its blocked_reason (#3773)
 - The bugs provider no longer counts a headless /fix-bug session that named several conflicting outcomes as an environmental stop, so such sessions cannot trip the run-level breaker; only a session that named no outcome still counts (#3781)
 - A run's stop record keeps absolute paths, so a stop reported after the working directory changed no longer writes work/STATUS.json into another folder; the test suite no longer leaves a FEAT-2026-9601 STATUS.json or an .agent.lock in the checkout's own .specfuse/, and scripts/smoke-test.sh now fails if any gate writes under it (#3784)
+- The bug lane's red-on-base checkout now lives under the repository's own `<git-common-dir>/specfuse-tmp/` instead of the system temp dir every agent in a sandbox shares, claimed under an owner lock so the next probe removes a killed probe's checkout (#3789)
 
 ### Added
 
