@@ -73,6 +73,9 @@ clearly feature-scoped (multi-file refactor, new capability, redesign).
   provided one), proposed fix shape (if author proposed one).
 - If the issue has no clear repro: surface "no repro — need
   reproduction steps before I can write a falsifiable test" and stop.
+- If the issue is already assigned to someone other than you (`gh issue
+  view <issue-number> --json assignees`), warn the user, naming them, so two
+  people do not fix the same bug. Warn, do not stop: the user decides (#3703).
 
 ### 2. Triage — bug or feature?
 
