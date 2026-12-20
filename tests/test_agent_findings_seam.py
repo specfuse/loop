@@ -15,6 +15,7 @@ performs no `gh` call at all.
 from __future__ import annotations
 
 import sys
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -259,16 +260,24 @@ class TestMonitoringConfigFlag(unittest.TestCase):
                 specfuse_dir.mkdir()
                 features_root = specfuse_dir / "features"
                 features_root.mkdir()
-                agent_main(
-                    [
-                        "--repo",
-                        "acme/widget",
-                        "--policy",
-                        str(specfuse_dir / "agent-policy.yml"),
-                        "--features-root",
-                        str(features_root),
-                    ]
-                )
+                # `main` takes its lock under the relative `.specfuse`, so it
+                # runs from the temporary folder: from the repo's own folder
+                # it wrote `.specfuse/.agent.lock` into the checkout (#3784).
+                cwd = os.getcwd()
+                os.chdir(tmp)
+                try:
+                    agent_main(
+                        [
+                            "--repo",
+                            "acme/widget",
+                            "--policy",
+                            str(specfuse_dir / "agent-policy.yml"),
+                            "--features-root",
+                            str(features_root),
+                        ]
+                    )
+                finally:
+                    os.chdir(cwd)
         finally:
             run_module.default_providers = original
 

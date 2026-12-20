@@ -54,12 +54,29 @@ echo "==> [scaffold] Dry-running the loop driver"
 # own stdin, so a gate that inherits it can drain the list: the tests gate did,
 # the loop ended after it, and every later gate went unrun, CI included.
 
+# Nothing the gates run may write under the repo's own .specfuse/ (#3784): a
+# test that does leaks state into the checkout that coordinators then read as
+# a real run. The marker's mtime is the line; __pycache__ is the interpreter's.
+specfuse_marker="$(mktemp)"
+trap 'rm -f "$specfuse_marker"' EXIT
+
 while IFS=$'\t' read -r gate command; do
   [ -n "$gate" ] || continue
   echo "==> [gate: $gate] ${command%% *}"
   # shellcheck disable=SC2086  # commands are declared, not user input
   eval "${command/#python3 /$PYTHON }" </dev/null
 done < <("$PYTHON" -m specfuse.loop.gate_commands .specfuse/verification.yml)
+
+leaked=""
+if [ -d .specfuse ]; then
+  leaked="$(find .specfuse -type f -newer "$specfuse_marker" -not -path '*/__pycache__/*' | sort)"
+fi
+if [ -n "$leaked" ]; then
+  echo "ERROR: the gates wrote under the repo's own .specfuse/ (#3784):" >&2
+  echo "$leaked" | sed 's/^/  /' >&2
+  echo "A test must write only inside its own temporary folder." >&2
+  exit 1
+fi
 
 echo
 echo "smoke test: OK"

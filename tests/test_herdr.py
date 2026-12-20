@@ -184,6 +184,9 @@ class ProgressHooksTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.feature_dir = Path(tmp.name)
+        # A stop record another test's direct `run()` left behind would
+        # otherwise be the one these stops write to (#3784).
+        progress.forget_run()
         self.addCleanup(progress.end_run)
         self.addCleanup(progress.forget_run)
 
