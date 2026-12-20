@@ -187,6 +187,9 @@ NON_JUDGE_MODULES = {
     "replay_spin.py": "read-only diagnostic; re-parses recorded attempt notes "
         "to report what the current parser would have said, and grants no verdict",
     "scaffold.py": "writes scaffold files into a target project",
+    "scratch.py": "per-repository scratch folders and their sweep (#3789); "
+        "a failed claim leaves red-on-base unverified, which declines, so "
+        "it grants no verdict",
 }
 
 # Package data is what a target project receives, so a work unit editing a

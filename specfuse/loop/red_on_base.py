@@ -47,16 +47,20 @@ from __future__ import annotations
 
 import contextlib
 import shlex
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
+
+from . import scratch as _scratch
 
 
 #: POSIX reserves these for the shell's own failure to run the command: 126 is
 #: "found but not executable", 127 is "not found". Neither says anything about
 #: the test, so neither may be read as a verdict on it (#3403).
 _COULD_NOT_EXECUTE = frozenset({126, 127})
+
+#: The name prefix of the scratch folder each probe claims (#3789).
+SCRATCH_PREFIX = "red-on-base"
 
 #: How much of git's stderr a reason carries -- enough to name the failure,
 #: short enough to sit on one line of an escalation.
@@ -170,8 +174,31 @@ def probe_red_on_base(
         return _unverified("base_sha_lookup_failed")
     if head_sha is not None and not str(head_sha).strip():
         return _unverified("head_sha_lookup_failed")
-    root = Path(str(worktree_root)) / f"red-on-base-{uuid.uuid4().hex[:12]}"
 
+    # #3789: the checkout lives in a folder claimed under an owner lock, so a
+    # killed probe's leftovers are removed by the next one -- and never a
+    # folder a live probe still holds.
+    parent = Path(str(worktree_root))
+    if _scratch.sweep(parent, SCRATCH_PREFIX):
+        with contextlib.suppress(Exception):
+            runner(["git", "worktree", "prune"], check=False)
+    try:
+        holder = _scratch.claim(parent, SCRATCH_PREFIX)
+    except OSError as exc:
+        return _unverified(f"scratch_failed: {exc}")
+    try:
+        return _probe_at(
+            holder.path / "tree", runner, base_sha=base_sha, head_sha=head_sha,
+            files=files, command_template=command_template)
+    finally:
+        holder.release()
+
+
+def _probe_at(
+    root: Path, runner: Callable, *, base_sha: str, head_sha: Optional[str],
+    files: list, command_template: str,
+) -> RedOnBaseProbe:
+    """Check out *base_sha* at *root*, run the command there, remove it."""
     try:
         # #3416: `base_sha` is the base branch's tip on GitHub *now*. A PR
         # merged there during the run moves it past the local `origin/main`,
