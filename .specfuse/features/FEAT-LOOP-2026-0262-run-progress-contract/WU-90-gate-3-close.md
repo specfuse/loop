@@ -18,8 +18,8 @@ substantive units before it and updates `depends_on`.
 **Acceptance criteria.**
 
 1. `RETROSPECTIVE.md` carries a `## Gate 3` section recording what gate 3 proved, per
-   criterion, and whether handoff item 7 (Herdr state without a TTY) was built or dropped,
-   with the hub's answer on `hc label` as the reason.
+   criterion, and how handoff item 7 (Herdr state without a TTY) shipped: a driver
+   relaunch through `hc run`, or a documented `hc run` command, and why.
 2. That section includes a `## Cost analysis` heading, reconciled against `planned_cost_usd`
    and `events.jsonl`.
 3. The deferred-verification list names every criterion not verified in-loop, or the explicit

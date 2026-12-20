@@ -63,9 +63,16 @@ rest; 5–8 are those recommendations, applied.
 3. **Report only.** No gate, arm, close or merge verdict reads anything this feature writes,
    and `progress.py`'s rule stands. Existing STATUS.json fields and event payloads keep their
    meaning; only fields are added.
-4. **Herdr without a TTY goes through `hc`.** `hc label <terminal> k=v` exists. Whether a
-   label can carry the tab's blocked/done state is confirmed with the hub before gate 3 is
-   drafted; if it cannot, the item is dropped and the reason recorded in gate 3's close.
+4. **Herdr without a TTY goes through `hc run`** *(hub answer, 2026-12-19).* `hc label`
+   cannot carry a state: labels only place a terminal, and state comes only from OSC 7501
+   written to a program's own terminal. The hub probed the alternative from an agent shell
+   with no TTY and `HC_TERMINAL_ID` set: `hc run --bg --rm --name <n> -- <program>` gave the
+   program its own terminal under the calling one, Herdr took its blocked state and notified
+   the parent. So when `HC_TERMINAL_ID` is set and there is no TTY, the driver relaunches
+   itself via `hc run --bg --name <feature> [--outlive-parent] -- specfuse run ...`, or
+   gate 3 documents that command instead; either way `herdr.py`'s existing TTY path does the
+   rest. Gate 3's `plan-next` picks between relaunch and documentation. Unverified: whether
+   the parent tab's dot rolls up a sub-terminal's blocked state.
 5. **`run_id` is a new, opaque STATUS.json field** *(recommendation applied).* No run-level
    correlation exists today: events carry the feature or unit ID, and
    `.specfuse/rules/correlation-ids.md` defines features and tasks only, so the earlier
@@ -170,8 +177,8 @@ gates:
   `agent-policy.yml` (unit started, unit completed, retry, gate reached, unit blocked, stop;
   argument list, `SPECFUSE_*` environment, timeout, never fails or slows a run, bursts
   coalesced); `specfuse-loop --watch --json`, one JSON line per status change; Herdr state
-  without a TTY through `hc` (decision 4). **Uncertain:** the hub's answer on `hc label`
-  decides whether item 7 is built or dropped.
+  without a TTY through `hc run` (decision 4). **Uncertain:** relaunch versus documented
+  command, and whether the parent tab rolls up a sub-terminal's blocked state.
 - LEARNINGS `[FEAT-LOOP-2026-0250/T04]`: a unit that edits `docs/*.md` refreshes its packaged
   copy under `specfuse/loop/data/docs/` in the same unit (`scripts/sync-scaffold.sh`).
 - LEARNINGS `[FEAT-LOOP-2026-0251/T04]`: a unit that adds driver output runs every test module
