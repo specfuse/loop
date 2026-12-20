@@ -31,7 +31,7 @@ def _default_runner(repo: str) -> list:
             "--repo", repo,
             "--label", FEATURE_LABEL,
             "--state", "open",
-            "--json", "number,title,labels,url,body",
+            "--json", "number,title,labels,url,body,assignees",
         ],
         capture_output=True,
         text=True,
@@ -89,6 +89,9 @@ def list_features(repo: str, runner: Any = None, repo_root: Any = None) -> list:
             "url": issue.get("url", ""),
             "number": issue.get("number"),
             "body": issue.get("body", ""),
+            "assignees": [
+                a.get("login", "") for a in issue.get("assignees") or [] if a.get("login")
+            ],
         })
 
     return candidates

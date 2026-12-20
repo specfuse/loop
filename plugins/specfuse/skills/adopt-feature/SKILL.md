@@ -90,11 +90,14 @@ top 5; if fewer than 2 exist, present whatever is available.
 Render a markdown table:
 
 ```
-| # | feature_id     | title   | initiative | type   | autonomy | url   |
-|---|----------------|---------|------------|--------|----------|-------|
-| 1 | FEAT-YYYY-NNNN | <title> | <init>     | <type> | <auto>   | <url> |
+| # | feature_id     | title   | initiative | type   | autonomy | assigned  | url   |
+|---|----------------|---------|------------|--------|----------|-----------|-------|
+| 1 | FEAT-YYYY-NNNN | <title> | <init>     | <type> | <auto>   | <logins>  | <url> |
 ...
 ```
+
+`assigned` lists the candidate's `assignees` logins, or `—` when it has none, so
+an issue someone already took is visible before the pick.
 
 Then prompt:
 
@@ -119,6 +122,10 @@ python3 -m specfuse.loop.adopt_feature <repo> <issue-number>
 where `<issue-number>` is the GitHub issue `number` from the picked candidate row
 (not the display index `#`). Print the script's stdout verbatim — one line: the
 created folder path.
+
+If the issue is already assigned to someone other than you, the script prints a
+`WARNING:` line naming them on stderr and adopts anyway (exit 0). Show that line
+verbatim and suggest checking with them; it does not stop the adoption (#3703).
 
 If the script exits non-zero (folder already exists, issue not found, network error),
 print stderr verbatim and stop without further writes.

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -213,8 +214,31 @@ def adopt_feature(candidate: dict, root: Path) -> Path:
     return folder
 
 
-def main(_runner=None, _root=None) -> None:
-    """CLI: adopt_feature.py <repo> <issue-number>"""
+def _gh_viewer() -> "str | None":
+    """The login gh is authenticated as, or None when gh cannot say."""
+    try:
+        done = subprocess.run(
+            ["gh", "api", "user", "--jq", ".login"],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    login = done.stdout.strip()
+    return login if done.returncode == 0 and login else None
+
+
+def assigned_elsewhere(assignees: list, viewer: "str | None") -> list:
+    """The assignees who are not *viewer*; all of them when *viewer* is unknown."""
+    return [a for a in assignees if a != viewer]
+
+
+def main(_runner=None, _root=None, _viewer=None) -> None:
+    """CLI: adopt_feature.py <repo> <issue-number>
+
+    An issue already assigned to someone other than the user running this is
+    adopted anyway, with a warning naming them on stderr (#3703 point 5): two
+    people adopting the same issue should find out, not be stopped.
+    """
     import argparse
 
     parser = argparse.ArgumentParser(
@@ -234,7 +258,19 @@ def main(_runner=None, _root=None) -> None:
         )
         sys.exit(1)
 
-    folder = adopt_feature(matched[0], root=root)
+    picked = matched[0]
+    assignees = picked.get("assignees") or []
+    if assignees:
+        others = assigned_elsewhere(assignees, (_viewer or _gh_viewer)())
+        if others:
+            print(
+                f"WARNING: issue #{parsed.issue_number} is already assigned to "
+                f"{', '.join(others)}; check with them before working on it. "
+                "Adopting anyway.",
+                file=sys.stderr,
+            )
+
+    folder = adopt_feature(picked, root=root)
     print(folder)
 
 
