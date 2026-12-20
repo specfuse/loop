@@ -40,6 +40,7 @@ Swap those; everything else is portable.
 from __future__ import annotations
 
 import argparse
+import atexit
 import concurrent.futures
 import contextlib
 import datetime as dt
@@ -74,6 +75,7 @@ from . import herdr as _herdr
 from . import progress as _progress
 from . import ids as _ids
 from . import scaffold as _scaffold
+from . import scratch as _scratch
 from .changelog import ENTRY_CLASSES
 from .closing_requirements import (
     CHANGELOG_PATH,
@@ -7615,7 +7617,7 @@ def _run_gate(
         # Gate commands run the project's own suite; the driver's pin
         # marker must not leak into them. See
         # `child_env_without_pin_marker` for the failure this prevents.
-        env=child_env_without_pin_marker(),
+        env=gate_child_env(child_env_without_pin_marker()),  # TMPDIR: #3789
         **popen_kwargs, **spawn_kwargs,
     )
     try:
@@ -14228,6 +14230,7 @@ def run(
             return 1
         require_git_ready()
         sweep_session_worktrees()
+        claim_gate_tmpdir()
         # --prepare / --prepare-only: create the feature branch + commit the
         # folder up front so the guards below pass (the do-it-for-me path
         # draft-feature can't take). --prepare-only stops after, so you can
@@ -16923,6 +16926,68 @@ def child_env_without_pin_marker() -> dict:
     """
     env = dict(os.environ)
     env.pop(PINNED_BUILD_ENV_VAR, None)
+    return env
+
+
+#: The name prefix of a run's gate temp folder under the scratch root (#3789).
+GATE_TMP_PREFIX = "run"
+#: This run's gate temp folder, claimed by `claim_gate_tmpdir`.
+_gate_tmp: "_scratch.ScratchDir | None" = None
+
+
+def claim_gate_tmpdir(main: "Path | None" = None) -> "Path | None":
+    """Claim this run's gate temp folder and return it, or None outside a
+    repository (#3789).
+
+    Gate commands run the project's own tools, and whatever they write to
+    `TMPDIR` landed in the system temp dir, which every agent in a sandbox
+    shares. They get `<git-common-dir>/specfuse-tmp/run-<pid>-<id>/` instead,
+    held under an owner lock and removed when this process exits. A killed
+    run's folder is swept here by the next run.
+    """
+    global _gate_tmp
+    if _gate_tmp is not None:
+        return _gate_tmp.path
+    root = _scratch.scratch_root(main if main is not None else Path.cwd())
+    if root is None:
+        return None
+    _scratch.sweep(root, GATE_TMP_PREFIX)
+    try:
+        _gate_tmp = _scratch.claim(root, GATE_TMP_PREFIX)
+    except OSError:
+        return None
+    atexit.register(_release_gate_tmpdir)
+    return _gate_tmp.path
+
+
+def _release_gate_tmpdir() -> None:
+    """Remove this run's gate temp folder, if one was claimed."""
+    global _gate_tmp
+    held, _gate_tmp = _gate_tmp, None
+    if held is not None:
+        held.release()
+
+
+def gate_child_env(env: dict) -> dict:
+    """*env* (`child_env_without_pin_marker()` at the gate runner) plus this
+    run's temp folder, for a gate command (#3789).
+
+    `TMPDIR` (and `TEMP`/`TMP` on Windows) point into the claimed folder.
+    That folder is inside the repository's git dir, so
+    `GIT_CEILING_DIRECTORIES` stops git's upward search at the scratch root:
+    a test that makes a temporary directory and expects it to be outside any
+    repository still finds none.
+    """
+    env = dict(env)
+    if _gate_tmp is None:
+        return env
+    tmp = str(_gate_tmp.path)
+    env["TMPDIR"] = tmp
+    if sys.platform == "win32":
+        env["TEMP"] = env["TMP"] = tmp
+    ceilings = [c for c in env.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep) if c]
+    env["GIT_CEILING_DIRECTORIES"] = os.pathsep.join(
+        [*ceilings, str(_gate_tmp.path.parent)])
     return env
 
 
