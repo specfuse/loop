@@ -27,6 +27,7 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
+from typing import Callable
 
 from . import _filelock
 
@@ -62,11 +63,16 @@ class ScratchDir:
         self.path = path
         self._lock = lock
 
-    def release(self) -> None:
-        """Drop the lock, then the folder and everything in it."""
+    def unlock(self) -> None:
+        """Drop the lock and keep the folder: what is left in it is the next
+        sweep's to judge."""
         if self._lock is not None:
             self._lock.close()
             self._lock = None
+
+    def release(self) -> None:
+        """Drop the lock, then the folder and everything in it."""
+        self.unlock()
         shutil.rmtree(self.path, ignore_errors=True)
 
 
@@ -79,12 +85,22 @@ def claim(root: "Path | str", prefix: str) -> ScratchDir:
     return ScratchDir(path, _filelock.acquire_tree_lock(path, OWNER_LOCK))
 
 
-def sweep(root: "Path | str", prefix: str, *, now: "float | None" = None) -> "list[Path]":
+def _remove_tree(path: Path) -> bool:
+    shutil.rmtree(path, ignore_errors=True)
+    return not path.exists()
+
+
+def sweep(
+    root: "Path | str", prefix: str, *, now: "float | None" = None,
+    remove: "Callable[[Path], bool]" = _remove_tree,
+) -> "list[Path]":
     """Remove the ``<prefix>-*`` folders under *root* whose owner is gone.
 
     A folder whose owner lock is held belongs to a live process and is left
-    alone, as is one younger than a minute. Returns the folders removed. A
-    worktree inside a removed folder stays registered until the caller runs
+    alone, as is one younger than a minute. *remove* does the removing and
+    says whether it did; a caller whose folders can hold work worth keeping
+    passes one that leaves those. Returns the folders removed. A worktree
+    inside a removed folder stays registered until the caller runs
     ``git worktree prune``.
     """
     root = Path(root)
@@ -103,7 +119,6 @@ def sweep(root: "Path | str", prefix: str, *, now: "float | None" = None) -> "li
             continue
         with contextlib.suppress(OSError):
             lock.close()
-        shutil.rmtree(path, ignore_errors=True)
-        if not path.exists():
+        if remove(path):
             removed.append(path)
     return removed

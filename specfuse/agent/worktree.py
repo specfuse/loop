@@ -65,6 +65,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator, List, Optional
 
+from specfuse.loop import scratch as _scratch
+
+#: The name prefix of the scratch folder each item's worktree lives in (#3789).
+ITEM_SCRATCH_PREFIX = "specfuse-agent"
+
 
 def _default_runner(argv: list, check: bool = False):
     return subprocess.run(argv, check=check, capture_output=True, text=True)
@@ -333,7 +338,17 @@ def item_worktree(
 
     slug = ref_slug(item_id)
     branch = f"{ITEM_BRANCH_PREFIX}{slug}"
-    holder = Path(tempfile.mkdtemp(prefix="specfuse-agent-", dir=parent_dir))
+    # #3789: under the repository's own `<git-common-dir>/specfuse-tmp/`,
+    # held under an owner lock for the item's lifetime, so a killed run's tree
+    # is the next run's to sweep -- not the system temp dir every agent in a
+    # sandbox shares. An explicit *parent_dir* keeps the caller's choice.
+    claimed = None
+    root = _scratch.scratch_root(Path.cwd()) if parent_dir is None else None
+    if root is not None:
+        claimed = _scratch.claim(root, ITEM_SCRATCH_PREFIX)
+        holder = claimed.path
+    else:
+        holder = Path(tempfile.mkdtemp(prefix=f"{ITEM_SCRATCH_PREFIX}-", dir=parent_dir))
     path = holder / slug
 
     code, _, err = _git(
@@ -349,6 +364,8 @@ def item_worktree(
             runner, ["git", "worktree", "add", "-b", retry_branch, str(path), base]
         )
         if retry_code != 0:
+            if claimed is not None:
+                claimed.unlock()
             shutil.rmtree(holder, ignore_errors=True)
             raise ItemWorktreeError(
                 f"could not create a working tree for {item_id} at {path} — "
@@ -371,7 +388,63 @@ def item_worktree(
     try:
         yield handle
     finally:
-        _retire(handle, holder, runner=runner, say=_say)
+        try:
+            _retire(handle, holder, runner=runner, say=_say)
+        finally:
+            if claimed is not None:
+                claimed.unlock()
+
+
+def sweep_item_worktrees(
+    runner: Callable = _default_runner,
+    report: Optional[Callable[[str], None]] = None,
+    *,
+    root: "Path | None" = None,
+    now: "float | None" = None,
+) -> List[Path]:
+    """Remove the item worktrees a killed run left behind (#3789).
+
+    Only `specfuse-agent-*` folders under the repository's scratch root whose
+    owner lock is free are considered. A tree with uncommitted edits, or one
+    whose status cannot be read, is left where it is with a note saying so --
+    the same rule `item_worktree` applies to its own retirement: a stale
+    directory is recoverable and a deleted fix is not. Committed work is safe
+    to remove with its tree: it stays on its branch. Returns the folders
+    removed.
+    """
+
+    def _say(message: str) -> None:
+        if report is not None:
+            report(message)
+
+    root = root if root is not None else _scratch.scratch_root(Path.cwd())
+    if root is None:
+        return []
+
+    def remove(holder: Path) -> bool:
+        for tree in sorted(p for p in holder.iterdir() if p.is_dir()):
+            code, out, err = _git(runner, ["git", "-C", str(tree), "status", "--porcelain"])
+            if code != 0 or out:
+                why = "holds uncommitted edits" if code == 0 else (
+                    f"its status could not be read ({err or 'git status failed'})")
+                _say(f"left a stale item worktree in place: {tree} {why} — "
+                     "recover it, then remove it by hand")
+                return False
+            code, _, err = _git(runner, ["git", "worktree", "remove", "--force", str(tree)])
+            if code != 0:
+                _say(f"could not remove stale item worktree {tree}: "
+                     f"{err or 'git worktree remove failed'}")
+                return False
+        shutil.rmtree(holder, ignore_errors=True)
+        if holder.exists():
+            return False
+        _say(f"removed stale item worktree folder {holder}")
+        return True
+
+    removed = _scratch.sweep(root, ITEM_SCRATCH_PREFIX, now=now, remove=remove)
+    if removed:
+        _git(runner, ["git", "worktree", "prune"])
+    return removed
 
 
 def _retire(

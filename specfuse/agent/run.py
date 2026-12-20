@@ -856,6 +856,9 @@ def run_agent(
                 )
             if paths:
                 return _refuse_dirty_tree(_dirty_tree_reason(paths), report)
+            # #3789: the agent lock is held, so any unlocked item folder is a
+            # killed run's; sweep it before this run adds its own.
+            worktree.sweep_item_worktrees(report=report)
             base_commit = worktree.head_commit()
             if base_commit is None:
                 return _refuse_dirty_tree(
