@@ -120,6 +120,35 @@ class GateChangedPathsTest(unittest.TestCase):
 
         self.assertIn(RULES, loop.gate_changed_paths(self.fdir, 1))
 
+    def test_a_stale_local_integration_branch_is_not_the_measure(self):
+        # #3780: the branch was cut from origin/main in a worktree, and the
+        # local `main` ref was never moved forward. Main's merged work is not
+        # the gate's own even though the local ref has not seen it.
+        behind = _git(self.root, "rev-parse", "HEAD")
+        _commit(self.root, RULES, "another PR\n", "other PR on main")
+        _git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        _git(self.root, "checkout", "-q", "-b", "feat/x", "origin/main")
+        _git(self.root, "branch", "-f", "main", behind)
+        _commit(self.root, "docs/x.md", "doc\n", "unit work")
+
+        paths = loop.gate_changed_paths(self.fdir, 1)
+
+        self.assertIn("docs/x.md", paths)
+        self.assertNotIn(RULES, paths)
+
+    def test_a_local_integration_branch_ahead_of_its_remote_still_counts(self):
+        # A local `main` with commits origin has not seen yet is the newer
+        # measure; the remote-tracking ref must not pull the base back.
+        _git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        _commit(self.root, RULES, "another PR\n", "other PR on local main")
+        _git(self.root, "checkout", "-q", "-b", "feat/x")
+        _commit(self.root, "docs/x.md", "doc\n", "unit work")
+
+        paths = loop.gate_changed_paths(self.fdir, 1)
+
+        self.assertIn("docs/x.md", paths)
+        self.assertNotIn(RULES, paths)
+
 
 if __name__ == "__main__":
     unittest.main()
