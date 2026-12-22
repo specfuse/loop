@@ -15,7 +15,10 @@ transport. No test reaches Azure; clause 6 is the one live step.
 
 1. **Check type and dispatch.** `resource-pressure` is in `lint_monitoring.CHECK_TYPES`, the Azure
    provider has a `ResourcePressureAdapter` the monitor CLI dispatches to, and each target is a
-   `{namespace, name}` workload. The adapter runs one query per check run.
+   `{namespace, name}` workload. The adapter runs one query per check run. A target matches pods
+   whose `ControllerName` is `name`, or whose `ControllerKind` is `ReplicaSet` and whose
+   `ControllerName` is `name-<hash>` (a Deployment's pods); `api` does not match `api-worker-<hash>`
+   or another namespace.
 2. **`oom-killed`.** A container of the target workload whose last termination reason is
    `OOMKilled` and whose finish time is inside `window` (default `1h`) files one `oom-killed`
    finding; one finished before `window`, or terminated for another reason, files nothing. Two

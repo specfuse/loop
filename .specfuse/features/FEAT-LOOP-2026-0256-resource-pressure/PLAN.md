@@ -7,7 +7,7 @@ roadmap_goal: A component on a container platform that is OOM-killed, sits near 
 autonomy_default: auto
 status: active
 github_issue: 3729
-planned_cost_usd: 21.50
+planned_cost_usd: 25.00
 ---
 
 # Plan: resource-pressure check
@@ -24,8 +24,12 @@ workspace, and a design-for-diagnosis rule that components export their runtime'
 The roadmap detail section and #3729 answered the elicitation questions. The operator delegated
 every decision to the drafter's recommendation; each is recorded here as an assumption.
 
-1. **Workloads are `targets`**, each `{namespace, name}` (the controller name, as Container
-   Insights' `ControllerName` reports it), not a new `workloads` key. Every other per-object check
+1. **Workloads are `targets`**, each `{namespace, name}` where `name` is the workload's own
+   name (a Deployment, StatefulSet, DaemonSet or Job), not a new `workloads` key. Container
+   Insights reports a Deployment's pods under their ReplicaSet (`ControllerName` `api-7d9f8c6b5`,
+   `ControllerKind` `ReplicaSet`), whose hash changes on every rollout, so a target matches a
+   `ControllerName` equal to `name` or, for kind `ReplicaSet`, `name` followed by `-<hash>`
+   (amended 2026-12-22, T06, after review of T01–T02). Every other per-object check
    (`heartbeat`, `dlq`, `queue-stalled`, `backlog-stalled`) declares its objects as `targets`, and
    the fingerprint coordinates (`artifact._TARGET_COORDINATE_FIELDS`), the target lint
    (`lint_monitoring._TARGET_REQUIRED_FIELDS`) and `FailureArtifact.from_target` already work on
@@ -89,12 +93,15 @@ gates:
       - id: FEAT-LOOP-2026-0256/T04
         file: WU-04-runtime-metrics-rule.md
         depends_on: [FEAT-LOOP-2026-0256/T03]
+      - id: FEAT-LOOP-2026-0256/T06
+        file: WU-06-deployment-replicasets.md
+        depends_on: [FEAT-LOOP-2026-0256/T02]
       - id: FEAT-LOOP-2026-0256/T05
         file: WU-05-live-query-parse.md
-        depends_on: [FEAT-LOOP-2026-0256/T02]
+        depends_on: [FEAT-LOOP-2026-0256/T04, FEAT-LOOP-2026-0256/T06]
       - id: FEAT-LOOP-2026-0256/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0256/T04, FEAT-LOOP-2026-0256/T05]
+        depends_on: [FEAT-LOOP-2026-0256/T05]
 ```
 
 ## Post-merge checklist
@@ -106,4 +113,5 @@ gates:
 ## Notes
 
 - Ceremony: four implementation units and one human unit: one gate, one terminal `close`.
-- T01–T03 all edit `azure_app_insights.py` or the lint, so they run in sequence.
+- T01–T03 all edit `azure_app_insights.py` or the lint, so they run in sequence. The human
+  unit T05 waits for every implementation unit, so the driver halts there only once.
