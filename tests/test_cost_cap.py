@@ -153,7 +153,7 @@ class PolicyCostCapTest(unittest.TestCase):
             self.assertEqual(agent_policy.resolve_max_cost_usd(None, path), 2.5)
 
     def test_unusable_values_are_no_cap(self):
-        for raw in ("0", "-1", "true", '"5"'):
+        for raw in ("0", "-1", "true", '"5"', ".nan", ".inf", "nan", "inf"):
             with self.subTest(raw=raw), tempfile.TemporaryDirectory() as t:
                 path = Path(t) / "p.yml"
                 path.write_text(
@@ -174,6 +174,25 @@ class FlagWinsTest(unittest.TestCase):
             max_cost_usd=1)
         self.assertEqual(summary.items_triaged, 1)
         self.assertEqual(summary.stop_reason, STOP_CAP)
+
+
+class FlagValueRuleTest(unittest.TestCase):
+    """`--max-cost-usd` takes only a finite number > 0: `nan` or `inf` would
+    silently disable the cap, `0` or a negative would stop after one item."""
+
+    def test_unusable_flag_values_are_refused(self):
+        parser = run_module._build_arg_parser()
+        for raw in ("nan", "NaN", "inf", "-inf", "0", "-1", "abc"):
+            with self.subTest(raw=raw), patch("sys.stderr"):
+                with self.assertRaises(SystemExit):
+                    parser.parse_args(["--max-cost-usd", raw])
+
+    def test_usable_flag_values_parse(self):
+        parser = run_module._build_arg_parser()
+        for raw, want in (("5", 5.0), ("0.25", 0.25)):
+            with self.subTest(raw=raw):
+                args = parser.parse_args(["--max-cost-usd", raw])
+                self.assertEqual(args.max_cost_usd, want)
 
 
 class TokenCapUnchangedTest(unittest.TestCase):

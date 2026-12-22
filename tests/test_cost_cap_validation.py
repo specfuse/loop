@@ -76,7 +76,7 @@ class NeitherCapErrorTest(unittest.TestCase):
 
 class CostValueRuleTest(unittest.TestCase):
     def test_bad_values_error(self):
-        for raw in ('"5"', "0", "-1", "0.0", "true"):
+        for raw in ('"5"', "0", "-1", "0.0", "true", ".nan", ".inf", "nan", "inf"):
             with self.subTest(value=raw):
                 findings = _validate(f"  max_cost_usd_per_run: {raw}\n" + _BASE)
                 self.assertTrue(

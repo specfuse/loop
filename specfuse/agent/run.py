@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import inspect
+import math
 import re
 import subprocess
 import sys
@@ -1375,6 +1376,22 @@ def default_providers(
     )
 
 
+def _positive_dollars(raw: str) -> float:
+    """`--max-cost-usd`: a finite number > 0.
+
+    `float()` alone takes `nan` and `inf`, either of which disables the cap
+    without a word, and `0` or a negative, which stops the run after one item.
+    """
+    try:
+        value = float(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {raw!r}") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(
+            f"must be a finite number > 0 (got {raw!r})")
+    return value
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="specfuse-agent",
@@ -1395,7 +1412,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-minutes", type=float, default=None)
     parser.add_argument("--max-tokens", type=int, default=None)
     parser.add_argument("--max-items", type=int, default=None)
-    parser.add_argument("--max-cost-usd", type=float, default=None)
+    parser.add_argument("--max-cost-usd", type=_positive_dollars, default=None)
     return parser
 
 
