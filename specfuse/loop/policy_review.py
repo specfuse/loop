@@ -46,6 +46,7 @@ _CAVEAT = (
 # and never need the example file; "example" baselines are read from
 # `.specfuse/agent-policy.yml.example` at the same dotted path.
 _IN_SCOPE_KEYS = (
+    ("budgets.max_cost_usd_per_run", ("budgets", "max_cost_usd_per_run"), "example", "measured"),
     ("budgets.max_tokens_per_run", ("budgets", "max_tokens_per_run"), "example", "converted"),
     ("budgets.max_items_per_day", ("budgets", "max_items_per_day"), "example", "converted"),
     ("budgets.max_open_prs", ("budgets", "max_open_prs"), "example", "converted"),
@@ -56,6 +57,7 @@ _IN_SCOPE_KEYS = (
 # function's keys are unprefixed (it proposes one flat namespace across
 # budgets and rules.bugs); this module's keys are dotted for readability.
 _PROPOSAL_KEYS = {
+    "budgets.max_cost_usd_per_run": "max_cost_usd_per_run",
     "budgets.max_tokens_per_run": "max_tokens_per_run",
     "budgets.max_items_per_day": "max_items_per_day",
     "budgets.max_open_prs": "max_open_prs",
@@ -68,7 +70,7 @@ _POLICY_PATH = Path(".specfuse") / "agent-policy.yml"
 
 def review_agent_policy(repo_root: "str | Path | None" = None, *, runner: Optional[Callable] = None) -> dict:
     """Review *repo_root*'s `.specfuse/agent-policy.yml` against the shipped
-    baseline for the four in-scope keys.
+    baseline for the five in-scope keys.
 
     Returns `{dotted_key: entry}`. Each entry carries `current` (the value
     read from the live file, or absence), `proposal` (what

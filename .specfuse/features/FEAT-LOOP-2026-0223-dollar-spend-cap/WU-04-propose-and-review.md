@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0223/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/policy_proposals.py
@@ -12,6 +12,15 @@ produces:
   - .specfuse/skills/derive-agent-policy/SKILL.md
   - .specfuse/skills/derive-agent-policy/PROMPT.md
   - tests/test_cost_cap_proposals.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T13:41:15.056042+00:00
+duration_seconds: 68.873
+cost_usd: 0.337917
+input_tokens: 26
+output_tokens: 9308
 ---
 
 # T04 — derive-agent-policy proposes and reviews the dollar cap

@@ -25,6 +25,7 @@ from specfuse.loop.agent_policy import DEFAULT_TEST_PATHS
 from specfuse.loop.policy_review import review_agent_policy
 
 _IN_SCOPE_KEYS = (
+    "budgets.max_cost_usd_per_run",
     "budgets.max_tokens_per_run",
     "budgets.max_items_per_day",
     "budgets.max_open_prs",
@@ -45,6 +46,7 @@ _EXAMPLE_TEXT = textwrap.dedent("""\
       triage:
         auto: false
     budgets:
+      max_cost_usd_per_run: 10.0
       max_tokens_per_run: 2000000
       max_open_prs: 3
       max_items_per_day: 10
@@ -172,7 +174,7 @@ class TestReviewAgentPolicy(unittest.TestCase):
             self.assertEqual(entry["classification"], "differs_from_baseline")
             self.assertIsNone(entry["caveat"])
 
-    def test_returns_all_four_in_scope_keys_with_baseline_source(self):
+    def test_returns_all_five_in_scope_keys_with_baseline_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_example(root)
@@ -195,6 +197,7 @@ class TestReviewAgentPolicy(unittest.TestCase):
                 "agent_policy.DEFAULT_TEST_PATHS",
             )
             for key in (
+                "budgets.max_cost_usd_per_run",
                 "budgets.max_tokens_per_run",
                 "budgets.max_items_per_day",
                 "budgets.max_open_prs",
