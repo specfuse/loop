@@ -282,6 +282,28 @@ def resolve_max_tokens(flag: "int | None",
     return _positive_int_budget(path, "max_tokens_per_run")
 
 
+def resolve_max_cost_usd(flag: "float | None",
+                         path: "str | Path | None" = None) -> "float | None":
+    """The run's dollar cap: the flag if given, else `budgets.max_cost_usd_per_run`.
+
+    The policy value counts only when it is an int or float > 0 and not a bool,
+    same defensive rule as `_positive_int_budget` (which stays int-only).
+    """
+    if flag is not None:
+        return flag
+    try:
+        policy = load_policy(path)
+    except (FileNotFoundError, OSError):
+        return None
+    budgets = policy.get("budgets") if isinstance(policy, dict) else None
+    if not isinstance(budgets, dict):
+        return None
+    value = budgets.get("max_cost_usd_per_run")
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
 def resolve_max_items(flag: "int | None",
                       path: "str | Path | None" = None) -> "int | None":
     """The run's item cap, from the flag or `budgets.max_items_per_day`.

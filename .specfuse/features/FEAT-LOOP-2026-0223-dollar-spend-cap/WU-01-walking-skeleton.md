@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0223/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.50
 produces:
   - specfuse/agent/invoke.py
@@ -11,6 +11,15 @@ produces:
   - specfuse/agent/providers/bugs.py
   - specfuse/loop/agent_policy.py
   - tests/test_cost_cap.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T13:38:02.106309+00:00
+duration_seconds: 69.274
+cost_usd: 0.388577
+input_tokens: 32
+output_tokens: 10280
 ---
 
 # T01 — walking skeleton: a dollar cap that stops a bug-lane run

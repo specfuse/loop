@@ -16,7 +16,9 @@ import subprocess
 import time
 from typing import Any, Callable, Optional, Sequence
 
-from specfuse.agent.invoke import resolve_item_timeout_seconds, usage_spend
+from specfuse.agent.invoke import (
+    resolve_item_timeout_seconds, usage_cost_usd, usage_spend,
+)
 from specfuse.agent.run import (
     KIND_BUG,
     STATUS_COMPLETED,
@@ -825,11 +827,13 @@ class BugsProvider:
         # #3419: what the headless `/fix-bug` session spent, on every outcome.
         # Was a hard-coded 0, so `max_tokens` bounded triage alone.
         spend = usage_spend(result.usage)
+        cost_usd = usage_cost_usd(result.usage)
 
         if result.outcome == OUTCOME_MERGED:
             return ActionOutcome(
                 status=STATUS_COMPLETED,
-                detail=f"{result.reason or ''}{profile_note}", spend=spend)
+                detail=f"{result.reason or ''}{profile_note}", spend=spend,
+                cost_usd=cost_usd)
 
         if result.outcome == OUTCOME_SUPERSEDED:
             # #3447: the issue was closed elsewhere and the lane closed its own
@@ -838,6 +842,7 @@ class BugsProvider:
                 status=STATUS_COMPLETED,
                 detail=f"{result.reason}; PR #{result.pr_number} closed{profile_note}",
                 spend=spend,
+                cost_usd=cost_usd,
             )
 
         detail = result.reason if result.reason is not None else result.outcome
@@ -908,6 +913,7 @@ class BugsProvider:
                 not result.outcome_named and not result.outcomes_conflicting
             ),
             spend=spend,
+            cost_usd=cost_usd,
         )
 
     def reconcile(self, item: ActionItem, outcome: ActionOutcome) -> None:
