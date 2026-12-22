@@ -26,6 +26,8 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+## [0.37.2+umbrella.0.17.0] - 2026-12-21
+
 ### Fixed
 
 - `specfuse run --dry-run` no longer calls the backend's lifecycle hooks, so a dry run no longer relabels the feature's GitHub issue from `state:ready` to `state:in-progress` (or marks a finished feature complete) while no driver is running. (#3794)
