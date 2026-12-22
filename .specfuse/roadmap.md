@@ -134,7 +134,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0253 | Run independent verification gates in parallel, and reuse a passing gate whose inputs are unchanged | done | `.specfuse/features/FEAT-LOOP-2026-0253-gate-parallel-cache/` | [→ archive](roadmap-archive.md#feat-loop-2026-0253) |
 | FEAT-LOOP-2026-0254 | Project-declared test selection for the per-attempt tier | done | `.specfuse/features/FEAT-LOOP-2026-0254-project-declared-test-selection/` | [→ archive](roadmap-archive.md#feat-loop-2026-0254) |
 | FEAT-LOOP-2026-0255 | Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next | done | `.specfuse/features/FEAT-LOOP-2026-0255-release-milestones/` | [→ archive](roadmap-archive.md#feat-loop-2026-0255) |
-| FEAT-LOOP-2026-0256 | Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule | planned | — | [→ detail](#feat-loop-2026-0256) |
+| FEAT-LOOP-2026-0256 | Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule | active | `.specfuse/features/FEAT-LOOP-2026-0256-resource-pressure/` | [→ detail](#feat-loop-2026-0256) |
 | FEAT-LOOP-2026-0257 | Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age) | planned | — | [→ detail](#feat-loop-2026-0257) |
 | FEAT-LOOP-2026-0258 | Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance | done | `.specfuse/features/FEAT-LOOP-2026-0258-heartbeat-outcome/` | [→ archive](roadmap-archive.md#feat-loop-2026-0258) |
 | FEAT-LOOP-2026-0259 | Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight | done | `.specfuse/features/FEAT-LOOP-2026-0259-agent-permission-profile/` | [→ archive](roadmap-archive.md#feat-loop-2026-0259) |
@@ -952,7 +952,7 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Benefits.** OOM kills and memory creep become findings with coordinates instead of silence; consumers drop their copied stop-gap invariant; the diagnosis that follows has runtime metrics to work from.
 
-**Status: planned.**
+**Status: active.**
 
 **Tracking issue.** #3729
 
