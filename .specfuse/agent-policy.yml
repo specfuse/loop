@@ -43,10 +43,21 @@ version: 1
 # repository's policy file carries tuned values". Queuing them would manufacture
 # four more `drafting-needed` escalations.
 queue:
-  - FEAT-2026-0082   # wire async drafting end to end -- unblocks the queue itself
-  - FEAT-2026-0081   # ID collision -- behind 0082, shares /draft-feature
-  - FEAT-2026-0052   # baseline-delta ratchet -- the hedge, non-colliding surface
-  - FEAT-2026-0078   # produces_incremental -- cheapest; reverted impl at 25e6bc5
+  # v0.38.0 scope (groomed 2026-12-22): unattended runs safe and cheap.
+  - FEAT-LOOP-2026-0223   # dollar spend cap -- a consumer is capped today (#3730)
+  - FEAT-LOOP-2026-0259   # permission profile + merge-posture preflight -- headless runs inherit bypassPermissions
+  - FEAT-LOOP-2026-0202   # bug lane skips fixed-awaiting-verification issues -- wasted sessions (#3772)
+  - FEAT-LOOP-2026-0261   # judge takes the driver's passing feature_oracle -- false not_met closes (#3768)
+  - FEAT-LOOP-2026-0256   # resource-pressure check -- OOM kills file no finding (#3729)
+  - FEAT-LOOP-2026-0260   # monitor issue cap per run -- stretch for 0.38, flood guard (#3593)
+  # v0.39+
+  - FEAT-LOOP-2026-0257   # memory-regression check -- after 0256
+  - FEAT-LOOP-2026-0262   # run-progress contract (STATUS.json)
+  - FEAT-LOOP-2026-0263   # waits: front matter, waiting status
+  - FEAT-LOOP-2026-0082   # wire async drafting end to end
+  - FEAT-LOOP-2026-0081   # ID collision -- behind 0082, shares /draft-feature
+  - FEAT-LOOP-2026-0052   # baseline-delta ratchet
+  - FEAT-LOOP-2026-0078   # produces_incremental -- reverted impl at 25e6bc5
 
 rules:
   bugs:
