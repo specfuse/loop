@@ -12808,14 +12808,50 @@ def _feature_integration_merge_base(
     base = resolve_base(feat_fm)
     if not base:
         return None, None
-    proc = subprocess.run(
-        ["git", "merge-base", base, "HEAD"],
-        capture_output=True, text=True, check=False,
-    )
-    sha = (proc.stdout or "").strip()
-    if proc.returncode == 0 and sha:
-        return base, sha
-    return base, None
+    shas = []
+    for ref in _integration_refs(base):
+        proc = subprocess.run(
+            ["git", "merge-base", ref, "HEAD"],
+            capture_output=True, text=True, check=False,
+        )
+        sha = (proc.stdout or "").strip()
+        if proc.returncode == 0 and sha:
+            shas.append(sha)
+    if not shas:
+        return base, None
+    # Every candidate is an ancestor of HEAD, so they lie on one line of
+    # history; the newest is the one every other candidate is an ancestor of.
+    newest = shas[0]
+    for sha in shas[1:]:
+        if subprocess.run(
+            ["git", "merge-base", "--is-ancestor", newest, sha],
+            capture_output=True, text=True, check=False,
+        ).returncode == 0:
+            newest = sha
+    return base, newest
+
+
+def _integration_refs(base: str) -> "list[str]":
+    """*base* and, when it is a local branch with a remote-tracking ref, that
+    ref too (#3780).
+
+    `git fetch` moves `origin/<base>` but never the local `<base>`: a feature
+    run in a worktree cut from `origin/main` can leave the local `main` days
+    behind, and a merge-base taken from it counts everything merged since as
+    the gate's own edits. The caller takes whichever merge-base is newer, so a
+    local branch ahead of its remote still wins.
+    """
+    refs = [base]
+    for remote in (f"{base}@{{upstream}}", f"origin/{base}"):
+        proc = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", "--symbolic-full-name", remote],
+            capture_output=True, text=True, check=False,
+        )
+        full = (proc.stdout or "").strip()
+        if proc.returncode == 0 and full.startswith("refs/remotes/"):
+            refs.append(full)
+            break
+    return refs
 
 
 def resolve_gate_start_sha(
