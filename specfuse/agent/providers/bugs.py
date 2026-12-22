@@ -35,6 +35,7 @@ from specfuse.loop.agent_policy import (
     meets_severity_floor,
     read_severity_label,
     resolve_min_severity,
+    resolve_skip_labels,
     resolve_severity_aliases,
 )
 from specfuse.loop.bug_lane import REASON_CI_PENDING
@@ -885,12 +886,17 @@ class BugsProvider:
         # not spelled the way `SEVERITY_ORDER` spells them. Resolved beside the
         # floor and for the same reason -- the policy does not change mid-pass.
         aliases = resolve_severity_aliases(self._policy_path)
+        skip_labels = resolve_skip_labels(self._policy_path)
         for issue in snapshot.issues:
             if issue.triage_category != "bug":
                 continue
             if _HUMAN_OWNED_LABELS.intersection(issue.labels or ()):
                 continue
             if _has_open_pr(snapshot, issue.number):
+                continue
+            skipped = sorted(skip_labels.intersection(issue.labels or ()))
+            if skipped:
+                self._report(f"bug #{issue.number} skipped — labelled {skipped[0]}")
                 continue
             severity, via = read_severity_label(issue.labels, aliases)
             ok, why = meets_severity_floor(severity, floor, via=via)

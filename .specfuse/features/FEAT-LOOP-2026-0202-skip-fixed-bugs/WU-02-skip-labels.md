@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0202/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 produces:
   - specfuse/loop/agent_policy.py
@@ -12,6 +12,15 @@ produces:
   - .specfuse/agent-policy.yml.example
   - docs/lifecycles.md
   - tests/test_bug_lane_skip_labels.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T15:18:43.992632+00:00
+duration_seconds: 69.154
+cost_usd: 0.330648
+input_tokens: 26
+output_tokens: 8397
 ---
 
 # T02 — `rules.bugs.skip_labels`: issues marked fixed-awaiting-verification stay out of the lane

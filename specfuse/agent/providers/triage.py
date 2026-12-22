@@ -39,6 +39,7 @@ from specfuse.agent.run import (
 from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
 from specfuse.agent.state import AgentSnapshot
 from specfuse.agent.triage_invoke import build_invocation, classify_result, classify_severity
+from specfuse.loop.agent_policy import resolve_skip_labels
 from specfuse.loop.escalation import CATEGORY_LABELS
 from specfuse.loop.labels import (
     list_existing_labels,
@@ -173,6 +174,13 @@ def _is_agent_escalation(row: dict) -> bool:
     return bool(names & CATEGORY_LABELS)
 
 
+def _row_label_names(row: dict) -> set:
+    return {
+        label.get("name") if isinstance(label, dict) else label
+        for label in (row.get("labels") or [])
+    }
+
+
 class TriageProvider:
     """`ActionProvider` over `specfuse.loop.triage` plus headless
     classification."""
@@ -235,6 +243,7 @@ class TriageProvider:
         self._rubric = _RUBRIC_UNSET
         self._projection = _RUBRIC_UNSET
         rows = list_untriaged(self._runner, self._repo)
+        skip_labels = resolve_skip_labels(self._policy_path)
 
         self._rows = {}
         items = []
@@ -242,6 +251,8 @@ class TriageProvider:
             if row.get("already_structured"):
                 continue
             if _is_agent_escalation(row):
+                continue
+            if skip_labels and skip_labels.intersection(_row_label_names(row)):
                 continue
             item_id = f"{_ITEM_ID_PREFIX}{row['number']}"
             self._rows[item_id] = row

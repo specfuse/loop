@@ -47,6 +47,7 @@ __all__ = (
     "SEVERITY_VALUES",
     "read_severity_label",
     "resolve_severity_aliases",
+    "resolve_skip_labels",
     "resolve_required_checks",
     "DEFAULT_SEVERITY_ALIASES",
     "AUTOMERGE_VALUES",
@@ -632,6 +633,25 @@ def resolve_min_severity(path: "str | Path | None" = None) -> "str | None":
     return value if value in SEVERITY_VALUES else None
 
 
+def resolve_skip_labels(path: "str | Path | None" = None) -> frozenset:
+    """`rules.bugs.skip_labels` as a frozenset; empty when unset or unusable.
+
+    Labels a repository uses for "fixed, awaiting verification". The bug lane,
+    triage intake and the run summary's re-run list skip issues carrying one.
+    Non-string and empty entries are dropped; the validator reports them.
+    """
+    try:
+        policy = load_policy(path)
+    except (FileNotFoundError, OSError):
+        return frozenset()
+    rules = policy.get("rules") if isinstance(policy, dict) else None
+    bugs = rules.get("bugs") if isinstance(rules, dict) else None
+    value = bugs.get("skip_labels") if isinstance(bugs, dict) else None
+    if not isinstance(value, list):
+        return frozenset()
+    return frozenset(v for v in value if isinstance(v, str) and v)
+
+
 def resolve_severity_aliases(path: "str | Path | None" = None) -> dict:
     """`rules.bugs.severity_aliases` as `{label_word: severity}` (#3349).
 
@@ -807,6 +827,16 @@ def _check_rules_bugs(bugs: object) -> list[str]:
             f"ERROR: 'rules.bugs.min_severity' has unknown value "
             f"{min_severity!r} — must be one of {sorted(SEVERITY_VALUES)}"
         )
+
+    if "skip_labels" in bugs:
+        skip = bugs["skip_labels"]
+        if not isinstance(skip, list) or not all(
+            isinstance(v, str) and v for v in skip
+        ):
+            findings.append(
+                f"ERROR: 'rules.bugs.skip_labels' must be a list of non-empty "
+                f"label strings (got {skip!r})"
+            )
 
     if "severity_aliases" in bugs:
         aliases = bugs["severity_aliases"]

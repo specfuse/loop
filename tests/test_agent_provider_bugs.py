@@ -42,7 +42,9 @@ from specfuse.loop.bug_lane_run import (
 
 def _recording_runner(calls: list):
     def runner(argv, check: bool = False):
-        calls.append(list(argv))
+        # The read-only merged-fix timeline lookup (#3772) is not a mutation.
+        if "timeline" not in " ".join(argv):
+            calls.append(list(argv))
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     return runner
