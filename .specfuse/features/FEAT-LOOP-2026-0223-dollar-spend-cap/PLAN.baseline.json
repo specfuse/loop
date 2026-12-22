@@ -1,0 +1,39 @@
+{
+  "gates": [
+    {
+      "gate": 1,
+      "work_units": [
+        {
+          "goal": "T01 \u2014 walking skeleton: a dollar cap that stops a bug-lane run",
+          "id": "FEAT-LOOP-2026-0223/T01",
+          "planned_cost_usd": 4.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T02 \u2014 every provider that runs a session reports its cost",
+          "id": "FEAT-LOOP-2026-0223/T02",
+          "planned_cost_usd": 3.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T03 \u2014 the policy validates a dollar cap, and either cap satisfies the budget requirement",
+          "id": "FEAT-LOOP-2026-0223/T03",
+          "planned_cost_usd": 3.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T04 \u2014 derive-agent-policy proposes and reviews the dollar cap",
+          "id": "FEAT-LOOP-2026-0223/T04",
+          "planned_cost_usd": 3.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "G1-CLOSE \u2014 terminal close",
+          "id": "FEAT-LOOP-2026-0223/G1-CLOSE",
+          "planned_cost_usd": 5.0,
+          "type": "close"
+        }
+      ]
+    }
+  ]
+}
