@@ -35,6 +35,10 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 - The vendored event envelope schema (`event.schema.json`) is re-synced from the methodology core and admits the orchestrator's `feature_dispatched` and `feature_label_changed` event types. Additive only; the driver emits neither. (#3787)
 
+### Added
+
+- `/derive-monitoring`'s design-for-diagnosis audit reads what a component's `ScheduleHeartbeat` emission carries and files one `heartbeat-outcome` finding (WARN) when it carries none of the four optional outcome values, since without them a job that fires on time and fails every time still passes the `heartbeat` check. (#3762)
+
 ## [0.37.1+umbrella.0.17.0] - 2026-12-20
 
 ### Fixed

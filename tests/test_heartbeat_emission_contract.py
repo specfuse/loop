@@ -89,5 +89,21 @@ class TestDeriveMonitoringAuditsHeartbeatEmission(unittest.TestCase):
                 self.assertIn(f"`{event}`", text)
 
 
+class TestDeriveMonitoringAuditsHeartbeatOutcomes(unittest.TestCase):
+    """#3762: a heartbeat that carries no outcome values passes the check
+    while its job fails every time, so the audit names that gap."""
+
+    def test_skill_and_prompt_audit_heartbeat_outcome_values(self):
+        outcomes = getattr(azure_app_insights, "_HEARTBEAT_OUTCOME_PROPERTIES", ())
+        self.assertEqual(len(outcomes), 4)
+        for name in ("SKILL.md", "PROMPT.md"):
+            text = (_SKILL_DIR / name).read_text(encoding="utf-8")
+            with self.subTest(file=name):
+                self.assertIn("heartbeat-outcome", text)
+                for prop in outcomes:
+                    self.assertIn(f"`{prop}`", text)
+                self.assertIn("Optional outcome values", text)
+
+
 if __name__ == "__main__":
     unittest.main()
