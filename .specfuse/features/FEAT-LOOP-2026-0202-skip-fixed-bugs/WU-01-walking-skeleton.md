@@ -1,12 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0202/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.50
 produces:
   - specfuse/agent/providers/bugs.py
   - tests/test_bug_lane_skip_fixed.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T15:17:19.665359+00:00
+duration_seconds: 83.792
+cost_usd: 0.280567
+input_tokens: 18
+output_tokens: 7153
 ---
 
 # T01 — walking skeleton: a bug whose fix merged starts no session and escalates once

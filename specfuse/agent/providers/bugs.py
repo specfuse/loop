@@ -12,6 +12,7 @@ consumed here unmodified.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import time
 from typing import Any, Callable, Optional, Sequence
@@ -49,6 +50,7 @@ from specfuse.loop.bug_lane_run import (
     run_bug_lane,
 )
 from specfuse.loop.escalation import NEEDS_HUMAN_LABEL
+from specfuse.loop.triage import BUG_LABEL
 
 _ITEM_ID_PREFIX = "bug-"
 
@@ -111,6 +113,96 @@ def _has_open_pr(snapshot: AgentSnapshot, issue_number: int) -> bool:
     return any(
         pr_closes_issue(pr.body or "", issue_number, title=pr.title or "")
         for pr in snapshot.prs
+    )
+
+
+def _decode_json_stream(text: str) -> list:
+    """Concatenate every JSON array in *text*.
+
+    `gh api --paginate` prints one array per page, back to back, so the whole
+    output is not one JSON document.
+    """
+    decoder = json.JSONDecoder()
+    events: list = []
+    pos, end = 0, len(text)
+    while pos < end:
+        if text[pos].isspace():
+            pos += 1
+            continue
+        value, pos = decoder.raw_decode(text, pos)
+        if isinstance(value, list):
+            events.extend(value)
+        else:
+            events.append(value)
+    return events
+
+
+def _merged_fix_from_timeline(events: Sequence[Any], repo: str) -> Optional[tuple]:
+    """`(pr_number, merged_at)` of the latest merged same-repo PR that
+    cross-references the issue after its latest `triage:bug` labelling, else
+    `None`. With no labelling event, any merged same-repo PR counts."""
+    labelled_at = ""
+    for event in events:
+        if not isinstance(event, dict) or event.get("event") != "labeled":
+            continue
+        label = event.get("label") or {}
+        if label.get("name") == BUG_LABEL:
+            labelled_at = max(labelled_at, event.get("created_at") or "")
+    found: Optional[tuple] = None
+    for event in events:
+        if not isinstance(event, dict) or event.get("event") != "cross-referenced":
+            continue
+        source = (event.get("source") or {}).get("issue") or {}
+        if not source.get("pull_request"):
+            continue
+        merged_at = source["pull_request"].get("merged_at")
+        if not merged_at:
+            continue
+        if (source.get("repository") or {}).get("full_name") != repo:
+            continue
+        if merged_at <= labelled_at:
+            continue
+        if found is None or merged_at > found[1]:
+            found = (source.get("number"), merged_at)
+    return found
+
+
+def _merged_fix_payload(issue_number: int, pr_number: Any, merged_at: str) -> EscalationPayload:
+    ref = f"PR #{pr_number}"
+    return EscalationPayload(
+        target_issue=issue_number,
+        done_so_far=(
+            f"No `/fix-bug` session was started. {ref}, merged "
+            f"{merged_at[:10]}, references this issue after it was triaged "
+            f"`{BUG_LABEL}`."
+        ),
+        issue_summary=(
+            f"This bug is still open, but {ref} (merged {merged_at[:10]}) "
+            f"appears to have fixed it."
+        ),
+        decision_needed=(
+            f"Whether {ref} fixed this issue (close it) or the bug persists "
+            f"(re-dispatch the lane)."
+        ),
+        why_not_auto=(
+            "The lane cannot tell from a cross-reference alone whether the "
+            "merged PR fixed the bug; running a session against an already "
+            "fixed issue spends tokens to rediscover that."
+        ),
+        options=[
+            (
+                f"Close the issue as fixed by {ref}",
+                "ends the loop of re-selecting a fixed bug",
+                "wrong if the PR only touched the bug",
+            ),
+            (
+                "Remove the issue's escalation and re-run the lane",
+                "right call if the bug persists after the merge",
+                "starts a full `/fix-bug` session",
+            ),
+        ],
+        recommendation=f"Check {ref}; if it fixed the bug, close the issue.",
+        category="blocked-wu",
     )
 
 
@@ -753,6 +845,33 @@ class BugsProvider:
         # severity skip with nowhere to report is dropped rather than raising
         # (#3339). run() passes its own reporter.
         self._report = report or (lambda _message: None)
+        # Parsed timeline result per issue number (#3772): None = no merged fix.
+        self._fix_cache: dict = {}
+
+    def _merged_fix(self, issue_number: int) -> Optional[tuple]:
+        if issue_number in self._fix_cache:
+            return self._fix_cache[issue_number]
+        found: Optional[tuple] = None
+        try:
+            proc = self._runner(
+                [
+                    "gh", "api", "--paginate",
+                    f"repos/{self._repo}/issues/{issue_number}/timeline",
+                ],
+                check=False,
+            )
+            if getattr(proc, "returncode", 1) != 0:
+                raise RuntimeError(
+                    (getattr(proc, "stderr", "") or "").strip() or "gh api failed"
+                )
+            events = _decode_json_stream(getattr(proc, "stdout", "") or "")
+            found = _merged_fix_from_timeline(events, self._repo)
+        except Exception as exc:  # noqa: BLE001 - a pre-check must never block the lane
+            self._report(
+                f"bug #{issue_number}: could not check timeline for a merged fix ({exc})"
+            )
+        self._fix_cache[issue_number] = found
+        return found
 
     def advertise(self, snapshot: AgentSnapshot) -> Sequence[ActionItem]:
         items = []
@@ -794,6 +913,19 @@ class BugsProvider:
     def execute(self, item: ActionItem) -> ActionOutcome:
         issue_number = int(item.item_id[len(_ITEM_ID_PREFIX) :])
         timeout_seconds = resolve_item_timeout_seconds(self._policy_path)
+        fix = self._merged_fix(issue_number)
+        if fix is not None:
+            pr_number, merged_at = fix
+            return ActionOutcome(
+                status=STATUS_ESCALATED,
+                detail=(
+                    f"merged fix: PR #{pr_number} merged {merged_at[:10]} "
+                    f"references this issue after its `{BUG_LABEL}` labelling; "
+                    f"no /fix-bug session started"
+                ),
+                escalation=_merged_fix_payload(issue_number, pr_number, merged_at),
+                spend=0,
+            )
         started = time.monotonic()
         try:
             result = run_bug_lane(
