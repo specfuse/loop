@@ -3,7 +3,7 @@
   "rules/never-touch.md": "4070c7429d706531a55a644cb02ba527e82e47c0785fb95c8aee7aba0a8452e7",
   "rules/security-boundaries.md": "0f7a6d6afa520214a483929ec949c3558ac71b5c9298b955c1196646c908130c",
   "rules/verification-discipline.md": "c005663ea5417840980df4ea98dc6d788e98119bbe0195178d13a2d0799c7771",
-  "schemas/event.schema.json": "5b5986f954540976bcfeb83aaae7b7906f8e408c393c1bcf538c2a28db044216",
+  "schemas/event.schema.json": "922e650d240d23999eb6f52dc9ca2061c4993207763646670f4e6d5fee188c8a",
   "schemas/events/initiative_created.schema.json": "961bd517d1e7594ff0820fdfb466adcc6f413f156465835485eba1a267fed233",
   "schemas/events/spec_validated.schema.json": "e326ccb53c5b4a626a867195a5160057eab79bdf887b72f07a1d483530db4270",
   "schemas/events/spec_issue_resolved.schema.json": "57e07b31d1e6833cc71dce204f60e90adc91759dcbd2b7c70ae9eeab2d7ba013",
