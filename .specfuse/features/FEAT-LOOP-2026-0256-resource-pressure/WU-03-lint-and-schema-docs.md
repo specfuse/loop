@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0256/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/lint_monitoring.py
@@ -11,6 +11,15 @@ produces:
   - .specfuse/monitoring.yml.example
   - specfuse/loop/data/monitoring.yml.example
   - tests/test_lint_monitoring_resource_pressure.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T16:08:56.734340+00:00
+duration_seconds: 47.007
+cost_usd: 0.252142
+input_tokens: 22
+output_tokens: 6124
 ---
 
 # T03 — lint the check's keys and document it
