@@ -14190,7 +14190,10 @@ def run(
         feature_id, feature_dir, events_path, load_graph=load_graph)
     work_dir = feature_dir / "work"
     backend = make_backend(feat_fm)
-    backend.on_feature_start(feature_id, feat_fm)
+    # A dry run makes no external writes: the lifecycle hooks relabel the
+    # feature issue on GitHub (#3794).
+    if not dry_run:
+        backend.on_feature_start(feature_id, feat_fm)
 
     gate = next((g for g in gates if g.status != "passed"), None)
     if gate is None:
@@ -14212,7 +14215,8 @@ def run(
         # `--recheck-verdict` (FEAT-2026-0070) is the sanctioned repair, and it
         # routes through the owner.
         print(f"{feature_id}: all gates passed — feature complete.")
-        backend.on_feature_complete(feature_id)
+        if not dry_run:
+            backend.on_feature_complete(feature_id)
         return 0
 
     lock_fd = None
