@@ -94,6 +94,14 @@ rules:
 
 budgets:
   max_tokens_per_run: 2000000    # int > 0
+  max_cost_usd_per_run: 10.00    # number > 0 — US dollars per run, summed from
+                                 # each session's `total_cost_usd`, checked
+                                 # between items. Either cap stops the run;
+                                 # at least one of this and max_tokens_per_run
+                                 # is required. To migrate a token cap that was
+                                 # derived from dollars, set this to that
+                                 # dollar figure and drop or raise
+                                 # max_tokens_per_run.
   max_open_prs: 3                # int > 0 — ceiling on OPEN PRs in the repo
                                  # (all of them, matching what the proposal
                                  # measured), above which `specfuse agent`

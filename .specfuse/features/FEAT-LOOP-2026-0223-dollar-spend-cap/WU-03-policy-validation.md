@@ -1,13 +1,22 @@
 ---
 id: FEAT-LOOP-2026-0223/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/agent_policy.py
   - .specfuse/agent-policy.yml.example
   - tests/test_cost_cap_validation.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T13:40:29.056408+00:00
+duration_seconds: 45.419
+cost_usd: 0.187988
+input_tokens: 18
+output_tokens: 4912
 ---
 
 # T03 — the policy validates a dollar cap, and either cap satisfies the budget requirement

@@ -65,7 +65,10 @@ REQUIRED_TOP_LEVEL_FIELDS = ("version", "queue", "rules", "budgets", "escalation
 
 _FEAT_ID_RE = _ids.FEATURE_ID_RE
 
-_REQUIRED_BUDGET_FIELDS = ("max_tokens_per_run", "max_open_prs", "max_items_per_day")
+_REQUIRED_BUDGET_FIELDS = ("max_open_prs", "max_items_per_day")
+
+#: Run caps; at least one of these must be declared (either stops the run).
+_RUN_CAP_FIELDS = ("max_tokens_per_run", "max_cost_usd_per_run")
 _REQUIRED_ESCALATION_FIELDS = ("webhook_env", "assignee", "quiet_hours", "sla_hours")
 _ESCALATION_KNOWN_KEYS = frozenset(_REQUIRED_ESCALATION_FIELDS) | {
     "provider",
@@ -944,6 +947,27 @@ def _check_budgets(budgets: object) -> list[str]:
         if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
             findings.append(
                 f"ERROR: 'budgets.{field}' must be an int > 0 (got {value!r})"
+            )
+    if not any(f in budgets for f in _RUN_CAP_FIELDS):
+        findings.append(
+            "ERROR: missing run cap: declare 'budgets.max_tokens_per_run' "
+            "and/or 'budgets.max_cost_usd_per_run'"
+        )
+    if "max_tokens_per_run" in budgets:
+        value = budgets["max_tokens_per_run"]
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            findings.append(
+                f"ERROR: 'budgets.max_tokens_per_run' must be an int > 0 (got {value!r})"
+            )
+    if "max_cost_usd_per_run" in budgets:
+        value = budgets["max_cost_usd_per_run"]
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or value <= 0
+        ):
+            findings.append(
+                f"ERROR: 'budgets.max_cost_usd_per_run' must be a number > 0 (got {value!r})"
             )
     return findings
 
