@@ -1013,6 +1013,10 @@ class WorkUnit:
     # claimed — the per-path `produces_unchanged:` justification the contract
     # promises to honour (#3268). None until a session has run.
     result_block: "dict | None" = None
+    # INTERNAL, never frontmatter: the raw text of that RESULT block, kept so
+    # a passing attempt can commit it under work/ (#3684). None when the
+    # session printed no RESULT block.
+    result_text: "str | None" = None
     # Per-gate results of the latest verify() call (FEAT-LOOP-2026-0250/T01):
     # side channel so the attempt loop can emit `gate_result` events without
     # changing the verify_fn call signature. Reset before each attempt.
@@ -3153,7 +3157,7 @@ def git_diff_names(head_before: str, head_after: str, *,
         skip = {Path(os.path.relpath(p)).as_posix() if Path(p).is_absolute()
                 else Path(p).as_posix() for p in exclude}
         return [f for f in names
-                if f and Path(f).name != PROGRESS_FILENAME and f not in skip]
+                if f and not is_driver_note(f) and f not in skip]
     except subprocess.CalledProcessError:
         return []
 
@@ -5691,9 +5695,15 @@ def format_changed_paths(wu: "WorkUnit", changed: list,
         for f in (wu.file, feature_dir / "events.jsonl",
                   feature_dir / PROGRESS_FILENAME)
     }
+    # The unit's kept RESULT blocks (#3684), matched under this feature's own
+    # work/ so an agent's file of the same shape elsewhere is still listed.
+    work_prefix = (Path(os.path.relpath(feature_dir)) if feature_dir.is_absolute()
+                   else feature_dir).as_posix() + "/work"
     paths = [
         t for t in attempt_own_paths(changed, tree_before)
         if Path(t).as_posix() not in bookkeeping
+        and not (Path(t).as_posix().startswith(f"{work_prefix}/")
+                 and RESULT_NOTE_RE.search(Path(t).as_posix()))
     ]
     if not paths:
         return "(none — this attempt changed no files)"
@@ -5974,8 +5984,13 @@ def squash_commit(
     wu: WorkUnit,
     head_before: str,
     untracked_before: "set[str] | frozenset[str]" = frozenset(),
+    extra_paths: "tuple | list" = (),
 ) -> str | None:
     """Squash the WU's work into one commit; return its sha, or None if nothing.
+
+    `extra_paths` are driver notes under the gitignored `work/` (a passing
+    attempt's kept RESULT block, #3684): force-added only once the unit has a
+    change of its own to commit, so they never make a commit by themselves.
 
     `untracked_before` is the set of untracked paths captured immediately before
     this WU was dispatched (see `untracked_paths`). Those are the operator's —
@@ -6002,6 +6017,9 @@ def squash_commit(
         # change was the operator's WIP must not manufacture a commit from it.
         if not git("diff", "--cached", "--name-only"):
             return None
+    for extra in extra_paths:
+        if Path(extra).exists():
+            git("add", "-f", "--", str(extra))
     msg = f"feat: {wu.title}\n\nFeature: {wu.wu_id}"
     # --no-verify: see commit_bookkeeping — the driver's WU squashes are gated
     # by `leak_scan.py --all` + CI, not the human-oriented structural pre-commit
@@ -6966,6 +6984,48 @@ def _lenient_result_parse(body: str) -> dict | None:
 
 
 PROGRESS_FILENAME = "PROGRESS.md"
+
+#: A passing attempt's kept RESULT block: `work/<unit>/attempt-N.result.md` (#3684).
+RESULT_NOTE_RE = re.compile(r"(^|/)work/[^/]+/attempt-\d+\.result\.md$")
+
+
+def is_driver_note(path: "str | Path") -> bool:
+    """True for the notes the driver itself writes into a unit's squash: the
+    progress note and a passing attempt's kept RESULT block (#3684). Guards
+    that read a squash or attempt diff as the unit's own work leave both out."""
+    posix = Path(path).as_posix()
+    return Path(posix).name == PROGRESS_FILENAME or bool(RESULT_NOTE_RE.search(posix))
+
+
+def result_block_text(stdout: str) -> "str | None":
+    """The last fenced RESULT block in *stdout*, fenced, or None (#3684)."""
+    if not stdout:
+        return None
+    matches = list(RESULT_BLOCK_RE.finditer(stdout))
+    if not matches:
+        return None
+    return f"```result\n{matches[-1].group(1)}\n```\n"
+
+
+def persist_result_block(work_dir: Path, wu: "WorkUnit", attempt: int) -> "Path | None":
+    """Write a passing attempt's RESULT block to `work/<unit>/attempt-N.result.md`.
+
+    The driver parsed the block and dropped its text, so a criterion whose
+    evidence is "listed in the RESULT" was unverifiable at close, and the
+    terminal judge lowered a correct feature (#3684). The caller commits the
+    file in the unit's own squash, which puts it in the gate diff the judge
+    reads. None when the session printed no RESULT block or the write fails.
+    """
+    if not wu.result_text:
+        return None
+    path = Path(work_dir) / wu.wu_id.replace("/", "_") / f"attempt-{attempt}.result.md"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(wu.result_text)
+    except OSError as exc:
+        print(f"   RESULT block not kept — {exc}")
+        return None
+    return path
 
 
 def append_progress_entry(
@@ -10529,6 +10589,7 @@ def execute_unit_attempt(
     if contradiction is not None:
         return "failed", format_produced_verdict_contradiction_note(*contradiction), usage
     parsed = parse_result_block(stdout or "")
+    wu.result_text = result_block_text(stdout or "")
     # Kept on the unit for the post-squash guards in run() (#3268): the
     # produces-vs-diff check needs the squash diff, which does not exist yet
     # here, and the RESULT text does not survive past this function.
@@ -13242,7 +13303,7 @@ def assert_implementation_touched_files(
     wu_name = wu.file.name
     deliverables = [
         t for t in touched
-        if Path(t).name not in (wu_name, "events.jsonl", PROGRESS_FILENAME)
+        if Path(t).name not in (wu_name, "events.jsonl") and not is_driver_note(t)
     ]
     if deliverables:
         return True, ""
@@ -13629,7 +13690,7 @@ def pending_squash_names(
     except (subprocess.CalledProcessError, OSError) as exc:
         print(f"   early produces check skipped — {exc}")
         return None
-    return [f for f in names if f and Path(f).name != PROGRESS_FILENAME]
+    return [f for f in names if f and not is_driver_note(f)]
 
 
 def early_produces_refusal(
@@ -15420,9 +15481,11 @@ def run(
                         # commit that would shift the pinned-build seam's
                         # "next tree" (test_pin_honesty_and_integrity).
                         record_progress_entry(feature_dir, wu, attempt, "passed")
+                        _kept_result = persist_result_block(work_dir, wu, attempt)
                         try:
-                            sha = squash_commit(wu, head_before,
-                                                untracked_before=untracked_before)
+                            sha = squash_commit(
+                                wu, head_before, untracked_before=untracked_before,
+                                extra_paths=(_kept_result,) if _kept_result else ())
                         except SquashCommitError as exc:
                             # The squash commit was rejected (typically a
                             # pre-commit hook). Treat as a failed attempt rather

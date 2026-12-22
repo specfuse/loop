@@ -30,6 +30,7 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 - `specfuse run --dry-run` no longer calls the backend's lifecycle hooks, so a dry run no longer relabels the feature's GitHub issue from `state:ready` to `state:in-progress` (or marks a finished feature complete) while no driver is running. (#3794)
 - The gate diff the terminal judge-editing stop reads (and the gate baseline's seeded entry sha) now takes the feature's merge-base with the newer of the local integration branch and its remote-tracking ref, so a run in a worktree cut from `origin/main` while the local `main` lags behind no longer counts main's merged work as the gate's own edits and halts the close on them. (#3780)
+- A passing attempt's RESULT block is now kept: the driver writes it to `work/<unit>/attempt-N.result.md` and commits it in the unit's own squash commit, so a criterion whose evidence is "listed in the RESULT" can be checked by the close and appears in the gate diff the terminal judge reads, instead of always failing the judge. A unit with no change of its own still makes no commit. (#3684)
 
 ### Changed
 
