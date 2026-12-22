@@ -122,7 +122,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0203 | Monitoring: deploy-correlated HTTP status regression check | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0203) |
 | FEAT-LOOP-2026-0204 | Monitoring: findings a diagnosis can start from (reopen, not refile; heartbeat grace; per-check diagnostic context) | done | `.specfuse/features/FEAT-LOOP-2026-0204-actionable-findings/` | [→ archive](roadmap-archive.md#feat-loop-2026-0204) |
 | FEAT-LOOP-2026-0205 | Monitoring: severity on the diagnosis, so findings can be prioritised | done | `.specfuse/features/FEAT-LOOP-2026-0205-diagnosis-severity/` | [→ archive](roadmap-archive.md#feat-loop-2026-0205) |
-| FEAT-LOOP-2026-0223 | Dollar-denominated run spend cap | planned | — | [→ detail](#feat-loop-2026-0223) |
+| FEAT-LOOP-2026-0223 | Dollar-denominated run spend cap | active | `.specfuse/features/FEAT-LOOP-2026-0223-dollar-spend-cap/` | [→ detail](#feat-loop-2026-0223) |
 | FEAT-LOOP-2026-0224 | Project-configurable layout (`.specfuse/layout.yml`) | done | `.specfuse/features/FEAT-LOOP-2026-0224-project-configurable-layout/` | [→ archive](roadmap-archive.md#feat-loop-2026-0224) |
 | FEAT-LOOP-2026-0246 | `judge_editing` covers the terminal gate | done | `.specfuse/features/FEAT-LOOP-2026-0246-judge-editing-terminal-gate/` | [→ archive](roadmap-archive.md#feat-loop-2026-0246) |
 | FEAT-LOOP-2026-0247 | Project-keyed feature IDs (`FEAT-<KEY>-YYYY-NNNN`) | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0247) |
@@ -963,7 +963,9 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Benefits.** The cap is expressed in the unit operators reason about, the summary and the cap agree on one number, and no recalibration is needed when caching behaviour changes. Related: #3522, PR #3524, #3730 (a consumer's run capped after two items).
 
-**Status: planned.**
+**Status: active.**
+
+**Tracking issue.** #3730
 
 <a id="feat-loop-2026-0256"></a>
 ## FEAT-LOOP-2026-0256 — Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule
