@@ -28,7 +28,7 @@ from typing import Any, Callable, Optional, Sequence
 from specfuse.agent import driver_command as driver_command_module
 from specfuse.agent import driver_invoke, queue_read, state
 from specfuse.agent import drafting_answers, drafting_invoke
-from specfuse.agent.invoke import run_claude, usage_spend
+from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
 from specfuse.agent.run import (
     KIND_FEATURE,
     STATUS_COMPLETED,
@@ -236,6 +236,7 @@ class FeatureProvider:
             status=STATUS_COMPLETED,
             detail=f"{feature_id}: drafting session dispatched",
             spend=usage_spend(invoked.usage),
+            cost_usd=usage_cost_usd(invoked.usage),
         )
 
     def _advance(self, feature_id: str) -> ActionOutcome:

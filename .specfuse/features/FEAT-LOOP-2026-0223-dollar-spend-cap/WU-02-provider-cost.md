@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0223/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 produces:
   - specfuse/agent/providers/feature.py
@@ -11,6 +11,15 @@ produces:
   - specfuse/agent/providers/triage.py
   - specfuse/monitor/autofix_run.py
   - tests/test_cost_cap_providers.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T13:39:11.842888+00:00
+duration_seconds: 76.707
+cost_usd: 0.408726
+input_tokens: 36
+output_tokens: 9726
 ---
 
 # T02 — every provider that runs a session reports its cost
