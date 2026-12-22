@@ -63,6 +63,20 @@ WORKSPACE_SCHEMA: dict[str, frozenset[str]] = {
         "Data", "DependencyType", "DurationMs", "Id", "Name", "ResultCode",
         "Success", "Target",
     },
+    # Container Insights, read by `resource-pressure` (#3729). Source:
+    # Microsoft Learn, "Azure Monitor Logs reference" table page
+    # .../reference/tables/kubepodinventory, documented Columns minus the
+    # underscore-prefixed system columns.
+    "KubePodInventory": frozenset({
+        "ClusterId", "ClusterName", "Computer", "ContainerCreationTimeStamp",
+        "ContainerID", "ContainerLastStatus", "ContainerName",
+        "ContainerRestartCount", "ContainerStartTime", "ContainerStatus",
+        "ContainerStatusReason", "ControllerKind", "ControllerName",
+        "InstanceName", "Name", "Namespace", "PodCreationTimeStamp",
+        "PodIp", "PodLabel", "PodRestartCount", "PodStartTime", "PodStatus",
+        "PodUid", "ServiceName", "SourceSystem", "TenantId", "TimeGenerated",
+        "Type",
+    }),
 }
 
 # Operators, keywords and literals the built-in queries use. Function calls
@@ -133,6 +147,9 @@ _BUILT_IN_QUERIES = {
         component, 3600, ["401", "403"]
     ),
     "backlog-stalled": aai._backlog_stalled_query,
+    "resource-pressure": lambda component: aai._resource_pressure_query(
+        ["acme-widget"], 3600
+    ),
     "dependency-regression": lambda component: aai._dependency_regression_query(
         component, 3600, ["SQL", "Azure blob"], 5
     ),

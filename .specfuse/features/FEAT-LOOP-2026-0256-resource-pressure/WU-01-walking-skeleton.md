@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0256/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.50
 effort: high
 produces:
@@ -11,6 +11,14 @@ produces:
   - specfuse/monitor/providers/azure_app_insights.py
   - tests/test_resource_pressure.py
   - tests/test_app_insights_query_schema_check.py
+model: sonnet
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T16:03:56.085576+00:00
+duration_seconds: 104.622
+cost_usd: 0.533868
+input_tokens: 34
+output_tokens: 15604
 ---
 
 # T01 — walking skeleton: `oom-killed` from Container Insights

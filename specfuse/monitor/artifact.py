@@ -28,6 +28,7 @@ _TARGET_COORDINATE_FIELDS: Mapping[str, tuple[str, ...]] = {
     "dlq": ("subscription", "function"),
     "heartbeat": ("name",),
     "queue-stalled": ("subscription", "function"),
+    "resource-pressure": ("namespace", "name"),
 }
 
 # Check types that must never carry target coordinates — 0069 rejected

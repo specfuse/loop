@@ -1613,6 +1613,154 @@ class BacklogStalledAdapter:
         return context
 
 
+# The `resource-pressure` check (#3729) reads Container Insights, not the
+# Application Insights tables: a container killed for memory leaves no
+# application telemetry, only the platform's own pod inventory.
+_RESOURCE_PRESSURE_WINDOW = "1h"
+_OOM_REASON = "OOMKilled"
+
+
+def _resource_pressure_query(namespaces: Sequence[str], window_seconds: int) -> str:
+    """One query for every target's namespaces over *window_seconds*. Built
+    only from operator-configured namespaces and durations — never from a
+    returned row. One row per pod-container snapshot whose last termination
+    was an OOM kill inside the window; the adapter groups them by workload."""
+    scope = ", ".join(f"'{_kql_literal(ns)}'" for ns in sorted(set(namespaces)))
+    return (
+        "KubePodInventory "
+        f"| where TimeGenerated > ago({window_seconds}s) and Namespace in ({scope}) "
+        "| extend lastStatus = todynamic(ContainerLastStatus) "
+        "| extend lastReason = tostring(lastStatus.reason), "
+        "finishedAt = todatetime(lastStatus.finishedAt) "
+        f"| where lastReason == '{_OOM_REASON}' and finishedAt > ago({window_seconds}s) "
+        "| project TimeGenerated, namespace = Namespace, "
+        "controller = ControllerName, pod = Name, container = ContainerName, "
+        "reason = lastReason, finished_at = finishedAt"
+    )
+
+
+def _oom_reproduce_query(namespace: str, name: str, window_seconds: int) -> str:
+    return (
+        "KubePodInventory\n"
+        f"| where TimeGenerated > ago({window_seconds}s) "
+        f"and Namespace == '{_kql_literal(namespace)}' "
+        f"and ControllerName == '{_kql_literal(name)}'\n"
+        "| extend lastStatus = todynamic(ContainerLastStatus)\n"
+        f"| where tostring(lastStatus.reason) == '{_OOM_REASON}'\n"
+        "| project TimeGenerated, Name, ContainerName, ContainerLastStatus, "
+        "ContainerRestartCount\n"
+        "| order by TimeGenerated desc"
+    )
+
+
+class ResourcePressureAdapter:
+    """``TelemetryAdapter`` for the ``resource-pressure`` check type (#3729).
+
+    Each target is a ``{namespace, name}`` workload (``name`` is the pod
+    controller's name). One Container Insights query serves every target per
+    run. For each target it yields an ``oom-killed`` finding when a container
+    of the workload last terminated with ``OOMKilled`` inside ``window``
+    (default ``1h``; a target's own ``window`` wins over the check's). Two
+    pods of one workload killed in the run are one finding naming both. The
+    check assigns no severity.
+    """
+
+    def __init__(
+        self,
+        *,
+        component: str,
+        environment: Mapping[str, object],
+        transport: AppInsightsTransport,
+        targets: Sequence[Mapping[str, str]],
+        reference_time: datetime,
+        window: Optional[str] = None,
+    ) -> None:
+        self._component = component
+        self._telemetry = resolve_telemetry(component, environment)
+        self._transport = transport
+        self._targets = [
+            t for t in targets if t.get("namespace") and t.get("name")
+        ]
+        self._reference_time = reference_time
+        self._window = window
+
+    def _window_seconds(self, target: Mapping[str, str]) -> int:
+        text = str(target.get("window") or self._window or _RESOURCE_PRESSURE_WINDOW)
+        return parse_duration_seconds(text, "window")
+
+    def fetch_failures(self) -> Iterator[FailureArtifact]:
+        if not self._targets:
+            return
+        windows = [self._window_seconds(t) for t in self._targets]
+        query = _resource_pressure_query(
+            [str(t["namespace"]) for t in self._targets], max(windows)
+        )
+        rows = list(self._transport.run_query(query))
+        reference = _as_utc(self._reference_time) or datetime.now(timezone.utc)
+        for target, window in zip(self._targets, windows, strict=True):
+            kills = self._kills(rows, target, reference - timedelta(seconds=window))
+            if kills:
+                yield self._oom_killed(target, kills, window)
+
+    @staticmethod
+    def _kills(
+        rows: Sequence[Mapping[str, object]],
+        target: Mapping[str, str],
+        since: datetime,
+    ) -> dict[tuple[str, str], datetime]:
+        """The (pod, container) -> latest kill time of *target*'s workload
+        whose last termination was an OOM kill at or after *since*."""
+        kills: dict[tuple[str, str], datetime] = {}
+        for row in rows:
+            if str(row.get("namespace") or "") != target["namespace"]:
+                continue
+            if str(row.get("controller") or "") != target["name"]:
+                continue
+            if str(row.get("reason") or "") != _OOM_REASON:
+                continue
+            finished = _as_utc(row.get("finished_at")) if row.get("finished_at") else None
+            pod = str(row.get("pod") or "")
+            if finished is None or finished < since or not pod:
+                continue
+            key = (pod, str(row.get("container") or ""))
+            if key not in kills or finished > kills[key]:
+                kills[key] = finished
+        return kills
+
+    def _oom_killed(
+        self,
+        target: Mapping[str, str],
+        kills: Mapping[tuple[str, str], datetime],
+        window: int,
+    ) -> FailureArtifact:
+        namespace, name = str(target["namespace"]), str(target["name"])
+        pods = sorted({pod for pod, _ in kills})
+        containers = sorted({c for _, c in kills if c})
+        last = max(kills.values())
+        observed_text = (
+            f"workload '{namespace}/{name}': {len(pods)} pod(s) OOMKilled within "
+            f"the last {_duration_text(timedelta(seconds=window))} "
+            f"({', '.join(pods)}); last kill at {_iso(last)}"
+        )
+        context = {
+            "Pods": "\n".join(pods),
+            "Last kill (UTC)": _iso(last),
+            "Thresholds": f"window: {_duration_text(timedelta(seconds=window))}",
+            "Investigate": _oom_reproduce_query(namespace, name, window),
+        }
+        if containers:
+            context = {"Containers": "\n".join(containers), **context}
+        artifact = FailureArtifact.from_target(
+            component=self._component,
+            check_type="resource-pressure",
+            target={"namespace": namespace, "name": name},
+            failure_class="oom-killed",
+            failure_signature=f"resource-pressure:{namespace}/{name}",
+            observed_text=observed_text,
+        )
+        return redact_artifact(replace(artifact, context=context))
+
+
 def build_app_insights_transport(
     *, workspace_id: str, credential: object
 ) -> AppInsightsTransport:

@@ -55,6 +55,7 @@ CHECK_TYPES = frozenset(
         "heartbeat",
         "invariant",
         "queue-stalled",
+        "resource-pressure",
     }
 )
 HARVEST_MODE_VALUES = frozenset({"peek", "quarantine"})
@@ -285,6 +286,13 @@ def _check_checks(
                     f"'backlog-stalled' check requires 'targets' — each target "
                     f"needs 'name' and 'stall_after'"
                 )
+        elif check_type == "resource-pressure":
+            if check.get("targets") is None:
+                findings.append(
+                    f"component '{component_label}': checks[{index}]: "
+                    f"'resource-pressure' check requires 'targets' — each target "
+                    f"needs 'namespace' and 'name'"
+                )
         elif check_type == "dependency-regression":
             findings.extend(_check_dependency_regression(check, component_label, index))
         elif check_type == "invariant":
@@ -313,6 +321,7 @@ _TARGET_REQUIRED_FIELDS = {
     "dlq": ("subscription", "function"),
     "heartbeat": ("name",),
     "queue-stalled": ("subscription", "function"),
+    "resource-pressure": ("namespace", "name"),
 }
 DEPLOY_SIGNAL_KINDS = frozenset({"app-version"})
 
