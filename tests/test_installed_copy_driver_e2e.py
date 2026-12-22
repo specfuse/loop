@@ -242,13 +242,20 @@ class PinnedRunRecordsAndSurvivesDriverEdits(unittest.TestCase):
         self.assertEqual(len(pinned), 1, self.events)
         payload = pinned[0]["payload"]
         self.assertTrue(payload.get("tree"))
-        recorded_path = Path(payload["path"]).resolve()
+        # events.jsonl redacts home-directory prefixes, and the driver's gates
+        # run with TMPDIR inside the repository (#3803), so under a home
+        # directory the recorded path is the redacted form: compare like with like.
+        from specfuse.loop.loop import _redact_home_paths
+        recorded_path = payload["path"]
+        pin_cache = _redact_home_paths(str(self.pin_cache_dir.resolve()))
         self.assertTrue(
-            str(recorded_path).startswith(str(self.pin_cache_dir.resolve())),
+            recorded_path.startswith(pin_cache),
             f"recorded path {recorded_path} is not under the pin cache "
-            f"{self.pin_cache_dir} — it must be the pin, not the working "
+            f"{pin_cache} — it must be the pin, not the working "
             f"tree's specfuse/loop/")
-        self.assertNotEqual(recorded_path, (self.root / "specfuse" / "loop").resolve())
+        self.assertNotEqual(
+            recorded_path,
+            _redact_home_paths(str((self.root / "specfuse" / "loop").resolve())))
 
     def test_a_driver_edit_does_not_halt_the_run(self):
         halting = [

@@ -70,6 +70,28 @@ class TestSourceTreeDetection(unittest.TestCase):
 
             self.assertIsNone(source_tree_package_dir(root))
 
+    def test_the_walk_stops_at_a_git_ceiling_directory(self):
+        """#3803: the driver runs gates with TMPDIR inside the repository's
+        git dir and GIT_CEILING_DIRECTORIES at its scratch root. A project
+        made there has no driver source of its own; finding the enclosing
+        checkout's is the walk escaping the ceiling git itself honours."""
+        import os
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            outer = Path(tmp)
+            _make_source_checkout(outer)
+            ceiling = outer / ".git" / "specfuse-tmp"
+            project = ceiling / "run-1" / "proj"
+            (project / ".specfuse").mkdir(parents=True)
+
+            self.assertIsNotNone(source_tree_package_dir(project))
+            with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(ceiling)}):
+                self.assertIsNone(source_tree_package_dir(project))
+                # A checkout below the ceiling is still found.
+                inner = _make_source_checkout(ceiling / "run-1")
+                self.assertEqual(source_tree_package_dir(project), inner.resolve())
+
     def test_this_repository_is_detected_as_a_checkout(self):
         """Real input, not a fixture: this repo IS a driver checkout."""
         self.assertEqual(

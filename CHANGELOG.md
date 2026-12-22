@@ -26,6 +26,10 @@ Entries below cover only work landing from FEAT-2026-0064 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- Finding the driver's own source checkout (which decides whether a run pins its build) now stops at `GIT_CEILING_DIRECTORIES`, as git does. Gates run with `TMPDIR` inside the repository's git dir, so a project a test makes there was taken for a driver checkout, and every broad run in a checkout of this repository failed seven tests. (#3803)
+
 ## [0.37.2+umbrella.0.17.0] - 2026-12-21
 
 ### Fixed
