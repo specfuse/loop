@@ -1,13 +1,22 @@
 ---
 id: FEAT-LOOP-2026-0256/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.50
 produces:
   - .specfuse/rules/design-for-diagnosis.md
   - specfuse/loop/data/rules/design-for-diagnosis.md
   - tests/test_runtime_metrics_rule.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T16:10:36.383266+00:00
+duration_seconds: 20.601
+cost_usd: 0.119588
+input_tokens: 8
+output_tokens: 2162
 ---
 
 # T04 — design-for-diagnosis: a container workload exports its runtime's memory metrics

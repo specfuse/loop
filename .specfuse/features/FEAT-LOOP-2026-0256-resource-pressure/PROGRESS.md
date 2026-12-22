@@ -2,3 +2,4 @@
 - **FEAT-LOOP-2026-0256/T02**: ResourcePressureAdapter now files memory-near-limit and restart-loop from the same single Container Insights query (KubePodInventory left-joined to Perf), with check- and target-level sustain/memory_ratio/max_restarts overrides.
   - note: Query rows now carry restarts, status_reason and a dynamic `samples` list (Perf join); the Perf samples repeat on every snapshot row of a container and the adapter dedups them. T03 lint should reuse the adapter's validation rules for sustain, memory_ratio and max_restarts. T05 live parse is the first real run of the join.
 - **FEAT-LOOP-2026-0256/T03**: monitor-lint now validates resource-pressure keys at check and target level. Schema doc, packaged copy and example updated. Red-first not observed: the lint code and test were written together.
+- **FEAT-LOOP-2026-0256/T04**: attempt 1 outcome=passed
