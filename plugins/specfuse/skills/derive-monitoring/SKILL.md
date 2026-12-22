@@ -145,7 +145,15 @@ carrying the schedule's name in a `scheduleName` property, under the
 component's role name. The marker to search for is that event name unless the
 project's pattern table names its own emitter. A component with heartbeat
 targets and no emission gets a `heartbeat-emission` finding: without it, every
-target reports as a silent schedule from the check's first run. The `version-stamping` property is per-component: an HTTP-serving component must
+target reports as a silent schedule from the check's first run. Where the
+emission is found, read what the event carries at that site: an emission with
+none of the rule's four outcome values (`consecutiveFailures`,
+`lastSucceededAt`, `lastFinishedAt`, `lastStartedAt` — the rule's
+**Optional outcome values**) gets one `heartbeat-outcome` finding, naming the four values
+and that section. Without them the check sees only that the schedule fired, so
+a job that fires on time and fails every time still passes; with them the
+check can file `failing-schedule`, `stuck-tick` and `no-recent-success`. An
+emission carrying any of the four gets no finding: each value is optional. The `version-stamping` property is per-component: an HTTP-serving component must
 show, in its own scope, evidence of a service version that changes on every
 deployment (the markers come from the project's `version_stamping_markers`
 pattern table; discovery cannot tell a build-injected stamp from a constant

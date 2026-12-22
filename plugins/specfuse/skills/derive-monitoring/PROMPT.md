@@ -80,7 +80,11 @@ emission, DLQ failure-context capture, version stamping, data-store signals,
 backlog-snapshot emission (each detailed below). A component given `heartbeat`
 targets whose own code emits no `ScheduleHeartbeat` event (schedule name
 in a `scheduleName` property, under its role name) gets a
-`heartbeat-emission` finding — those targets would all report silent. An HTTP-serving component showing no per-deployment version stamp (`version-stamping`) gets one finding and no `http-status-regression` check; with the stamp it gets that check (`deploy_signal: {kind: app-version}`, a `window_after_deploy`).
+`heartbeat-emission` finding — those targets would all report silent. An
+emission that carries none of the rule's four **Optional outcome values**
+(`consecutiveFailures`, `lastSucceededAt`, `lastFinishedAt`, `lastStartedAt`)
+gets one `heartbeat-outcome` finding: the check then sees only that the job
+fired, never that it failed. An HTTP-serving component showing no per-deployment version stamp (`version-stamping`) gets one finding and no `http-status-regression` check; with the stamp it gets that check (`deploy_signal: {kind: app-version}`, a `window_after_deploy`).
 
 A component whose scope shows a data store (connection setting, data-access
 library, migrations directory) gets the `data-store-signals` audit. The monitor
