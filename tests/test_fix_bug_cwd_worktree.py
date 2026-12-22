@@ -66,9 +66,12 @@ class TestFixBugSessionRunsInItemWorktree(unittest.TestCase):
     def test_gh_calls_are_not_relocated(self):
         calls = self._dispatch("/tmp/specfuse-item-bug-2350")
 
-        gh = [kw for argv, kw in calls if argv[:1] == ["gh"]]
-        self.assertEqual(len(gh), 1)
-        self.assertNotIn("cwd", gh[0])
+        # Every gh call stays in the run's own cwd: the lane's issue read and,
+        # since FEAT-LOOP-2026-0202, the provider's merged-fix timeline check.
+        gh = [(argv, kw) for argv, kw in calls if argv[:1] == ["gh"]]
+        self.assertIn(["gh", "issue", "view", "2350"], [argv for argv, _ in gh])
+        for argv, kw in gh:
+            self.assertNotIn("cwd", kw, argv)
 
     def test_default_runner_forwards_cwd_to_subprocess(self):
         with patch.object(agent_run.subprocess, "run") as run:

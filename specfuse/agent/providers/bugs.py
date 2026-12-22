@@ -159,7 +159,8 @@ def _merged_fix_from_timeline(events: Sequence[Any], repo: str) -> Optional[tupl
         merged_at = source["pull_request"].get("merged_at")
         if not merged_at:
             continue
-        if (source.get("repository") or {}).get("full_name") != repo:
+        # GitHub owner and repository names are case-insensitive.
+        if ((source.get("repository") or {}).get("full_name") or "").lower() != repo.lower():
             continue
         if merged_at <= labelled_at:
             continue

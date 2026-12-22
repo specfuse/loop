@@ -187,6 +187,13 @@ release script must run `python3 -m specfuse.loop.changelog_fragments collate`
 before stamping the release, so fragments fold into `CHANGELOG.md` and are
 deleted first.
 
+**What the bug lane skips.** An issue is not dispatched when it carries a
+human-owned label, has an open PR, sits below the `rules.bugs.min_severity`
+floor, or carries a label listed in `rules.bugs.skip_labels` (fixed, awaiting
+verification). Triage intake and the run summary's re-run list skip
+`skip_labels` issues too. An issue whose fix already merged since it was
+triaged starts no session and escalates once, instead of being re-fixed.
+
 ---
 
 ## 3. The autonomous lifecycle

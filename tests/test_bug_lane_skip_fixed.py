@@ -89,6 +89,10 @@ class MergedFixEscalatesTest(unittest.TestCase):
     def test_no_labelled_event(self):
         self._assert_escalates([_xref(77, "2026-11-05T10:00:00Z")])
 
+    def test_repository_name_differs_only_in_case(self):
+        # GitHub reports the canonical `Owner/Repo`; the run may be given `o/r`.
+        self._assert_escalates([_xref(77, "2026-11-05T10:00:00Z", repo="O/R")])
+
 
 class NotAFixTest(unittest.TestCase):
     def _assert_dispatches(self, events):
