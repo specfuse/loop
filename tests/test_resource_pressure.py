@@ -251,5 +251,292 @@ class ArtifactShapeTest(unittest.TestCase):
         self.assertEqual(fingerprint_artifact(first), fingerprint_artifact(later))
 
 
+_MIB = 1024 * 1024
+_LIMIT_MIB = 1000
+_WORKING_SET = "memoryWorkingSetBytes"
+_LIMIT = "memoryLimitBytes"
+
+
+def _sample(ago, counter, value):
+    return {"t": _iso(ago), "counter": counter, "value": value}
+
+
+def _usage(ratio, span=timedelta(minutes=30), step=timedelta(minutes=5), limit_mib=_LIMIT_MIB):
+    """Working-set samples at *ratio* x limit every *step* back over *span*,
+    plus one limit sample."""
+    limit = limit_mib * _MIB
+    samples = [_sample(timedelta(minutes=1), _LIMIT, limit)]
+    ago = timedelta(0)
+    while ago <= span:
+        samples.append(_sample(ago, _WORKING_SET, ratio * limit))
+        ago += step
+    return samples
+
+
+def _pod_row(
+    pod="orders-api-6d4f-aaaaa",
+    seen=timedelta(minutes=1),
+    restarts=None,
+    status_reason="",
+    samples=None,
+    controller="orders-api",
+    container="api",
+):
+    """A KubePodInventory snapshot with no OOM kill, carrying what the joined
+    Perf samples and the restart columns add."""
+    return {
+        "TimeGenerated": _iso(seen),
+        "namespace": "acme-widget",
+        "controller": controller,
+        "pod": pod,
+        "container": container,
+        "reason": "",
+        "finished_at": None,
+        "restarts": restarts,
+        "status_reason": status_reason,
+        "samples": samples,
+    }
+
+
+def _classes(artifacts):
+    return sorted(a.failure_class for a in artifacts)
+
+
+class MemoryNearLimitTest(unittest.TestCase):
+    def test_sustained_use_near_the_limit_files_one_finding(self):
+        artifacts, _ = _artifacts([_pod_row(samples=_usage(0.90))])
+        self.assertEqual(_classes(artifacts), ["memory-near-limit"])
+        artifact = artifacts[0]
+        self.assertEqual(artifact.failure_signature, "resource-pressure:acme-widget/orders-api")
+        self.assertEqual(
+            dict(artifact.target_coordinates),
+            {"namespace": "acme-widget", "name": "orders-api"},
+        )
+
+    def test_context_gives_peak_and_limit_in_mib_pod_and_container(self):
+        samples = _usage(0.90) + [_sample(timedelta(minutes=7), _WORKING_SET, 0.93 * _LIMIT_MIB * _MIB)]
+        artifact = _artifacts([_pod_row(samples=samples)])[0][0]
+        context = artifact.context
+        self.assertEqual(context["Peak working set"], "930 MiB")
+        self.assertEqual(context["Memory limit"], "1000 MiB")
+        self.assertIn("orders-api-6d4f-aaaaa", context["Pods"])
+        self.assertIn("api", context["Containers"])
+        self.assertEqual(context["Thresholds"], "sustain: 30m, memory_ratio: 0.85")
+        reproduce = context["Investigate"]
+        self.assertIn("Perf", reproduce)
+        self.assertIn("memoryWorkingSetBytes", reproduce)
+        self.assertIn("'orders-api'", reproduce)
+
+    def test_one_sample_below_the_ratio_inside_the_span_files_nothing(self):
+        samples = _usage(0.90) + [_sample(timedelta(minutes=12), _WORKING_SET, 0.80 * _LIMIT_MIB * _MIB)]
+        self.assertEqual(_artifacts([_pod_row(samples=samples)])[0], [])
+
+    def test_a_low_sample_before_the_span_does_not_block(self):
+        samples = _usage(0.90) + [_sample(timedelta(minutes=45), _WORKING_SET, 0.10 * _LIMIT_MIB * _MIB)]
+        self.assertEqual(_classes(_artifacts([_pod_row(samples=samples)])[0]), ["memory-near-limit"])
+
+    def test_a_sample_exactly_at_the_ratio_counts(self):
+        artifacts, _ = _artifacts([_pod_row(samples=_usage(0.5))], memory_ratio=0.5)
+        self.assertEqual(_classes(artifacts), ["memory-near-limit"])
+
+    def test_no_limit_sample_files_nothing(self):
+        samples = [s for s in _usage(0.90) if s["counter"] != _LIMIT]
+        self.assertEqual(_artifacts([_pod_row(samples=samples)])[0], [])
+
+    def test_a_zero_limit_means_no_limit(self):
+        samples = [s for s in _usage(0.90) if s["counter"] != _LIMIT]
+        samples.append(_sample(timedelta(minutes=1), _LIMIT, 0))
+        self.assertEqual(_artifacts([_pod_row(samples=samples)])[0], [])
+
+    def test_no_working_set_sample_in_the_span_files_nothing(self):
+        samples = [_sample(timedelta(minutes=1), _LIMIT, _LIMIT_MIB * _MIB)] + [
+            _sample(timedelta(minutes=40), _WORKING_SET, 0.99 * _LIMIT_MIB * _MIB)
+        ]
+        self.assertEqual(_artifacts([_pod_row(samples=samples)])[0], [])
+
+    def test_no_samples_at_all_files_nothing(self):
+        self.assertEqual(_artifacts([_pod_row(samples=None)])[0], [])
+        self.assertEqual(_artifacts([_pod_row(samples=[])])[0], [])
+
+    def test_samples_as_a_json_string_are_read(self):
+        import json
+
+        row = _pod_row(samples=json.dumps(_usage(0.90)))
+        self.assertEqual(_classes(_artifacts([row])[0]), ["memory-near-limit"])
+
+    def test_another_workload_samples_file_nothing(self):
+        row = _pod_row(samples=_usage(0.90), controller="billing-api")
+        self.assertEqual(_artifacts([row])[0], [])
+
+    def test_the_same_samples_on_repeated_snapshots_are_one_finding(self):
+        rows = [
+            _pod_row(samples=_usage(0.90), seen=timedelta(minutes=m)) for m in (1, 2, 3)
+        ]
+        artifacts, _ = _artifacts(rows)
+        self.assertEqual(_classes(artifacts), ["memory-near-limit"])
+
+    def test_query_joins_perf_to_the_pod_inventory_in_one_query(self):
+        artifacts, transport = _artifacts([_pod_row(samples=_usage(0.90))])
+        self.assertEqual(len(transport.queries), 1)
+        query = transport.queries[0]
+        self.assertTrue(query.startswith("KubePodInventory"))
+        for token in ("join", "Perf", "K8SContainer", "memoryWorkingSetBytes",
+                      "memoryLimitBytes", "InstanceName", "PodUid"):
+            self.assertIn(token, query)
+
+
+class RestartLoopTest(unittest.TestCase):
+    @staticmethod
+    def _rising(first, last, **kwargs):
+        return [
+            _pod_row(restarts=first, seen=timedelta(minutes=50), **kwargs),
+            _pod_row(restarts=last, seen=timedelta(minutes=2), **kwargs),
+        ]
+
+    def test_restarts_at_the_threshold_file_one_finding_with_the_count(self):
+        artifacts, _ = _artifacts(self._rising(2, 5))
+        self.assertEqual(_classes(artifacts), ["restart-loop"])
+        context = artifacts[0].context
+        self.assertEqual(context["Restart count"], "3")
+        self.assertIn("orders-api-6d4f-aaaaa", context["Pods"])
+        self.assertIn("api", context["Containers"])
+        self.assertEqual(context["Thresholds"], "window: 1h, max_restarts: 3")
+        self.assertIn("ContainerRestartCount", context["Investigate"])
+        self.assertIn("'orders-api'", context["Investigate"])
+
+    def test_fewer_restarts_file_nothing(self):
+        self.assertEqual(_artifacts(self._rising(2, 4))[0], [])
+
+    def test_a_count_that_does_not_move_files_nothing(self):
+        self.assertEqual(_artifacts(self._rising(40, 40))[0], [])
+
+    def test_restarts_before_the_window_do_not_count(self):
+        rows = [
+            _pod_row(restarts=2, seen=timedelta(hours=2)),
+            _pod_row(restarts=5, seen=timedelta(minutes=10)),
+        ]
+        self.assertEqual(_artifacts(rows)[0], [])
+
+    def test_a_wider_window_counts_them(self):
+        rows = [
+            _pod_row(restarts=2, seen=timedelta(hours=2)),
+            _pod_row(restarts=5, seen=timedelta(minutes=10)),
+        ]
+        self.assertEqual(_classes(_artifacts(rows, window="3h")[0]), ["restart-loop"])
+
+    def test_restarts_are_counted_per_pod_not_across_replacements(self):
+        rows = [
+            _pod_row(pod="orders-api-1-a", restarts=0, seen=timedelta(minutes=50)),
+            _pod_row(pod="orders-api-1-a", restarts=2, seen=timedelta(minutes=30)),
+            _pod_row(pod="orders-api-2-b", restarts=0, seen=timedelta(minutes=20)),
+            _pod_row(pod="orders-api-2-b", restarts=2, seen=timedelta(minutes=2)),
+        ]
+        self.assertEqual(_artifacts(rows)[0], [])
+
+    def test_crash_loop_back_off_files_one_regardless_of_count(self):
+        rows = [_pod_row(restarts=1, status_reason="CrashLoopBackOff")]
+        artifacts, _ = _artifacts(rows)
+        self.assertEqual(_classes(artifacts), ["restart-loop"])
+        self.assertIn("CrashLoopBackOff", artifacts[0].observed_text)
+
+    def test_crash_loop_back_off_without_a_restart_count_files_one(self):
+        rows = [_pod_row(restarts=None, status_reason="CrashLoopBackOff")]
+        self.assertEqual(_classes(_artifacts(rows)[0]), ["restart-loop"])
+
+    def test_a_container_that_recovered_is_not_in_crash_loop(self):
+        rows = [
+            _pod_row(status_reason="CrashLoopBackOff", seen=timedelta(minutes=30)),
+            _pod_row(status_reason="", seen=timedelta(minutes=3)),
+        ]
+        self.assertEqual(_artifacts(rows)[0], [])
+
+    def test_a_crash_loop_snapshot_before_the_window_files_nothing(self):
+        rows = [_pod_row(status_reason="CrashLoopBackOff", seen=timedelta(hours=2))]
+        self.assertEqual(_artifacts(rows)[0], [])
+
+    def test_another_workload_files_nothing(self):
+        rows = self._rising(0, 9, controller="billing-api")
+        self.assertEqual(_artifacts(rows)[0], [])
+
+    def test_two_containers_are_one_finding_with_their_total(self):
+        rows = self._rising(0, 2) + self._rising(1, 4, container="sidecar")
+        artifacts, _ = _artifacts(rows, max_restarts=2)
+        self.assertEqual(_classes(artifacts), ["restart-loop"])
+        self.assertEqual(artifacts[0].context["Restart count"], "5")
+        self.assertIn("sidecar", artifacts[0].context["Containers"])
+
+
+class ThresholdOverrideTest(unittest.TestCase):
+    def test_check_level_memory_ratio_stops_the_case(self):
+        rows = [_pod_row(samples=_usage(0.90))]
+        self.assertEqual(_artifacts(rows, memory_ratio=0.95)[0], [])
+
+    def test_target_level_memory_ratio_wins_over_the_check(self):
+        rows = [_pod_row(samples=_usage(0.90))]
+        target = dict(_TARGET, memory_ratio=0.85)
+        artifacts, _ = _artifacts(rows, [target], memory_ratio=0.95)
+        self.assertEqual(_classes(artifacts), ["memory-near-limit"])
+        self.assertEqual(artifacts[0].context["Thresholds"], "sustain: 30m, memory_ratio: 0.85")
+
+    def test_target_level_memory_ratio_can_be_stricter(self):
+        rows = [_pod_row(samples=_usage(0.90))]
+        target = dict(_TARGET, memory_ratio=0.95)
+        self.assertEqual(_artifacts(rows, [target], memory_ratio=0.5)[0], [])
+
+    def test_max_restarts_at_check_level_and_per_target(self):
+        rows = RestartLoopTest._rising(2, 5)
+        self.assertEqual(_artifacts(rows, max_restarts=4)[0], [])
+        target = dict(_TARGET, max_restarts=3)
+        self.assertEqual(_classes(_artifacts(rows, [target], max_restarts=4)[0]), ["restart-loop"])
+        self.assertEqual(_classes(_artifacts(RestartLoopTest._rising(2, 4), max_restarts=2)[0]), ["restart-loop"])
+        target = dict(_TARGET, max_restarts=10)
+        self.assertEqual(_artifacts(rows, [target], max_restarts=1)[0], [])
+
+    def test_sustain_at_check_level_and_per_target(self):
+        # 0.80 for the older 20 minutes, 0.90 over the latest 10.
+        samples = [_sample(timedelta(minutes=1), _LIMIT, _LIMIT_MIB * _MIB)]
+        for minute in range(0, 30, 2):
+            ratio = 0.90 if minute <= 10 else 0.80
+            samples.append(_sample(timedelta(minutes=minute), _WORKING_SET, ratio * _LIMIT_MIB * _MIB))
+        rows = [_pod_row(samples=samples)]
+        self.assertEqual(_artifacts(rows)[0], [])
+        self.assertEqual(_classes(_artifacts(rows, sustain="10m")[0]), ["memory-near-limit"])
+        target = dict(_TARGET, sustain="30m")
+        self.assertEqual(_artifacts(rows, [target], sustain="10m")[0], [])
+        target = dict(_TARGET, sustain="10m")
+        self.assertEqual(_classes(_artifacts(rows, [target])[0]), ["memory-near-limit"])
+
+    def test_the_query_spans_the_longest_of_window_and_sustain(self):
+        _, transport = _artifacts([], sustain="3h")
+        self.assertIn("ago(10800s)", transport.queries[0])
+        _, transport = _artifacts([], window="4h", sustain="3h")
+        self.assertIn("ago(14400s)", transport.queries[0])
+        _, transport = _artifacts([], [dict(_TARGET, sustain="5h")])
+        self.assertIn("ago(18000s)", transport.queries[0])
+
+    def test_invalid_thresholds_are_refused_naming_the_key(self):
+        for kwargs, key in (
+            ({"sustain": "soon"}, "sustain"),
+            ({"memory_ratio": 1.5}, "memory_ratio"),
+            ({"memory_ratio": "high"}, "memory_ratio"),
+            ({"max_restarts": 0}, "max_restarts"),
+        ):
+            with self.subTest(key=key):
+                with self.assertRaises(ValueError) as caught:
+                    _artifacts([_pod_row()], **kwargs)
+                self.assertIn(key, str(caught.exception))
+
+    def test_the_three_classes_on_one_workload_are_three_fingerprints(self):
+        oom = _row(ago=timedelta(minutes=10))
+        loop = _pod_row(restarts=0, seen=timedelta(minutes=50))
+        loop_end = _pod_row(restarts=4, seen=timedelta(minutes=2), samples=_usage(0.90))
+        artifacts, _ = _artifacts([oom, loop, loop_end])
+        self.assertEqual(_classes(artifacts), ["memory-near-limit", "oom-killed", "restart-loop"])
+        self.assertEqual(len({a.failure_signature for a in artifacts}), 1)
+        self.assertEqual(len({fingerprint_artifact(a) for a in artifacts}), 3)
+        for artifact in artifacts:
+            self.assertNotIn("severity", " ".join(artifact.context).lower())
+
+
 if __name__ == "__main__":
     unittest.main()
