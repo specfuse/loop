@@ -1,8 +1,19 @@
 ---
 gate: 1
-status: open
+status: awaiting_review
 feature_oracle: "python3 -m unittest tests.test_bug_lane_skip_fixed -v -b"
 cost_budget_usd: 18.00
+broad_run:
+  tree: 12064a6191eeb830a9826d911a8543fbaba3da75:25e075cd8808579e927e40b8c64e5cb0371b6f57:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:a6a291bb1c4713a428a299bc8908095b1a9be099:adbdf344fda13d46ec7c33701495fb2cc6873485:bbd1aea514612d76722a18c7aece7c767cf1a076:bc7027c17c0d5f1fb9431776f3b2fc0ef630194a:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:c5da5172b936da760e581296ec8c480a195d037e:caffe2d63ceacde448842a91bc7a12c206a67523:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:f7c9e896ecbc3b5002fcd654b9a48af5ea0e9257:fa2f4f88657587b6e3b560977858810846b1d366:fb41a38a6c91d2ed0a88769e82c9015b794e0aff
+  ran_at: 2026-12-22T15:40:27.624571+00:00
+  ok: false
+  failing:
+    - gate: tests
+      failure_class: tests
+      failure_signature: "(failures=2,"
+    - gate: coverage
+      failure_class: other
+      failure_signature: "no_gate_marker"
 ---
 
 # Gate 1 — the bug lane skips already-fixed issues and says so
