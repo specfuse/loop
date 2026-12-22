@@ -118,7 +118,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0117 | A re-close measures only what failed: narrow greens survive a re-arm unless the tree they proved changed | done | `.specfuse/features/FEAT-LOOP-2026-0117-re-close-measures-only-what-failed/` | [→ archive](roadmap-archive.md#feat-loop-2026-0117) |
 | FEAT-LOOP-2026-0200 | Bug lane: detect merge conflicts and branch items from current main | planned | — | [→ detail](#feat-loop-2026-0200) |
 | FEAT-LOOP-2026-0201 | Every shipped feature leaves a CHANGELOG trace | planned | — | [→ detail](#feat-loop-2026-0201) |
-| FEAT-LOOP-2026-0202 | Bug lane: skip issues that are fixed and awaiting verification | planned | — | [→ detail](#feat-loop-2026-0202) |
+| FEAT-LOOP-2026-0202 | Bug lane: skip issues that are fixed and awaiting verification | active | `.specfuse/features/FEAT-LOOP-2026-0202-skip-fixed-bugs/` | [→ detail](#feat-loop-2026-0202) |
 | FEAT-LOOP-2026-0203 | Monitoring: deploy-correlated HTTP status regression check | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0203) |
 | FEAT-LOOP-2026-0204 | Monitoring: findings a diagnosis can start from (reopen, not refile; heartbeat grace; per-check diagnostic context) | done | `.specfuse/features/FEAT-LOOP-2026-0204-actionable-findings/` | [→ archive](roadmap-archive.md#feat-loop-2026-0204) |
 | FEAT-LOOP-2026-0205 | Monitoring: severity on the diagnosis, so findings can be prioritised | done | `.specfuse/features/FEAT-LOOP-2026-0205-diagnosis-severity/` | [→ archive](roadmap-archive.md#feat-loop-2026-0205) |
@@ -952,7 +952,9 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Benefits.** No bug-lane spend re-fixing work already in `main`; the run summary stops telling the operator to re-run for issues that need no work; a repository's own verification workflow is respected without renaming its labels.
 
-**Status: planned.**
+**Status: active.**
+
+**Tracking issue.** #3772
 
 <a id="feat-loop-2026-0256"></a>
 ## FEAT-LOOP-2026-0256 — Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule
