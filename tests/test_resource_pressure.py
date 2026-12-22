@@ -48,11 +48,13 @@ def _row(
     namespace="acme-widget",
     controller="orders-api",
     container="api",
+    controller_kind=None,
 ):
     return {
         "TimeGenerated": _iso(timedelta(minutes=1)),
         "namespace": namespace,
         "controller": controller,
+        **({"controller_kind": controller_kind} if controller_kind else {}),
         "pod": pod,
         "container": container,
         "reason": reason,
@@ -205,6 +207,78 @@ class OomKilledTest(unittest.TestCase):
         artifacts, transport = _artifacts([_row()], targets=[])
         self.assertEqual(artifacts, [])
         self.assertEqual(transport.queries, [])
+
+
+class DeploymentTargetTest(unittest.TestCase):
+    """Container Insights reports a Deployment's pods under their ReplicaSet,
+    ``<deployment>-<pod-template-hash>``, which changes on every rollout."""
+
+    _API = [{"namespace": "prod", "name": "api"}]
+
+    def _files(self, rows, targets=None):
+        artifacts, _ = _artifacts(rows, targets or self._API)
+        return artifacts
+
+    def test_replicaset_of_the_deployment_files_one_oom_killed(self):
+        artifacts = self._files([_row(
+            namespace="prod", controller="api-7d9f8c6b5",
+            controller_kind="ReplicaSet", pod="api-7d9f8c6b5-xk2lp",
+        )])
+        self.assertEqual([a.failure_class for a in artifacts], ["oom-killed"])
+        self.assertEqual(
+            dict(artifacts[0].target_coordinates), {"namespace": "prod", "name": "api"}
+        )
+
+    def test_controller_named_exactly_still_matches(self):
+        artifacts = self._files([_row(
+            namespace="prod", controller="api", controller_kind="StatefulSet",
+        )])
+        self.assertEqual(len(artifacts), 1)
+
+    def test_a_longer_name_is_another_workload(self):
+        rows = [_row(
+            namespace="prod", controller="api-worker-5c4b3a2d1",
+            controller_kind="ReplicaSet", pod="api-worker-5c4b3a2d1-q",
+        )]
+        self.assertEqual(self._files(rows), [])
+        worker = self._files(rows, [{"namespace": "prod", "name": "api-worker"}])
+        self.assertEqual(len(worker), 1)
+        self.assertEqual(dict(worker[0].target_coordinates)["name"], "api-worker")
+
+    def test_hash_suffix_needs_a_replicaset(self):
+        rows = [_row(
+            namespace="prod", controller="api-7d9f8c6b5", controller_kind="StatefulSet",
+        )]
+        self.assertEqual(self._files(rows), [])
+
+    def test_another_namespace_does_not_match(self):
+        rows = [_row(
+            namespace="staging", controller="api-7d9f8c6b5", controller_kind="ReplicaSet",
+        )]
+        self.assertEqual(self._files(rows), [])
+
+    def test_query_has_the_replicaset_rule_and_no_exact_only_filter(self):
+        _, transport = _artifacts([], self._API)
+        query = transport.queries[0]
+        self.assertIn("ControllerKind == 'ReplicaSet'", query)
+        self.assertIn("matches regex '^api-[a-z0-9]+$'", query)
+        self.assertNotIn("ControllerName in (", query)
+        self.assertIn("ControllerKind", query.split("| project", 1)[1])
+
+    def test_regex_metacharacters_in_a_name_are_escaped(self):
+        query = aai._resource_pressure_query(["prod"], 3600, ["a.b"])
+        self.assertIn("^a\\\\.b-[a-z0-9]+$", query)
+
+    def test_every_reproduce_query_uses_the_same_rule(self):
+        for build in (
+            aai._oom_reproduce_query,
+            aai._memory_reproduce_query,
+            aai._restart_reproduce_query,
+        ):
+            query = build("prod", "api", 3600)
+            self.assertIn("ControllerKind == 'ReplicaSet'", query, build.__name__)
+            self.assertIn("matches regex '^api-[a-z0-9]+$'", query, build.__name__)
+            self.assertNotIn("ControllerName == 'api'\n", query, build.__name__)
 
 
 class ArtifactShapeTest(unittest.TestCase):

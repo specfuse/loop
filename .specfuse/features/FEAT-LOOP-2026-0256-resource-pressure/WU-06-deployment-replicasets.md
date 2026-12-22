@@ -1,13 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0256/T06
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 effort: high
 produces:
   - specfuse/monitor/providers/azure_app_insights.py
   - tests/test_resource_pressure.py
+model: sonnet
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-22T16:10:57.209641+00:00
+duration_seconds: 29.013
+cost_usd: 0.23898
+input_tokens: 16
+output_tokens: 6604
 ---
 
 # T06 — a Deployment target matches its ReplicaSets' pods

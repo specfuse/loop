@@ -1627,6 +1627,32 @@ _MEMORY_LIMIT_COUNTER = "memoryLimitBytes"
 _MIB = 1024 * 1024
 
 
+def _controller_clause(names: Sequence[str]) -> str:
+    """KQL predicate: a pod belongs to workload *name* when its controller is
+    *name* itself, or is a ReplicaSet ``<name>-<pod-template-hash>`` (what
+    Container Insights reports for a Deployment's pods; the ReplicaSet name
+    changes on every rollout). ``matches regex`` is a partial match, so the
+    pattern is anchored. Names come from configuration only."""
+    clauses = []
+    for name in sorted(set(names)):
+        pattern = _kql_literal(f"^{re.escape(name)}-[a-z0-9]+$")
+        clauses.append(
+            f"ControllerName == '{_kql_literal(name)}' "
+            f"or (ControllerKind == 'ReplicaSet' "
+            f"and ControllerName matches regex '{pattern}')"
+        )
+    return "(" + " or ".join(clauses) + ")"
+
+
+def _is_workload_controller(name: str, kind: str, controller: str) -> bool:
+    """Python twin of :func:`_controller_clause` for one workload name."""
+    if controller == name:
+        return True
+    return kind == "ReplicaSet" and re.fullmatch(
+        re.escape(name) + r"-[a-z0-9]+", controller
+    ) is not None
+
+
 def _resource_pressure_query(
     namespaces: Sequence[str],
     window_seconds: int,
@@ -1643,8 +1669,7 @@ def _resource_pressure_query(
     own thresholds in Python from a single round trip. ``Perf`` names a
     container by an ``InstanceName`` ending ``/<PodUid>/<ContainerName>``."""
     scope = ", ".join(f"'{_kql_literal(ns)}'" for ns in sorted(set(namespaces)))
-    workloads = ", ".join(f"'{_kql_literal(n)}'" for n in sorted(set(names)))
-    controller_filter = f" and ControllerName in ({workloads})" if workloads else ""
+    controller_filter = f" and {_controller_clause(names)}" if names else ""
     return (
         "KubePodInventory "
         f"| where TimeGenerated > ago({window_seconds}s) and Namespace in ({scope})"
@@ -1664,7 +1689,8 @@ def _resource_pressure_query(
         "'counter', CounterName, 'value', CounterValue)) by PodUid, container"
         ") on PodUid, container "
         "| project TimeGenerated, namespace = Namespace, "
-        "controller = ControllerName, pod = Name, container, "
+        "controller = ControllerName, controller_kind = ControllerKind, "
+        "pod = Name, container, "
         "reason = lastReason, finished_at = finishedAt, "
         "restarts = ContainerRestartCount, status_reason = ContainerStatusReason, "
         "samples"
@@ -1676,7 +1702,7 @@ def _oom_reproduce_query(namespace: str, name: str, window_seconds: int) -> str:
         "KubePodInventory\n"
         f"| where TimeGenerated > ago({window_seconds}s) "
         f"and Namespace == '{_kql_literal(namespace)}' "
-        f"and ControllerName == '{_kql_literal(name)}'\n"
+        f"and {_controller_clause([name])}\n"
         "| extend lastStatus = todynamic(ContainerLastStatus)\n"
         f"| where tostring(lastStatus.reason) == '{_OOM_REASON}'\n"
         "| project TimeGenerated, Name, ContainerName, ContainerLastStatus, "
@@ -1690,7 +1716,7 @@ def _memory_reproduce_query(namespace: str, name: str, window_seconds: int) -> s
         "KubePodInventory\n"
         f"| where TimeGenerated > ago({window_seconds}s) "
         f"and Namespace == '{_kql_literal(namespace)}' "
-        f"and ControllerName == '{_kql_literal(name)}'\n"
+        f"and {_controller_clause([name])}\n"
         "| extend container = ContainerName\n"
         "| summarize by PodUid, container, Name\n"
         "| join kind=inner ("
@@ -1712,7 +1738,7 @@ def _restart_reproduce_query(namespace: str, name: str, window_seconds: int) -> 
         "KubePodInventory\n"
         f"| where TimeGenerated > ago({window_seconds}s) "
         f"and Namespace == '{_kql_literal(namespace)}' "
-        f"and ControllerName == '{_kql_literal(name)}'\n"
+        f"and {_controller_clause([name])}\n"
         "| project TimeGenerated, Name, ContainerName, ContainerRestartCount, "
         "ContainerStatusReason\n"
         "| order by TimeGenerated desc"
@@ -1867,7 +1893,11 @@ class ResourcePressureAdapter:
     def _is_of(row: Mapping[str, object], target: Mapping[str, str]) -> bool:
         return (
             str(row.get("namespace") or "") == target["namespace"]
-            and str(row.get("controller") or "") == target["name"]
+            and _is_workload_controller(
+                target["name"],
+                str(row.get("controller_kind") or ""),
+                str(row.get("controller") or ""),
+            )
         )
 
     @staticmethod
