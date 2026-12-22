@@ -81,12 +81,35 @@ def source_tree_package_dir(start: Optional[Path] = None) -> Optional[Path]:
     `specfuse/loop/loop.py`. Returns `None` when there is none -- the normal
     case for a project that installed Specfuse, and the reason this check is
     silent there.
+
+    The walk honours `GIT_CEILING_DIRECTORIES` as git does (#3803): no
+    directory at or above a ceiling is examined, *start* itself excepted. The
+    driver runs gates with `TMPDIR` inside the repository's git dir and a
+    ceiling at its scratch root, so a test project made there is outside any
+    checkout for git; without the ceiling this walk would find the enclosing
+    one's driver source.
     """
     current = (start if start is not None else Path.cwd()).resolve()
+    ceilings = _ceiling_dirs()
     for candidate in (current, *current.parents):
+        if candidate != current and candidate in ceilings:
+            return None
         if (candidate / _SOURCE_MARKER).is_file():
             return (candidate / "specfuse" / "loop").resolve()
     return None
+
+
+def _ceiling_dirs() -> "set[Path]":
+    """`GIT_CEILING_DIRECTORIES`, resolved; empty entries ignored."""
+    raw = os.environ.get("GIT_CEILING_DIRECTORIES", "")
+    dirs = set()
+    for entry in raw.split(os.pathsep):
+        if entry:
+            try:
+                dirs.add(Path(entry).resolve())
+            except (OSError, RuntimeError):
+                continue
+    return dirs
 
 
 #: Repo root, relative to which the pin cache lives -- overridable so tests
