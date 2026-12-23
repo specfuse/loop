@@ -137,7 +137,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0256 | Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule | planned | — | [→ detail](#feat-loop-2026-0256) |
 | FEAT-LOOP-2026-0257 | Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age) | planned | — | [→ detail](#feat-loop-2026-0257) |
 | FEAT-LOOP-2026-0258 | Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance | done | `.specfuse/features/FEAT-LOOP-2026-0258-heartbeat-outcome/` | [→ archive](roadmap-archive.md#feat-loop-2026-0258) |
-| FEAT-LOOP-2026-0259 | Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight | active | `.specfuse/features/FEAT-LOOP-2026-0259-agent-permission-profile/` | [→ detail](#feat-loop-2026-0259) |
+| FEAT-LOOP-2026-0259 | Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight | done | `.specfuse/features/FEAT-LOOP-2026-0259-agent-permission-profile/` | [→ archive](roadmap-archive.md#feat-loop-2026-0259) |
 | FEAT-LOOP-2026-0260 | Monitor: cap new issues per component per run and roll the overflow into one summary issue | planned | — | [→ detail](#feat-loop-2026-0260) |
 | FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | planned | — | [→ detail](#feat-loop-2026-0261) |
 | FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | planned | — | [→ detail](#feat-loop-2026-0262) |
@@ -970,19 +970,6 @@ Sequenced after FEAT-LOOP-2026-0256, whose Container Insights queries it reuses.
 **Status: planned.**
 
 **Tracking issue.** #3729
-
-<a id="feat-loop-2026-0259"></a>
-## FEAT-LOOP-2026-0259 — Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight
-
-**Why.** `specfuse-agent`, autofix, diagnose and triage start their sessions as a plain `claude -p --model … --effort …` (`specfuse/agent/invoke.py`, `build_claude_argv`), so the permission mode comes from the invoking user's own Claude Code settings, outside the project. An operator whose interactive default is `bypassPermissions` gets that mode in every scheduled, unattended session. Those sessions read finding and issue bodies that carry attacker-influenceable telemetry text, which is a prompt-injection path to the operator's cloud and GitHub credentials (#3642). Two neighbouring gaps widen it. `rules.bugs.automerge: "off"` stops the lane's own merge but does not bound a `contents: write` token on a default branch with no pull-request rule (#3643). Diagnose and autofix sessions that query Log Analytics themselves bypass the monitor's redaction (#3647). The loop driver already treats skipping permissions as an explicit, audited choice (`unsandboxed: true` plus a rationale); the agent lanes have no equivalent.
-
-**Goal.** Every unattended session launches with an explicit settings profile that the project controls (for example `.specfuse/agent-settings.json`, shipped with a conservative default allowlist) and an explicit permission mode. A run refuses to start, or warns loudly in its summary, when the effective mode is `bypassPermissions` and the policy has not opted in with a recorded rationale. An `agent doctor`/preflight check reads the default branch's merge posture (does it require a PR? can the token edit `.github/workflows`? is the identity a ruleset bypass actor?) and warns when automerge is off but merges are not actually gated. `lifecycles.md` documents running the agent as a dedicated OS user, and the redaction gap until a redacting query helper exists.
-
-**Benefits.** What an unattended session may do is decided in the repository, reviewed like code, and the same on every host, instead of depending on one operator's personal settings file. "Automerge off" means what operators assume it means, or the run says plainly that it does not. Closes the one part of the pipeline the privacy documentation cannot currently describe.
-
-**Tracking issue.** #3642
-
-**Status: active.**
 
 <a id="feat-loop-2026-0260"></a>
 ## FEAT-LOOP-2026-0260 — Monitor: cap new issues per component per run and roll the overflow into one summary issue

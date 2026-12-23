@@ -5,7 +5,7 @@ slug: agent-permission-profile
 branch: feat/FEAT-LOOP-2026-0259-agent-permission-profile
 roadmap_goal: Every session an unattended `specfuse-agent` run starts, its own and the feature driver's, launches with an explicit permission mode and a settings profile the project controls, so a personal `bypassPermissions` default never reaches a headless session; a bypass needs a recorded policy rationale, denied calls are reported, and the run warns when "automerge off" is not enforced by the default branch.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3642
 planned_cost_usd: 32.50
 ---
