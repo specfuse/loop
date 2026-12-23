@@ -56,6 +56,7 @@ from specfuse.agent.budget import (
     RunBudget,
 )
 from specfuse.agent import worktree
+from specfuse.agent.merge_posture import NOT_ENFORCED, UNKNOWN, read_merge_posture
 from specfuse.agent.repo_detect import detect_repo
 from specfuse.agent.state import AgentSnapshot, gather_snapshot
 from specfuse.loop import agent_policy, session_profile
@@ -319,6 +320,9 @@ class RunSummary:
     #: `(label, count)` for every call the session profile denied, most
     #: frequent first (FEAT-LOOP-2026-0259/T04).
     denied_calls: tuple = ()
+    #: One line when automerge is off but the default branch does not require a
+    #: pull request, or the posture could not be read (FEAT-LOOP-2026-0259/T05).
+    merge_posture_note: str = ""
 
 
 def _bug_marked_numbers(snapshot: AgentSnapshot) -> set:
@@ -1043,6 +1047,22 @@ def _run_agent(
         else:
             report(f"session profile: {_profile.mode} ({_profile.source})")
 
+        # #3643: `automerge: off` stops only the lane's own merge. Say so when
+        # the default branch would still accept a direct push. Read-only; never
+        # refuses the run.
+        merge_posture_note = ""
+        if not snapshot.bug_automerge:
+            _posture = read_merge_posture(runner, repo)
+            if _posture.state == NOT_ENFORCED:
+                merge_posture_note = (
+                    "merge posture: not enforced — the default branch accepts "
+                    'direct pushes; automerge "off" stops only the lane\'s own merge'
+                )
+            elif _posture.state == UNKNOWN:
+                merge_posture_note = f"merge posture: unknown ({_posture.detail})"
+            if merge_posture_note:
+                report(merge_posture_note)
+
         # #3338: what was already marked `bug` before any item ran. The
         # difference against the final snapshot is what this run's own triage
         # produced, which is what the summary owes the operator when the run
@@ -1354,6 +1374,7 @@ def _run_agent(
             wip_refs=tuple(wip_refs),
             newly_triaged_bugs_undispatched=tuple(newly_triaged),
             newly_triaged_bugs_below_floor=tuple(below_floor),
+            merge_posture_note=merge_posture_note,
         )
     finally:
         lock_fd.close()
@@ -1387,6 +1408,8 @@ def _format_summary(summary: RunSummary) -> str:
         )
     for number, why in summary.newly_triaged_bugs_below_floor:
         lines.append(f"    #{number} newly triaged as bug, not dispatched — {why}")
+    if summary.merge_posture_note:
+        lines.append(f"  {summary.merge_posture_note}")
     if summary.denied_calls:
         lines.extend(_denied_lines(summary.denied_calls))
     return "\n".join(lines)

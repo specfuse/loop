@@ -1,13 +1,22 @@
 ---
 id: FEAT-LOOP-2026-0259/T05
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 produces:
   - specfuse/agent/merge_posture.py
   - specfuse/agent/run.py
   - tests/test_merge_posture.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T04:49:29.271291+00:00
+duration_seconds: 63.17
+cost_usd: 0.31464
+input_tokens: 28
+output_tokens: 8476
 ---
 
 # T05 — the run warns when "automerge off" is not enforced
