@@ -36,7 +36,7 @@ import json
 from typing import Any, Callable, Sequence
 
 from specfuse.agent.diagnose_invoke import AnalysisParseError, build_invocation, read_result
-from specfuse.agent.invoke import run_claude, usage_spend
+from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
 from specfuse.agent.monitoring_read import (
     component_diagnose_dial,
     component_for_finding,
@@ -219,6 +219,7 @@ class FindingsDiagnoseProvider:
         argv, prompt = build_invocation(number, title, body, self._repo, self._working_dir)
         invoked = run_claude(argv, prompt, runner=self._runner)
         spend = usage_spend(invoked.usage)
+        cost_usd = usage_cost_usd(invoked.usage)
 
         try:
             rendered = read_result(invoked.text)
@@ -228,6 +229,7 @@ class FindingsDiagnoseProvider:
                 detail=f"issue #{number}: {exc}",
                 escalation=_unparseable_diagnosis_payload(number, str(exc)),
                 spend=spend,
+                cost_usd=cost_usd,
             )
 
         self._runner(
@@ -250,6 +252,7 @@ class FindingsDiagnoseProvider:
             status=STATUS_COMPLETED,
             detail=f"issue #{number} diagnosed",
             spend=spend,
+            cost_usd=cost_usd,
         )
 
     def _read_labels(self, number: int) -> set:

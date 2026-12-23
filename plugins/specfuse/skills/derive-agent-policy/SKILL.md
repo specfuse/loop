@@ -62,8 +62,9 @@ from a guess.** No silent invention.
   `escalation` block — the one with a credential-shaped field — without
   actually reading it.
 - **Proposed values are not asked values, and the prose must not blur them.**
-  `budgets.max_tokens_per_run`, `budgets.max_items_per_day`,
-  `budgets.max_open_prs`, and `rules.bugs.test_paths` are the four fields
+  `budgets.max_cost_usd_per_run`, `budgets.max_tokens_per_run`,
+  `budgets.max_items_per_day`, `budgets.max_open_prs`, and
+  `rules.bugs.test_paths` are the five fields
   `propose_policy_defaults` can derive from repo evidence — present each with
   its evidence string and let the operator disagree. Every other field —
   `rules.bugs.preempt`, `rules.bugs.min_severity`, `rules.bugs.automerge`,
@@ -74,7 +75,7 @@ from a guess.** No silent invention.
 - **Where `propose_policy_defaults` proposes nothing, present the shipped
   default and say plainly that it is a default.** `propose_policy_defaults`
   omits a key entirely when the repo carries no evidence for it — a repo with
-  no `events.jsonl` gets no `max_tokens_per_run` proposal, not a plausible-
+  no `events.jsonl` gets no `max_cost_usd_per_run` or `max_tokens_per_run` proposal, not a plausible-
   looking guess dressed as one. When that happens, this skill still shows the
   operator a value to react to (`.specfuse/agent-policy.yml.example`'s shipped
   default) but labels it explicitly as a default, never as though the repo
@@ -125,8 +126,8 @@ evidence cannot answer, and never blur the two.
 ### Step 1 — Evidence gathering via `propose_policy_defaults`
 
 Call `propose_policy_defaults(repo_root)` from `specfuse/loop/policy_proposals.py`
-against the target repo. It returns a dict keyed by exactly the four fields in
-scope — `max_tokens_per_run`, `max_items_per_day`, `max_open_prs`, `test_paths`
+against the target repo. It returns a dict keyed by exactly the five fields in
+scope — `max_cost_usd_per_run`, `max_tokens_per_run`, `max_items_per_day`, `max_open_prs`, `test_paths`
 — each present only when the repo carries evidence for it, and each shaped as
 `{value, evidence}`. Read the evidence string verbatim into the draft; it names
 the exact `events_stats.collect` aggregate, gate-command scan, or `gh pr list`
@@ -199,7 +200,7 @@ blocks in view):
 
 **Forbidden questions** — anything `propose_policy_defaults` already answered.
 Asking "what's your coverage token budget?" after Step 1 already returned a
-`max_tokens_per_run` proposal with evidence is a skill bug, not a
+`max_cost_usd_per_run` or `max_tokens_per_run` proposal with evidence is a skill bug, not a
 clarification — present the proposal and ask only whether the operator wants
 to override it.
 
@@ -243,7 +244,8 @@ Present it and stop. Accept, edit, or reject as a unit before moving to 3b.
 
 ```yaml
 budgets:
-  max_tokens_per_run: <value>    # PROPOSED from evidence, or shipped default
+  max_cost_usd_per_run: <value>  # PROPOSED from evidence (recommended cap), or shipped default
+  max_tokens_per_run: <value>    # optional backstop; PROPOSED from evidence, or shipped default
   max_open_prs: <value>          # PROPOSED from evidence, or shipped default
   max_items_per_day: <value>     # PROPOSED from evidence, or shipped default
 ```
@@ -286,6 +288,7 @@ rather than draft it.
 # Reconciliation report for <repo-name>
 
 ## Evidence inventory (propose_policy_defaults)
+- max_cost_usd_per_run: <evidence string, or "no proposal — no events.jsonl / no passing implementation attempts">
 - max_tokens_per_run: <evidence string, or "no proposal — no events.jsonl / no passing implementation attempts">
 - max_items_per_day: <evidence string, or "no proposal">
 - max_open_prs: <evidence string, or "no proposal — no `gh` runner supplied">
@@ -336,15 +339,16 @@ starting state differs. Before doing anything else, check whether
 Review mode calls `review_agent_policy(repo_root)` from
 `specfuse/loop/policy_review.py`. It reads the live
 `.specfuse/agent-policy.yml`, composes `propose_policy_defaults` for the
-evidence-backed half, and returns a per-key readout for the same four in-scope
-fields Step 1 above proposes from evidence: `budgets.max_tokens_per_run`,
+evidence-backed half, and returns a per-key readout for the same five in-scope
+fields Step 1 above proposes from evidence: `budgets.max_cost_usd_per_run`,
+`budgets.max_tokens_per_run`,
 `budgets.max_items_per_day`, `budgets.max_open_prs`, and
 `rules.bugs.test_paths`. Do not re-derive this comparison by hand — call the
 function once and present its output.
 
 ### The readout, per key
 
-For each of the four keys, `review_agent_policy` returns an entry carrying:
+For each of the five keys, `review_agent_policy` returns an entry carrying:
 
 - **`current`** — the value read from the live file (or its absence).
 - **`proposal`** — what `propose_policy_defaults` returns for this key today
@@ -380,9 +384,10 @@ T04's `proposal.kind` field distinguishes two kinds of evidence-backed number,
 and the readout must carry the distinction at the point the operator reads
 it — not only in a source comment:
 
-- **`measured`** — `rules.bugs.test_paths` is the only measured value of the
-  four. It comes straight from repo evidence (`gate_commands.iter_code_gates`
-  scanning actual test-path usage) with no interpretive step in between.
+- **`measured`** — `rules.bugs.test_paths` and `budgets.max_cost_usd_per_run`
+  are the measured values of the five. They come straight from repo evidence (`gate_commands.iter_code_gates`
+  scanning actual test-path usage; the p90 passing implementation cost with
+  headroom) with no conversion rate in between.
 - **`converted`** — `budgets.max_tokens_per_run`, `budgets.max_items_per_day`,
   and `budgets.max_open_prs` are converted: `propose_policy_defaults` derives
   them from raw evidence (`events_stats.collect` aggregates, `gh pr list`
@@ -392,7 +397,7 @@ it — not only in a source comment:
   tell it rests on an assumption they might disagree with, separately from
   disagreeing with the number.
 
-Do not present all four keys alike. An operator must be able to disagree with
+Do not present all five keys alike. An operator must be able to disagree with
 a converted value's *assumption* independently of disagreeing with its
 *number*; a readout that renders `measured` and `converted` identically takes
 that away.
@@ -407,11 +412,11 @@ correcting an existing file rather than drafting a fresh one:
 
 1. **`rules`** — `rules.bugs.test_paths`'s readout (current, proposal,
    baseline, classification, `measured`).
-2. **`budgets`** — `max_tokens_per_run`, `max_items_per_day`, `max_open_prs`
+2. **`budgets`** — `max_cost_usd_per_run` (measured), `max_tokens_per_run`, `max_items_per_day`, `max_open_prs`
    readouts (current, proposal, baseline, classification, each `converted`
    with its assumption named).
 3. **`escalation`** — out of `review_agent_policy`'s scope (it reads only the
-   four in-scope keys above); if the operator wants `escalation` reviewed too,
+   five in-scope keys above); if the operator wants `escalation` reviewed too,
    fall back to the bootstrap Step 2 ask for that block, staged the same way.
 
 Never merge a correction into `.specfuse/agent-policy.yml` without the
@@ -437,7 +442,7 @@ the file does not expand what this skill is allowed to touch.
 own must preserve every key the existing file already carries in that block.
 Dropping one is not a correction — it is a deletion wearing a correction's
 clothes. Concretely: if the live file's `budgets` block carries
-`max_tokens_per_run`, `max_items_per_day`, and `max_open_prs`, and the
+`max_cost_usd_per_run`, `max_tokens_per_run`, `max_items_per_day`, and `max_open_prs`, and the
 proposed correction returns only two of the three, that is a deletion of the
 third key, not a fix to the other two — never present it as though it were.
 The same holds for `rules` and `escalation`: a proposed block returns every
@@ -487,3 +492,14 @@ dial — that text comes from them.
 proposal-and-ask, staged per-block accepts. Expected to grow once the loop has
 run this skill against a project whose `events.jsonl` history is deep enough to
 exercise every `propose_policy_defaults` branch.
+
+## `max_cost_usd_per_run` vs `max_tokens_per_run`
+
+`budgets.max_cost_usd_per_run` is the recommended cap: a dollar ceiling on one
+run, proposed from the repo's own passing implementation p90 with 1.5x
+headroom. `budgets.max_tokens_per_run` stays available as an optional backstop.
+
+**Migration from a token cap.** A policy that carries only `max_tokens_per_run`
+should add `max_cost_usd_per_run` with the proposed value and keep, or drop,
+the token cap at the operator's choice. Either cap alone satisfies the budget
+requirement; present both and let the operator decide.

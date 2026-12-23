@@ -43,6 +43,27 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0223"></a>
+## FEAT-LOOP-2026-0223 — Dollar-denominated run spend cap
+
+**Why.** `budgets.max_tokens_per_run` is the agent run's only spend cap, and operators derive its value from a dollar figure at an assumed tokens-per-dollar rate (clabonte/generator: p90 $9.45 at 200k tokens/$ = 2,835,000). Tokens are a poor proxy for dollars: cache reads cost roughly a tenth of uncached input, so the same token count can mean very different spend depending on the cache mix. #3522's interim fix (PR #3524) counts all four usage token fields so the cap binds at all, but it now binds stricter than the dollar figure it came from and needs recalibrating whenever the cache mix shifts.
+
+**Goal.** Add a cost-denominated cap (e.g. `budgets.max_cost_usd_per_run`) budgeted on the `total_cost_usd` that `specfuse/agent/invoke.py` already parses from each session's envelope. The run summary reports the same dollar figure the cap is compared against. Existing `max_tokens_per_run` policies keep working, with a documented migration path; `derive-agent-policy`, `policy_proposals` and `policy_review` propose and review the new field.
+
+**Benefits.** The cap is expressed in the unit operators reason about, the summary and the cap agree on one number, and no recalibration is needed when caching behaviour changes. Related: #3522, PR #3524, #3730 (a consumer's run capped after two items).
+
+**Status: done.**
+
+**Tracking issue.** #3730
+
+**Post-merge checklist.**
+
+- A real `specfuse-agent` run with `budgets.max_cost_usd_per_run` set stops with `cap` once its
+  summed `cost spent` reaches the figure, and the summary's dollar figure agrees with the sessions'
+  own `total_cost_usd` values.
+- Run `/derive-agent-policy` review mode on this repository and on the consumer from #3730, and
+  move their budgets to the dollar cap.
+
 <a id="feat-loop-2026-0258"></a>
 ## FEAT-LOOP-2026-0258 — Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance
 

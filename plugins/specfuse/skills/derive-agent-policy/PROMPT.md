@@ -34,7 +34,7 @@ Read these in the loop scaffold under this repo's `.specfuse/` before acting:
   and the shipped defaults to fall back on when no proposal exists.
 - `specfuse/loop/policy_proposals.py` — `propose_policy_defaults`, the
   function this prompt calls for evidence; read its module docstring for the
-  scope boundary (four fields only: `max_tokens_per_run`, `max_items_per_day`,
+  scope boundary (five fields only: `max_cost_usd_per_run`, `max_tokens_per_run`, `max_items_per_day`,
   `max_open_prs`, `test_paths`).
 - `specfuse/loop/agent_policy.py` — `validate_agent_policy` and the
   `^[A-Za-z_][A-Za-z0-9_]*$` env-var-name pattern `webhook_env` must satisfy.
@@ -46,8 +46,8 @@ cannot answer, never blur the two)
 
 ### Step 1 — Evidence gathering via `propose_policy_defaults`
 
-Call `propose_policy_defaults(repo_root)`. It returns a dict with up to four
-keys — `max_tokens_per_run`, `max_items_per_day`, `max_open_prs`,
+Call `propose_policy_defaults(repo_root)`. It returns a dict with up to five
+keys — `max_cost_usd_per_run`, `max_tokens_per_run`, `max_items_per_day`, `max_open_prs`,
 `test_paths` — each shaped `{value, evidence}`, present only when the repo
 actually carries evidence. A missing key means no proposal: fall back to
 `.specfuse/agent-policy.yml.example`'s shipped default for that field and
@@ -92,7 +92,7 @@ invites a pasted URL. When the operator answers, validate the answer against
   on.
 
 **Forbidden questions.** Anything `propose_policy_defaults` already answered
-with evidence. If Step 1 returned a `max_tokens_per_run` proposal with
+with evidence. If Step 1 returned a `max_cost_usd_per_run` or `max_tokens_per_run` proposal with
 evidence, do not ask the operator to supply one from scratch — present the
 proposal and ask only whether they want to override it.
 
@@ -111,8 +111,10 @@ one:
 1. **`rules`** — `bugs.preempt`, `bugs.min_severity`, `bugs.automerge`,
    `bugs.test_paths` (proposed or default), `features.gate_review`,
    `features.wip_limit`.
-2. **`budgets`** — `max_tokens_per_run`, `max_open_prs`, `max_items_per_day`
-   (each proposed or default).
+2. **`budgets`** — `max_cost_usd_per_run` (the recommended cap),
+   `max_tokens_per_run` (optional backstop), `max_open_prs`, `max_items_per_day`
+   (each proposed or default). A policy carrying only a token cap migrates by
+   adding `max_cost_usd_per_run`.
 3. **`escalation`** — `webhook_env`, `provider`, `assignee`, `quiet_hours`,
    `sla_hours`, `silence_hours`. Re-validate `webhook_env` against the
    env-var-name pattern one more time before printing this block.
@@ -123,6 +125,7 @@ Then print the reconciliation report, in this exact structure:
 # Reconciliation report for <repo-name>
 
 ## Evidence inventory (propose_policy_defaults)
+- max_cost_usd_per_run: <evidence string, or "no proposal">
 - max_tokens_per_run: <evidence string, or "no proposal">
 - max_items_per_day: <evidence string, or "no proposal">
 - max_open_prs: <evidence string, or "no proposal">
@@ -182,7 +185,8 @@ Before running the bootstrap method above, check whether
 - **Absent** → run the bootstrap method above (Steps 1-3).
 - **Exists** → run review mode instead: call `review_agent_policy(repo_root)`
   from `specfuse/loop/policy_review.py`. It returns a per-key readout for the
-  same four in-scope fields — `budgets.max_tokens_per_run`,
+  same five in-scope fields — `budgets.max_cost_usd_per_run`,
+  `budgets.max_tokens_per_run`,
   `budgets.max_items_per_day`, `budgets.max_open_prs`,
   `rules.bugs.test_paths` — each carrying `current` (the live value),
   `proposal` (what `propose_policy_defaults` returns today), `baseline` (the
@@ -195,11 +199,12 @@ claim** — the value may never have been chosen, but a deliberate pick equal
 to the baseline looks identical from this comparison alone — while
 `differs_from_baseline` reliably means someone touched it.
 
-`rules.bugs.test_paths` is `measured` — straight from repo evidence. The
-three `budgets` keys are `converted` — derived through an assumption about
+`rules.bugs.test_paths` and `budgets.max_cost_usd_per_run` are `measured` —
+straight from repo evidence. The
+other three `budgets` keys are `converted` — derived through an assumption about
 turning raw evidence into a budget number. Name that assumption alongside
 each converted value so the operator can disagree with the assumption
-separately from the number; do not present all four keys alike.
+separately from the number; do not present all five keys alike.
 
 Stage corrections the same way the bootstrap draft stages blocks — `rules`,
 then `budgets`, then `escalation` (escalation falls back to the bootstrap

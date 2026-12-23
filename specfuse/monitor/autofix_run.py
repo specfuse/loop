@@ -39,7 +39,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional, Protocol
 
-from specfuse.agent.invoke import run_claude, usage_spend
+from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
 from specfuse.monitor.autofix import FIRE, decide
 from specfuse.monitor.autofix_state import AUTOFIX_FAILED_LABEL, GitHubAutofixState, record_attempt
 
@@ -93,6 +93,8 @@ class AutofixRunResult:
     #: excluded), `0` whenever nothing fired or the session reported no
     #: usage envelope (FEAT-2026-0108/T01).
     spend: int = 0
+    #: Dollar cost the fired session reported (`total_cost_usd`), `0.0` when absent.
+    cost_usd: float = 0.0
 
 
 def _extract_fingerprint(body: str) -> str:
@@ -153,9 +155,9 @@ def _invoke_and_classify(
     invoker: Invoker,
     repo: str,
     issue_number: int,
-) -> tuple[str, int]:
+) -> tuple[str, int, float]:
     """Build, run, and classify one headless `fix-bug` session. Returns
-    `(outcome, spend)`.
+    `(outcome, spend, cost_usd)`.
 
     Called only after `record_attempt` has already happened -- see
     `run_autofix`'s FIRE branch. Recording first means a session killed
@@ -164,7 +166,11 @@ def _invoke_and_classify(
     """
     argv, prompt = invoker.build_invocation(issue_number, repo, _DEFAULT_WORKING_DIR)
     invoked = run_claude(argv, prompt, runner=runner)
-    return invoker.classify_outcome(invoked.text), usage_spend(invoked.usage)
+    return (
+        invoker.classify_outcome(invoked.text),
+        usage_spend(invoked.usage),
+        usage_cost_usd(invoked.usage),
+    )
 
 
 def run_autofix(
@@ -203,13 +209,14 @@ def run_autofix(
         return AutofixRunResult(decision=decision.decision, reason=decision.reason, outcome=None)
 
     record_attempt(runner, repo, fingerprint)
-    outcome, spend = _invoke_and_classify(runner, invoker, repo, finding_issue_number)
+    outcome, spend, cost_usd = _invoke_and_classify(runner, invoker, repo, finding_issue_number)
 
     if outcome in _FAILING_OUTCOMES:
         _apply_failed_label(runner, repo, finding_issue_number)
 
     return AutofixRunResult(
-        decision=decision.decision, reason=decision.reason, outcome=outcome, spend=spend
+        decision=decision.decision, reason=decision.reason, outcome=outcome,
+        spend=spend, cost_usd=cost_usd,
     )
 
 

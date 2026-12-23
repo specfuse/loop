@@ -36,7 +36,7 @@ from specfuse.agent.run import (
     EscalationPayload,
     _default_runner,
 )
-from specfuse.agent.invoke import run_claude, usage_spend
+from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
 from specfuse.agent.state import AgentSnapshot
 from specfuse.agent.triage_invoke import build_invocation, classify_result, classify_severity
 from specfuse.loop.escalation import CATEGORY_LABELS
@@ -308,6 +308,7 @@ class TriageProvider:
         )
         invoked = run_claude(argv, prompt, runner=self._runner)
         spend = usage_spend(invoked.usage)
+        cost_usd = usage_cost_usd(invoked.usage)
         classification = classify_result(invoked.text)
 
         if classification is None:
@@ -316,6 +317,7 @@ class TriageProvider:
                 detail=f"issue #{number}: classification session produced no usable marker",
                 escalation=_no_marker_payload(number),
                 spend=spend,
+                cost_usd=cost_usd,
             )
 
         category, confidence = classification
@@ -327,6 +329,7 @@ class TriageProvider:
                     f"not one of {CATEGORIES!r}"
                 ),
                 spend=spend,
+                cost_usd=cost_usd,
                 escalation=EscalationPayload(
                     target_issue=number,
                     done_so_far=(
@@ -380,7 +383,7 @@ class TriageProvider:
         row_result = results[0]
 
         if row_result.get("skipped"):
-            return ActionOutcome(status=STATUS_COMPLETED, detail="already triaged", spend=spend)
+            return ActionOutcome(status=STATUS_COMPLETED, detail="already triaged", spend=spend, cost_usd=cost_usd)
 
         if not row_result.get("marker_written"):
             return ActionOutcome(
@@ -393,6 +396,7 @@ class TriageProvider:
                     number, row_result.get("marker_error", "unknown error")
                 ),
                 spend=spend,
+                cost_usd=cost_usd,
             )
 
         detail = f"issue #{number} triaged as {row_result.get('category')}"
@@ -402,7 +406,7 @@ class TriageProvider:
                 f"{', '.join(row_result['severity_conflict'])} "
                 f"(triage judged {severity})"
             )
-        return ActionOutcome(status=STATUS_COMPLETED, detail=detail, spend=spend)
+        return ActionOutcome(status=STATUS_COMPLETED, detail=detail, spend=spend, cost_usd=cost_usd)
 
     def reconcile(self, item: ActionItem, outcome: ActionOutcome) -> None:
         return None

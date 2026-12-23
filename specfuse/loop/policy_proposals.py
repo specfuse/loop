@@ -60,7 +60,8 @@ def propose_policy_defaults(
 ) -> dict:
     """Propose derivable `agent-policy.yml` values, each as `{value, evidence}`.
 
-    Only `budgets.max_tokens_per_run`, `budgets.max_items_per_day`,
+    Only `budgets.max_cost_usd_per_run`, `budgets.max_tokens_per_run`,
+    `budgets.max_items_per_day`,
     `budgets.max_open_prs`, and `rules.bugs.test_paths` are in scope -- see
     the WU. A key is absent from the result entirely when the repository
     carries no evidence to answer it; this function never fills a gap with
@@ -74,6 +75,9 @@ def propose_policy_defaults(
         tokens = _propose_max_tokens_per_run(stats)
         if tokens is not None:
             proposals["max_tokens_per_run"] = tokens
+        cost = _propose_max_cost_usd_per_run(stats)
+        if cost is not None:
+            proposals["max_cost_usd_per_run"] = cost
         items = _propose_max_items_per_day(stats)
         if items is not None:
             proposals["max_items_per_day"] = items
@@ -134,6 +138,24 @@ def _propose_max_tokens_per_run(stats: dict) -> Optional[dict]:
             f"this converts cost at an assumed {_ASSUMED_TOKENS_PER_USD:,} "
             f"tokens/$ blended rate with {_TOKEN_BUDGET_HEADROOM}x headroom "
             f"-> {tokens:,} tokens"
+        ),
+    }
+
+
+def _propose_max_cost_usd_per_run(stats: dict) -> Optional[dict]:
+    bucket = stats.get("by_type", {}).get("implementation")
+    if not bucket or not bucket.get("passing_costs"):
+        return None
+
+    p90_cost = bucket["p90"]
+    n = len(bucket["passing_costs"])
+    cap = max(round(p90_cost * _TOKEN_BUDGET_HEADROOM, 2), 0.01)
+    return {
+        "value": cap,
+        "evidence": (
+            f"events_stats.collect over {_repr_wu_count(n)} passing "
+            f"implementation attempts reports a p90 cost of ${p90_cost:.2f}; "
+            f"{_TOKEN_BUDGET_HEADROOM}x headroom -> ${cap:.2f} per run"
         ),
     }
 

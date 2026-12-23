@@ -51,17 +51,20 @@ class RunBudget:
         max_minutes: Optional[float] = None,
         max_tokens: Optional[int] = None,
         max_items: Optional[int] = None,
+        max_cost_usd: Optional[float] = None,
         pause_marker: Path = DEFAULT_PAUSE_MARKER,
     ) -> None:
         self.clock = clock
         self.max_minutes = max_minutes
         self.max_tokens = max_tokens
         self.max_items = max_items
+        self.max_cost_usd = max_cost_usd
         self.pause_marker = Path(pause_marker)
 
         self._start = clock()
         self._items_started = 0
         self._tokens_spent = 0
+        self._cost_spent_usd = 0.0
 
     @property
     def elapsed_minutes(self) -> float:
@@ -81,6 +84,14 @@ class RunBudget:
     def tokens_spent(self) -> int:
         return self._tokens_spent
 
+    @property
+    def cost_spent_usd(self) -> float:
+        return self._cost_spent_usd
+
+    def record_cost(self, amount: float) -> None:
+        """Add to the running dollar total, observed after an item completes."""
+        self._cost_spent_usd += amount
+
     def record_item_started(self) -> None:
         """Call once an item has actually started — never speculatively."""
         self._items_started += 1
@@ -99,6 +110,8 @@ class RunBudget:
         if self.max_items is not None and self._items_started >= self.max_items:
             return False
         if self.max_tokens is not None and self._tokens_spent >= self.max_tokens:
+            return False
+        if self.max_cost_usd is not None and self._cost_spent_usd >= self.max_cost_usd:
             return False
         if self.max_minutes is not None and self.elapsed_minutes >= self.max_minutes:
             return False

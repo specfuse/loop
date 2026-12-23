@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import inspect
+import math
 import re
 import subprocess
 import sys
@@ -210,6 +211,8 @@ class ActionOutcome:
     status: str
     detail: str = ""
     spend: int = 0
+    #: Dollars the item's session cost (`usage_cost_usd`); `0.0` when none ran.
+    cost_usd: float = 0.0
     escalation: Optional[EscalationPayload] = None
     #: Why this escalation is deliberately recorded nowhere (#1970).
     #:
@@ -286,6 +289,7 @@ class RunSummary:
     stop_reason: str
     elapsed_minutes: float
     tokens_spent: int = 0
+    cost_spent_usd: float = 0.0
     escalations: tuple = ()
     #: `wip/<item_id>` refs holding work an item finished but never committed
     #: (FEAT-2026-0108/T02). Named here because the alternative -- the state
@@ -814,6 +818,7 @@ def run_agent(
     max_minutes: Optional[float] = None,
     max_tokens: Optional[int] = None,
     max_items: Optional[int] = None,
+    max_cost_usd: Optional[float] = None,
     pause_marker: Optional[Path] = None,
     reporter: Optional[Callable[[str], None]] = None,
     isolate_items: bool = False,
@@ -925,6 +930,7 @@ def run_agent(
         # it is the narrower, more deliberate statement for one run.
         _tokens = agent_policy.resolve_max_tokens(max_tokens, policy_path)
         _items = agent_policy.resolve_max_items(max_items, policy_path)
+        _cost = agent_policy.resolve_max_cost_usd(max_cost_usd, policy_path)
         # #3340's remaining half: the key was required, proposed and reviewed,
         # and read by nothing that could act on it. No flag counterpart -- this
         # is a property of the repository's state, not of one run's appetite.
@@ -940,12 +946,14 @@ def run_agent(
             max_minutes=max_minutes,
             max_tokens=_tokens,
             max_items=_items,
+            max_cost_usd=_cost,
             **budget_kwargs,
         )
         report(agent_policy.describe_budget_sources(
             max_minutes=(max_minutes, "flag" if max_minutes is not None else "none"),
             max_tokens=(_tokens, _source(max_tokens, _tokens)),
             max_items=(_items, _source(max_items, _items)),
+            max_cost_usd=(_cost, _source(max_cost_usd, _cost)),
             max_open_prs=(_open_pr_cap, "policy" if _open_pr_cap is not None else "none"),
         ))
 
@@ -1126,6 +1134,7 @@ def run_agent(
                     f"(the item's own outcome still stands)"
                 )
             budget.record_tokens(outcome.spend)
+            budget.record_cost(outcome.cost_usd)
             if outcome.status == STATUS_COMPLETED:
                 last_failure_signature = None
                 consecutive_identical_failures = 0
@@ -1254,6 +1263,7 @@ def run_agent(
             stop_reason=stop_reason,
             elapsed_minutes=budget.elapsed_minutes,
             tokens_spent=budget.tokens_spent,
+            cost_spent_usd=budget.cost_spent_usd,
             escalations=tuple(escalations),
             wip_refs=tuple(wip_refs),
             newly_triaged_bugs_undispatched=tuple(newly_triaged),
@@ -1273,6 +1283,7 @@ def _format_summary(summary: RunSummary) -> str:
         f"  stop reason:      {summary.stop_reason}",
         f"  elapsed minutes:  {summary.elapsed_minutes:.2f}",
         f"  tokens spent:     {summary.tokens_spent}",
+        f"  cost spent:       ${summary.cost_spent_usd:.2f}",
     ]
     for escalation in summary.escalations:
         lines.append(f"    escalated: {escalation.item_id} — {escalation.reason}")
@@ -1365,6 +1376,22 @@ def default_providers(
     )
 
 
+def _positive_dollars(raw: str) -> float:
+    """`--max-cost-usd`: a finite number > 0.
+
+    `float()` alone takes `nan` and `inf`, either of which disables the cap
+    without a word, and `0` or a negative, which stops the run after one item.
+    """
+    try:
+        value = float(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {raw!r}") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(
+            f"must be a finite number > 0 (got {raw!r})")
+    return value
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="specfuse-agent",
@@ -1385,6 +1412,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-minutes", type=float, default=None)
     parser.add_argument("--max-tokens", type=int, default=None)
     parser.add_argument("--max-items", type=int, default=None)
+    parser.add_argument("--max-cost-usd", type=_positive_dollars, default=None)
     return parser
 
 
@@ -1427,6 +1455,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             features_root=features_root,
             max_minutes=args.max_minutes,
             max_tokens=args.max_tokens,
+            max_cost_usd=args.max_cost_usd,
             max_items=args.max_items,
             isolate_items=True,
             providers=default_providers(

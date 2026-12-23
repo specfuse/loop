@@ -40,6 +40,7 @@ __all__ = (
     "build_claude_argv",
     "run_claude",
     "usage_spend",
+    "usage_cost_usd",
     "resolve_item_timeout_seconds",
     "DEFAULT_ITEM_TIMEOUT_MINUTES",
 )
@@ -130,6 +131,17 @@ def usage_spend(usage: Optional[dict]) -> int:
     if not usage:
         return 0
     return sum(int(usage.get(key, 0)) for key in SPEND_TOKEN_FIELDS)
+
+
+def usage_cost_usd(usage: Optional[dict]) -> float:
+    """`cost_usd` for `ActionOutcome`: the envelope's `total_cost_usd` as
+    stored by `_parse_envelope`. `0.0` for a `None` usage or one without it."""
+    if not usage:
+        return 0.0
+    try:
+        return float(usage.get("cost_usd", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def run_claude(

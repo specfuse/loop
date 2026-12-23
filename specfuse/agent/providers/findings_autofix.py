@@ -258,8 +258,9 @@ class FindingsAutofixProvider:
                     detail=result.reason,
                     escalation=_autofix_failed_payload(number, result.reason),
                     spend=result.spend,
+                    cost_usd=result.cost_usd,
                 )
-            return ActionOutcome(status=STATUS_COMPLETED, detail=result.reason, spend=result.spend)
+            return ActionOutcome(status=STATUS_COMPLETED, detail=result.reason, spend=result.spend, cost_usd=result.cost_usd)
 
         if result.decision == ROUTE_TO_HUMAN:
             escalation = EscalationPayload(
