@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0259/T06
 type: implementation
-status: pending
-attempts: 0
+status: blocked_human
+attempts: 2
 planned_cost_usd: 5.00
 produces_driver_helper:
   - dispatch
@@ -11,6 +11,16 @@ produces:
   - specfuse/loop/loop.py
   - specfuse/agent/driver_invoke.py
   - tests/test_session_profile_driver.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T04:50:33.055642+00:00
+escalation_reason: deterministic_refusal_repeat
+duration_seconds: 107.696
+cost_usd: 0.388475
+input_tokens: 34
+output_tokens: 6841
 ---
 
 # T06 — the feature driver uses the profile when an agent run launched it
