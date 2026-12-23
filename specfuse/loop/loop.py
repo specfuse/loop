@@ -6606,6 +6606,14 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
         # emitted in run()'s attempt loop; rationale lives in WU frontmatter.
         # Inserted after `-p` so it composes with --model/--effort/--output-format.
         cmd.insert(2, "--dangerously-skip-permissions")
+    # Agent-run profile (FEAT-LOOP-2026-0259/T06): empty unless the run's
+    # variables are set. An unsandboxed unit keeps its bypass flag, so the
+    # profile's --permission-mode pair is dropped to avoid a conflict.
+    profile_argv = session_profile.session_argv()
+    if profile_argv and wu.unsandboxed:
+        i = profile_argv.index("--permission-mode")
+        profile_argv = profile_argv[:i] + profile_argv[i + 2:]
+    cmd += profile_argv
     if cost_tracking:
         cmd += ["--output-format", "json"]
     # Same reasoning as the gate runner: a dispatched agent runs the project's
@@ -12827,7 +12835,8 @@ def build_judge_cmd() -> list[str]:
     """
     cmd = [p.replace("{model}", JUDGE_MODEL).replace("{effort}", JUDGE_EFFORT)
            for p in CLAUDE_CMD]
-    return resolve_claude_cmd(cmd) + ["--output-format", "json"]
+    return (resolve_claude_cmd(cmd) + session_profile.session_argv()
+            + ["--output-format", "json"])
 
 
 def run_judge_session(

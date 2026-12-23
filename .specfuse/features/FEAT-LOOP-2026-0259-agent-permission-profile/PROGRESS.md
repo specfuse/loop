@@ -4,3 +4,4 @@
 - **FEAT-LOOP-2026-0259/T04**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0259/T05**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0259/T06**: loop.py appends session_profile.session_argv() in dispatch() and build_judge_cmd(). When wu.unsandboxed is set, it drops the profile's --permission-mode pair, so --dangerously-skip-permissions stays alone. The new tests/test_session_profile_driver.py covers all five required classes. The new tests, tests.test_agent_driver_invoke, tests.test_session_profile and the driver modules that reference build_judge_cmd or dangerously-skip-permissions pass (82 tests, OK).
+- **FEAT-LOOP-2026-0259/T06**: attempt 1 outcome=passed
