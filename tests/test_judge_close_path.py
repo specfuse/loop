@@ -121,7 +121,9 @@ class JudgeClosePathCase(unittest.TestCase):
 
     def tearDown(self):
         os.chdir(self._cwd)
-        for name, original in self._patches:
+        # Undo newest first: a name patched twice (a subclass replacing a stub
+        # _install_stubs set) must end on its true original, not the stub.
+        for name, original in reversed(self._patches):
             setattr(loop, name, original)
 
     def _patch(self, name: str, replacement) -> None:
