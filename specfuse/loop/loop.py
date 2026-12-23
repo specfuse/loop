@@ -126,6 +126,8 @@ from .gate_eval import (
 )
 from .judge import (
     JUDGE_MAX_EVIDENCE_CHARS,
+    decide_driver_oracle,
+    DriverOracleRecord,
     build_judge_bundle,
     parse_judge_result,
     render_judge_prompt,
@@ -9213,6 +9215,14 @@ def verify(wu: WorkUnit, feature_dir: Path,
         if g["name"] in selections else g
         for g in gate_results
     ]
+    if oracle_declared:
+        # Carrier for the judge (FEAT-LOOP-2026-0261/T01): the oracle's command
+        # and exit code ride on its own `last_gate_results` entry.
+        for g in wu.last_gate_results:
+            if g["name"] == "feature_oracle" and "feature_oracle" in returncodes:
+                g["command"] = oracle_command
+                g["exit_code"] = returncodes["feature_oracle"]
+                g["tree_key"] = _working_tree_key()
     ok_all = all(g["ok"] for g in gate_results)
     for note in fallback_notes:
         print(f"  {note}", file=sys.stderr)
@@ -9561,6 +9571,39 @@ def read_gate_baseline(gate_file: Path) -> dict | None:
         "sha": sha, "probed_at": baseline.get("probed_at"), "failing": failing,
         "entry_sha": entry_sha, "tree": tree, "source": source,
     }
+
+
+def _working_tree_key() -> "str | None":
+    """Key for HEAD's tree plus uncommitted tracked changes, excluding
+    `.specfuse/` (FEAT-LOOP-2026-0261/T02).
+
+    `git stash create` writes a commit object for a dirty tree without
+    touching any ref or the stash list; empty output means a clean tree, so
+    HEAD is keyed. The key is built from the resulting tree's top-level
+    entries minus `.specfuse`, as `_current_tree_hash` does.
+    """
+    rev = "HEAD"
+    stash = subprocess.run(
+        ["git", "stash", "create"], capture_output=True, text=True, check=False)
+    if stash.returncode != 0:
+        return None
+    if stash.stdout.strip():
+        rev = stash.stdout.strip()
+    result = subprocess.run(
+        ["git", "ls-tree", rev], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return None
+    object_ids = []
+    for line in result.stdout.splitlines():
+        meta, _, name = line.partition("\t")
+        if name == ".specfuse":
+            continue
+        parts = meta.split()
+        if len(parts) == 3:
+            object_ids.append(parts[2])
+    if not object_ids:
+        return None
+    return ":".join(sorted(object_ids))
 
 
 def _current_tree_hash() -> "str | None":
@@ -13070,6 +13113,33 @@ def _gate_identity(wu: "WorkUnit", feature_dir: Path, gate) -> tuple[int, Path]:
     return number, Path(feature_dir) / f"GATE-{number:02d}.md"
 
 
+def _driver_oracle_record(wu, gate_file: Path):
+    """`(record, reason)` for the close attempt's `feature_oracle` run
+    (FEAT-LOOP-2026-0261/T02): the record when `decide_driver_oracle` trusts
+    it, else `(None, first_failing_condition)`."""
+    try:
+        fm, _ = read_frontmatter(gate_file)
+    except (OSError, _miniyaml.MiniYAMLError):
+        fm = {}
+    oracle_env = fm.get("oracle_env")
+    run = None
+    for g in (getattr(wu, "last_gate_results", None) or []):
+        if g.get("name") == "feature_oracle" and "exit_code" in g:
+            run = g
+    run_ok = None if run is None else bool(run.get("ok") and run.get("exit_code") == 0)
+    run_key = None if run is None else run.get("tree_key")
+    judge_key = _working_tree_key()
+    trusted, reason = decide_driver_oracle(oracle_env, run_ok, run_key, judge_key)
+    if not trusted:
+        return None, reason
+    return DriverOracleRecord(
+        command=run.get("command") or "",
+        exit_code=0,
+        oracle_env=oracle_env,
+        tree_key=run_key,
+    ), None
+
+
 def judge_close(
     wu: "WorkUnit",
     feature_dir: Path,
@@ -13134,8 +13204,15 @@ def judge_close(
     payload["diff_base"] = start_sha
     payload["diff_base_source"] = sha_source
 
+    driver_oracle, _oracle_reason = _driver_oracle_record(wu, gate_file)
+    payload["driver_oracle"] = {
+        "trusted": driver_oracle is not None,
+        "reason": _oracle_reason,
+    }
+    payload["settled_by_driver_record"] = []
     bundle = build_judge_bundle(
         feature_dir, gate_number, diff_text=capture_gate_diff(start_sha),
+        driver_oracle=driver_oracle,
     )
     prompt = render_judge_prompt(bundle)
 
@@ -13171,6 +13248,7 @@ def judge_close(
         return payload
 
     payload["findings"] = len(result.findings)
+    payload["settled_by_driver_record"] = list(getattr(result, "settled_by_driver_record", None) or [])
     payload["disagreed"] = result.verdict != close_verdict
 
     if result.verdict == "not_met" and close_verdict != "not_met":

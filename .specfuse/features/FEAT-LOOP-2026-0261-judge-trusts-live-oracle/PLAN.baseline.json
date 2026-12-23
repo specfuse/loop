@@ -1,0 +1,39 @@
+{
+  "gates": [
+    {
+      "gate": 1,
+      "work_units": [
+        {
+          "goal": "T01 \u2014 walking skeleton: a passing live oracle reaches the judge as evidence",
+          "id": "FEAT-LOOP-2026-0261/T01",
+          "planned_cost_usd": 5.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T02 \u2014 trust only on the exact tree, a live environment and a pass",
+          "id": "FEAT-LOOP-2026-0261/T02",
+          "planned_cost_usd": 4.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T03 \u2014 the `judged` event records what was trusted",
+          "id": "FEAT-LOOP-2026-0261/T03",
+          "planned_cost_usd": 3.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T04 \u2014 declare a gate's oracle environment, and document the judge rule",
+          "id": "FEAT-LOOP-2026-0261/T04",
+          "planned_cost_usd": 3.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "G1-CLOSE \u2014 terminal close",
+          "id": "FEAT-LOOP-2026-0261/G1-CLOSE",
+          "planned_cost_usd": 5.0,
+          "type": "close"
+        }
+      ]
+    }
+  ]
+}

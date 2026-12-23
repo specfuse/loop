@@ -123,6 +123,14 @@ it mostly does not need. Author-set unless marked driver-owned.
   close, which records the verdict. `GATE.template.md` carries the key;
   `/draft-feature` refuses to draft a gate without one
   (`.specfuse/rules/close-discipline.md` §5, FEAT-2026-0101).
+  A gate may also declare a gate-level `oracle_env` (`macos_local`,
+  `linux_docker`, `github_actions_ci`, or an operator-named string) when the
+  oracle needs a local stack; lint errors on an empty or non-string value and
+  warns when a `feature_oracle` using `localhost`, `docker` or `curl` omits it.
+  **Judge rule:** the terminal judge takes a passing driver run of the oracle on
+  the exact tree, in an environment the judge cannot enter, as evidence and
+  lists those criteria on its `settled_by_driver_record:` line, recorded in the
+  `judged` event; every other criterion is re-run by the judge.
 - `produces` — OPTIONAL. Path(s) or glob(s) this unit must yield; the driver's
   presence gate refuses `complete` when one is missing or empty.
 - `runs_tests` — OPTIONAL. Test file path(s) (string or list; no globs or runner
