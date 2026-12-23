@@ -5,6 +5,8 @@ status: open        # open | awaiting_review | passed
 # this gate's definition of done, exercising the user-visible outcome end to end. Starts
 # red — the feature is not built yet — and the gate's first implementation unit is the
 # tracer bullet that makes it runnable and green.
+# oracle_env: macos_local   # optional. Names where the oracle runs (needs a local stack);
+# a passing driver run on the exact tree is then taken as evidence by the terminal judge, not re-run.
 # cost_budget_usd: 5.0   # optional cumulative-cost ceiling (USD).
 # When the sum of `cost_usd` across this gate's done WUs reaches the ceiling,
 # the loop halts to `awaiting_review` between WUs — the current WU always runs

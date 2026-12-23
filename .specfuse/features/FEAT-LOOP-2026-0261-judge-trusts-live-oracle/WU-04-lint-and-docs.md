@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0261/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/lint_plan.py
@@ -11,6 +11,15 @@ produces:
   - docs/methodology.md
   - specfuse/loop/data/docs/methodology.md
   - tests/test_gate_oracle_env_lint.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T14:32:24.423050+00:00
+duration_seconds: 58.39
+cost_usd: 0.251007
+input_tokens: 24
+output_tokens: 6677
 ---
 
 # T04 — declare a gate's oracle environment, and document the judge rule

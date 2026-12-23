@@ -1346,6 +1346,41 @@ def lint_feature_oracle_declared(feature_dir: Path, plan_fm: dict) -> list[str]:
     return errs
 
 
+_LIVE_ORACLE_RE = re.compile(r"(?i)localhost|127\.0\.0\.1|docker|curl")
+
+
+def lint_gate_oracle_env(feature_dir: Path, plan_fm: dict) -> list[str]:
+    """Check each gate's `oracle_env` (FEAT-LOOP-2026-0261/T04).
+
+    ERROR when `oracle_env` is present but not a non-empty string. WARN
+    (printed) when a `feature_oracle` plainly needs a local stack
+    (`localhost`, `127.0.0.1`, `docker`, `curl`) and no `oracle_env` is
+    declared: the terminal judge will try to re-run it from a sandboxed session.
+    """
+    feature_id_val = plan_fm.get("feature_id", feature_dir.name)
+    errs: list[str] = []
+    for gate_path in _gate_files_from_plan(feature_dir):
+        gfm, _ = read_frontmatter(gate_path)
+        label = f"{feature_id_val}/{gate_path.stem}"
+        if "oracle_env" in gfm:
+            env = gfm["oracle_env"]
+            if not isinstance(env, str) or not env.strip():
+                errs.append(
+                    f"ERROR: {label}: `oracle_env` must be a non-empty string "
+                    f"(e.g. `macos_local`, `linux_docker`, `github_actions_ci`)."
+                )
+            continue
+        oracle = gfm.get("feature_oracle")
+        if isinstance(oracle, str) and _LIVE_ORACLE_RE.search(oracle):
+            print(
+                f"WARN: {label}: `feature_oracle` looks like it needs a local "
+                f"stack but the gate declares no `oracle_env` — the terminal "
+                f"judge will try to re-run it from a sandboxed session. "
+                f"Declare `oracle_env: macos_local` or `oracle_env: linux_docker`."
+            )
+    return errs
+
+
 _DNT_CARVEOUT_RE = re.compile(r"(?i)\bexcept\b")
 _DNT_ALLOW_ENUM_RE = re.compile(
     r"(?i)\b(?:files?|paths?)(?:\s+that)?\s+change\b|\badds?\b|\bnew\b"
@@ -2445,6 +2480,7 @@ def _lint_impl(feature_dir: Path) -> list[str]:
     lint_ac_result_evidence(feature_dir)
     errs.extend(lint_close_verdict_not_predecided(feature_dir))
     errs.extend(lint_feature_oracle_declared(feature_dir, fm))
+    errs.extend(lint_gate_oracle_env(feature_dir, fm))
 
     # Cross-gate mixed-shape check. Two directions of mix:
     #
