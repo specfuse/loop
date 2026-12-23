@@ -10,6 +10,8 @@ verdict.
 
 ### No test fails when a merge at the labelling instant counts as a fix (clauses 1, 2)
 
+**Tracked as #3811.**
+
 **Criterion (verbatim).** "merged after the latest `labeled` event applying `triage:bug`"
 
 **Evidence.** In a copy of the tree, replacing `merged_at <= labelled_at` with
@@ -21,6 +23,8 @@ as not after.
 
 ### No test fails when the escalation outcome reports a non-zero `cost_usd` (clause 1)
 
+**Tracked as #3812.**
+
 **Criterion (verbatim).** "`spend` and `cost_usd` (if present) are zero"
 
 **Evidence.** In a copy of the tree, adding `cost_usd=1.0` to the `ActionOutcome` that
@@ -30,6 +34,8 @@ as not after.
 **Re-run condition.** `_assert_escalates` asserts `outcome.cost_usd == 0`.
 
 ### No test fails when `advertise` fetches the timeline (clause 3)
+
+**Tracked as #3813.**
 
 **Criterion (verbatim).** "The timeline is fetched at most once per issue per provider instance,
 however many times `execute` or `advertise` runs."
