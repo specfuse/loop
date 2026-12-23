@@ -21,10 +21,10 @@ gate_set: plannext
 verdict: not_met
 driver_version: 0.37.2
 started_at: 2026-12-23T13:43:16.161197+00:00
-duration_seconds: 265.573
-cost_usd: 1.4836
-input_tokens: 102
-output_tokens: 31802
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_count: 1
 re_arm_history:
   -
@@ -34,6 +34,12 @@ re_arm_history:
     prior_cost_usd: 1.4836
     prior_duration_seconds: 265.573
     reason: "First close not_met (judge agreed) on clause 6: a dispatch's permission_denials never reached the attempt_outcome event (#3817) and DenialsReachEventsTest stopped at dispatch()'s return (#3818); clause 2 lacked a non-string allow-entry case (#3819). Fixed directly under the operator's standing run-and-merge-on-green instruction (loop.py already acknowledged), then the close runs again."
+cumulative_cost_usd: 1.4836
+cumulative_duration_seconds: 265.573
+cumulative_input_tokens: 102
+cumulative_output_tokens: 31802
+cumulative_attempts: 1
+folded_through_re_arm: 1
 ---
 
 # G1-CLOSE — terminal close
