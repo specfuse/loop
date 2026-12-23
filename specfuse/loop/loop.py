@@ -3101,6 +3101,12 @@ def emit_attempt_outcome(
         "re_arm_count": getattr(wu, "re_arm_count", 0),
         "failing_tests": failing_tests if failing_tests is not None else [],
     }
+    # FEAT-LOOP-2026-0259 (#3817): the calls a session profile denied ride
+    # in the attempt's usage; carry them into the event when present, and add
+    # no key for a run without a profile.
+    denials = usage.get("permission_denials")
+    if denials:
+        payload["permission_denials"] = list(denials)
     if extras:
         payload.update(extras)
     return build_event("attempt_outcome", wu.wu_id, payload)

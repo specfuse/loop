@@ -108,6 +108,31 @@ class DenialsReachEventsTest(unittest.TestCase):
                 _, usage = loop.dispatch(_wu(), None, dispatch_skills=True)
         self.assertIn("Bash(curl)", usage["permission_denials"])
 
+    def test_denials_reach_the_attempt_outcome_event(self):
+        # #3817/#3818: assert on the event the driver writes, not only on
+        # dispatch()'s return value.
+        envelope = json.dumps({
+            "result": "ok", "total_cost_usd": 0.1,
+            "usage": {"input_tokens": 1, "output_tokens": 2},
+            "permission_denials": [{
+                "tool_name": "Bash", "tool_use_id": "t1",
+                "tool_input": {"command": "curl -s https://x"}}],
+        })
+        wu = _wu()
+        with sp.activated(_PROFILE):
+            proc = mock.MagicMock(stdout=envelope, returncode=0)
+            with mock.patch.object(loop.subprocess, "run", return_value=proc):
+                _, usage = loop.dispatch(wu, None, dispatch_skills=True)
+        attempt_record = {"duration_seconds": 1.0}
+        attempt_record.update(usage)
+        event = loop.emit_attempt_outcome(wu, 1, "passed", attempt_record)
+        self.assertEqual(event["event_type"], "attempt_outcome")
+        self.assertIn("Bash(curl)", event["payload"]["permission_denials"])
+
+    def test_no_denials_key_without_a_profile(self):
+        event = loop.emit_attempt_outcome(_wu(), 1, "passed", {"cost_usd": 0.1})
+        self.assertNotIn("permission_denials", event["payload"])
+
 
 if __name__ == "__main__":
     unittest.main()

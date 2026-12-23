@@ -109,6 +109,10 @@ class MalformedProfileTest(_Dir):
     def test_allow_not_a_list(self):
         self._check('{"permissions": {"allow": "Read"}}')
 
+    def test_allow_holds_a_non_string(self):
+        # #3819: a list holding a number is not a list of strings.
+        self._check('{"permissions": {"allow": ["Read", 1]}}')
+
 
 class PackagedCopyTest(unittest.TestCase):
     def test_copy_identical_and_json(self):
