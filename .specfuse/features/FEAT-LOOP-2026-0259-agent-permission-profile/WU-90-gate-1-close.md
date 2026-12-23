@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0259/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 judge_edit_acknowledged:
@@ -25,6 +25,15 @@ duration_seconds: 265.573
 cost_usd: 1.4836
 input_tokens: 102
 output_tokens: 31802
+re_arm_count: 1
+re_arm_history:
+  -
+    timestamp: 2026-12-23T14:20:00+00:00
+    prior_status: done
+    prior_attempts: 1
+    prior_cost_usd: 1.4836
+    prior_duration_seconds: 265.573
+    reason: "First close not_met (judge agreed) on clause 6: a dispatch's permission_denials never reached the attempt_outcome event (#3817) and DenialsReachEventsTest stopped at dispatch()'s return (#3818); clause 2 lacked a non-string allow-entry case (#3819). Fixed directly under the operator's standing run-and-merge-on-green instruction (loop.py already acknowledged), then the close runs again."
 ---
 
 # G1-CLOSE — terminal close
