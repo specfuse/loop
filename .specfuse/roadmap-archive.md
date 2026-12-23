@@ -43,6 +43,24 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0202"></a>
+## FEAT-LOOP-2026-0202 — Bug lane: skip issues that are fixed and awaiting verification
+
+**Why.** Issues are selected with `--state open` and only `needs-human` and `blocked-wu` are excluded, so an issue a merged PR moved to the repository's own resolved/QA status (`status:resolved` on clabonte/generator) is triaged as a bug again and listed as "newly triaged as bug and not dispatched — re-run to fix them"; a re-run would dispatch an already-fixed issue. Selection also checks only *open* PRs, so an issue fixed by a merged `refs #N` PR that left it open is dispatched again (#3447 point 3; the superseded-PR half shipped as a bug fix). Related: #1583, which has no triage category for "already delivered".
+
+**Goal.** A `rules.bugs.skip_labels` policy key naming the labels that mean "fixed, awaiting verification"; `BugsProvider.advertise`, triage's bug intake and the run summary's not-dispatched list all skip issues carrying one; selection also skips an issue with a merged PR that closes or references it since its last triage, reported rather than silent. Decide alongside #1583 whether a `resolved` triage category replaces or complements the labels.
+
+**Benefits.** No bug-lane spend re-fixing work already in `main`; the run summary stops telling the operator to re-run for issues that need no work; a repository's own verification workflow is respected without renaming its labels.
+
+**Status: done.**
+
+**Tracking issue.** #3772
+
+**Post-merge checklist.**
+
+- On the consumer from #3772, a run with the merged-fix issue still open and triaged `bug` starts
+  no `/fix-bug` session for it and leaves one escalation comment naming the merged PR.
+
 <a id="feat-loop-2026-0223"></a>
 ## FEAT-LOOP-2026-0223 — Dollar-denominated run spend cap
 

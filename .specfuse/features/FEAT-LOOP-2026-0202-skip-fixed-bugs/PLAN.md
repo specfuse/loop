@@ -5,7 +5,7 @@ slug: skip-fixed-bugs
 branch: feat/FEAT-LOOP-2026-0202-skip-fixed-bugs
 roadmap_goal: The bug lane never spends a `/fix-bug` session on an issue whose fix is already merged or that the repository has marked fixed-awaiting-verification, and says so instead of staying silent or telling the operator to re-run.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3772
 planned_cost_usd: 13.50
 ---
