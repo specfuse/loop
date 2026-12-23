@@ -4,22 +4,10 @@ status: open
 feature_oracle: "python3 -m unittest tests.test_session_profile -v -b"
 cost_budget_usd: 44.00
 broad_run:
-  tree: 0e76633d208e8be024b11dd4b77f79603c4f6137:1136fe969c5e3741be8114bb087b299bf2f90f1b:12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:40be28615f18976df0b369efe5e62ed93739cb35:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:4b98a0defb8c0d29e7ef3f923a206a6b303a0563:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:85a324b808d102c0c77c80bb483825907e16d44a:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:c5da5172b936da760e581296ec8c480a195d037e:caffe2d63ceacde448842a91bc7a12c206a67523:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:f8952cb8448e1b69aef85dd38509a0a71d644cf6:fa2f4f88657587b6e3b560977858810846b1d366:fb41a38a6c91d2ed0a88769e82c9015b794e0aff
-  ran_at: 2026-12-23T05:06:35.944356+00:00
-  ok: false
-  failing:
-    - gate: tests
-      failure_class: tests
-      failure_signature: "(failures=6,"
-    - gate: coverage
-      failure_class: other
-      failure_signature: "no_gate_marker"
-    - gate: sync-scaffold-bats
-      failure_class: other
-      failure_signature: "a core branch with no upstream is vendored from as before"
-    - gate: sync-scaffold-symlinks-bats
-      failure_class: other
-      failure_signature: "sync creates a missing discovery link for a skill with no .claude/skills entry"
+  tree: 0e76633d208e8be024b11dd4b77f79603c4f6137:12064a6191eeb830a9826d911a8543fbaba3da75:2673a1955d96fa9fb4f5589c3bc4517a18240066:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:40be28615f18976df0b369efe5e62ed93739cb35:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:85a324b808d102c0c77c80bb483825907e16d44a:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:c5da5172b936da760e581296ec8c480a195d037e:caffe2d63ceacde448842a91bc7a12c206a67523:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:e8d1fe81caf2a5dc3b1668b91a6c82ffbadd242a:f8952cb8448e1b69aef85dd38509a0a71d644cf6:fa2f4f88657587b6e3b560977858810846b1d366:fb41a38a6c91d2ed0a88769e82c9015b794e0aff
+  ran_at: 2026-12-23T05:32:33.444017+00:00
+  ok: true
+  failing: []
 ---
 
 # Gate 1 — unattended sessions run under the project's permission profile
