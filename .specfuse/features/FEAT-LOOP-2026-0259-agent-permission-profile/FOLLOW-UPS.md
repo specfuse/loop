@@ -61,3 +61,10 @@ number; this is a proof gap with correct code.
 
 **Re-run condition.** A `MalformedProfileTest` case with `"allow": ["Read", 1]` expects the
 `SessionProfileError` naming the file, and fails under that substitution.
+
+## Resolution
+
+All three entries above were fixed in commit `30dc2024` before the re-close of gate 1 and re-measured
+there: `emit_attempt_outcome` carries `permission_denials` (#3817),
+`DenialsReachEventsTest.test_denials_reach_the_attempt_outcome_event` builds the event (#3818), and
+`MalformedProfileTest` feeds `"allow": ["Read", 1]` (#3819). The issues stay as the record.

@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0259/G1-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 auto_close_disabled: true
 judge_edit_acknowledged:
@@ -18,13 +18,13 @@ judge_edit_acknowledged:
 model: sonnet
 effort: high
 gate_set: plannext
-verdict: not_met
+verdict: met
 driver_version: 0.37.2
-started_at: 2026-12-23T13:43:16.161197+00:00
-duration_seconds: 0.0
-cost_usd: 0.0
-input_tokens: 0
-output_tokens: 0
+started_at: 2026-12-23T14:13:57.624990+00:00
+duration_seconds: 145.627
+cost_usd: 0.588676
+input_tokens: 48
+output_tokens: 15890
 re_arm_count: 1
 re_arm_history:
   -

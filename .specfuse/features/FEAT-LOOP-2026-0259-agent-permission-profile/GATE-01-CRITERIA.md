@@ -35,16 +35,22 @@
 ### T02#2
 
 - **criterion:** `DefaultProfileTest` and `ProjectProfileTest` (clause 2): with no project file the allow list
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_session_profile_content -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `c74df046`
+- **attempt:** `2`
 - **covers:** specfuse/loop/session_profile.py, .specfuse/agent-settings.json.example, specfuse/loop/data/agent-settings.json.example, scripts/sync-scaffold.sh, tests/test_session_profile_content.py
-- **invalidated_by:** tests/test_session_profile_content.py
 
 ### T02#3
 
 - **criterion:** `MalformedProfileTest` and `PackagedCopyTest` (clause 2): invalid JSON, and `"allow": "Read"`,
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_session_profile_content -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `c74df046`
+- **attempt:** `2`
 - **covers:** specfuse/loop/session_profile.py, .specfuse/agent-settings.json.example, specfuse/loop/data/agent-settings.json.example, scripts/sync-scaffold.sh, tests/test_session_profile_content.py
-- **invalidated_by:** tests/test_session_profile_content.py
 
 ### T03#1
 
@@ -83,16 +89,22 @@
 ### T04#2
 
 - **criterion:** `DenialLabelTest` and `ParsersCarryDenialsTest` (clause 4): `Bash` with `curl -s https://x`
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_session_profile_denials -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `c74df046`
+- **attempt:** `2`
 - **covers:** specfuse/loop/session_profile.py, specfuse/agent/invoke.py, specfuse/loop/loop.py, specfuse/agent/run.py, tests/test_session_profile_denials.py
-- **invalidated_by:** specfuse/loop/loop.py
 
 ### T04#3
 
 - **criterion:** `SummaryListsDenialsTest` (clause 4): a run whose stub sessions deny `curl` twice and one
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_session_profile_denials -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `c74df046`
+- **attempt:** `2`
 - **covers:** specfuse/loop/session_profile.py, specfuse/agent/invoke.py, specfuse/loop/loop.py, specfuse/agent/run.py, tests/test_session_profile_denials.py
-- **invalidated_by:** specfuse/loop/loop.py
 
 ### T05#1
 
@@ -131,16 +143,22 @@
 ### T06#2
 
 - **criterion:** `DispatchArgvTest`, `JudgeArgvTest` and `UnsandboxedUnitTest` (clause 6): with the variables
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_session_profile_driver -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `c74df046`
+- **attempt:** `2`
 - **covers:** specfuse/loop/loop.py, tests/test_session_profile_driver.py
-- **invalidated_by:** specfuse/loop/loop.py
 
 ### T06#3
 
 - **criterion:** `DriverInvokeEnvTest` and `DenialsReachEventsTest` (clause 6): the runner `driver_invoke`
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_session_profile_driver -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `c74df046`
+- **attempt:** `2`
 - **covers:** specfuse/loop/loop.py, tests/test_session_profile_driver.py
-- **invalidated_by:** specfuse/loop/loop.py
 
 ### T07#1
 
