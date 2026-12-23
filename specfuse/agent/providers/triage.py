@@ -39,7 +39,7 @@ from specfuse.agent.run import (
 from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
 from specfuse.agent.state import AgentSnapshot
 from specfuse.agent.triage_invoke import build_invocation, classify_result, classify_severity
-from specfuse.loop.agent_policy import resolve_skip_labels
+from specfuse.loop.agent_policy import matching_skip_label, resolve_skip_labels
 from specfuse.loop.escalation import CATEGORY_LABELS
 from specfuse.loop.labels import (
     list_existing_labels,
@@ -252,7 +252,7 @@ class TriageProvider:
                 continue
             if _is_agent_escalation(row):
                 continue
-            if skip_labels and skip_labels.intersection(_row_label_names(row)):
+            if matching_skip_label(_row_label_names(row), skip_labels):
                 continue
             item_id = f"{_ITEM_ID_PREFIX}{row['number']}"
             self._rows[item_id] = row

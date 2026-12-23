@@ -48,6 +48,7 @@ __all__ = (
     "read_severity_label",
     "resolve_severity_aliases",
     "resolve_skip_labels",
+    "matching_skip_label",
     "resolve_required_checks",
     "DEFAULT_SEVERITY_ALIASES",
     "AUTOMERGE_VALUES",
@@ -639,6 +640,8 @@ def resolve_skip_labels(path: "str | Path | None" = None) -> frozenset:
     Labels a repository uses for "fixed, awaiting verification". The bug lane,
     triage intake and the run summary's re-run list skip issues carrying one.
     Non-string and empty entries are dropped; the validator reports them.
+    Entries are case-folded, as GitHub label names are case-insensitive:
+    compare with `matching_skip_label`, not a plain set intersection.
     """
     try:
         policy = load_policy(path)
@@ -649,7 +652,23 @@ def resolve_skip_labels(path: "str | Path | None" = None) -> frozenset:
     value = bugs.get("skip_labels") if isinstance(bugs, dict) else None
     if not isinstance(value, list):
         return frozenset()
-    return frozenset(v for v in value if isinstance(v, str) and v)
+    return frozenset(
+        v.strip().casefold() for v in value if isinstance(v, str) and v.strip()
+    )
+
+
+def matching_skip_label(labels, skip_labels: frozenset) -> "str | None":
+    """The first of *labels* (sorted) that `skip_labels` names, ignoring case.
+
+    Returned as the issue spells it, for the report line; None when none match.
+    *skip_labels* is `resolve_skip_labels`' case-folded set.
+    """
+    if not skip_labels:
+        return None
+    for label in sorted(str(x) for x in (labels or ()) if x):
+        if label.strip().casefold() in skip_labels:
+            return label
+    return None
 
 
 def resolve_severity_aliases(path: "str | Path | None" = None) -> dict:

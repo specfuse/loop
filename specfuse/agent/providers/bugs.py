@@ -35,6 +35,7 @@ from specfuse.loop.agent_policy import (
     meets_severity_floor,
     read_severity_label,
     resolve_min_severity,
+    matching_skip_label,
     resolve_skip_labels,
     resolve_severity_aliases,
 )
@@ -895,9 +896,9 @@ class BugsProvider:
                 continue
             if _has_open_pr(snapshot, issue.number):
                 continue
-            skipped = sorted(skip_labels.intersection(issue.labels or ()))
+            skipped = matching_skip_label(issue.labels, skip_labels)
             if skipped:
-                self._report(f"bug #{issue.number} skipped — labelled {skipped[0]}")
+                self._report(f"bug #{issue.number} skipped — labelled {skipped}")
                 continue
             severity, via = read_severity_label(issue.labels, aliases)
             ok, why = meets_severity_floor(severity, floor, via=via)

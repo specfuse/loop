@@ -35,6 +35,8 @@ rules:
     min_severity: low
 """
 _WITH = _BASE + '    skip_labels: ["status:resolved"]\n'
+# GitHub label names are case-insensitive; the policy may spell one differently.
+_WITH_OTHER_CASE = _BASE + '    skip_labels: ["Status:Resolved"]\n'
 
 
 def _write(tmp, text):
@@ -112,6 +114,11 @@ class BugsAdvertiseSkipTest(unittest.TestCase):
         items, _ = self._advertise(_BASE)
         self.assertEqual(["bug-7"], [i.item_id for i in items])
 
+    def test_label_case_differs_from_policy(self):
+        items, reports = self._advertise(_WITH_OTHER_CASE)
+        self.assertEqual([], list(items))
+        self.assertIn("bug #7 skipped — labelled status:resolved", reports)
+
 
 class TriageIntakeSkipTest(unittest.TestCase):
     def _items(self, policy_text, labels):
@@ -129,6 +136,10 @@ class TriageIntakeSkipTest(unittest.TestCase):
 
     def test_other_issue_still_gets_item(self):
         self.assertEqual(1, len(self._items(_WITH, [{"name": "other"}])))
+
+    def test_label_case_differs_from_policy(self):
+        self.assertEqual(
+            [], list(self._items(_WITH_OTHER_CASE, [{"name": "status:resolved"}])))
 
 
 class SummarySkipTest(unittest.TestCase):
@@ -157,6 +168,10 @@ class SummarySkipTest(unittest.TestCase):
     def test_unlabelled_bug_still_listed(self):
         summary = self._summary(_WITH, [{"name": "other"}])
         self.assertEqual((2833,), summary.newly_triaged_bugs_undispatched)
+
+    def test_label_case_differs_from_policy(self):
+        summary = self._summary(_WITH_OTHER_CASE, [{"name": "status:resolved"}])
+        self.assertEqual((), summary.newly_triaged_bugs_undispatched)
 
 
 class DocsTest(unittest.TestCase):
