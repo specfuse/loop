@@ -14330,6 +14330,12 @@ def run(
             backend.on_feature_complete(feature_id)
         return 0
 
+    # Under an agent-run profile, let this gate's sessions (the judge's
+    # included) re-run the gate's own feature_oracle, which the profile built
+    # from verification.yml does not allow (#3816). No-op on a hand-run driver.
+    if Path(gate.file).is_file():
+        session_profile.allow_gate_oracle(read_gate_feature_oracle(gate.file))
+
     lock_fd = None
     if not dry_run:
         # dry-run performs no mutation; inspecting while a real run is active must stay allowed.

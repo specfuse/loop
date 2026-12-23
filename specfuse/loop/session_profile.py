@@ -35,6 +35,7 @@ __all__ = (
     "resolve_session_profile",
     "activated",
     "session_argv",
+    "allow_gate_oracle",
     "denial_labels",
     "note_denials",
     "drain_denials",
@@ -231,6 +232,39 @@ def activated(profile: SessionProfile) -> Iterator[SessionProfile]:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+
+def allow_gate_oracle(oracle: Optional[str]) -> None:
+    """Allow the gate's own `feature_oracle` in the active profile (#3816).
+
+    The oracle lives in `GATE-NN.md`, not in `verification.yml`, so the
+    profile `resolve_session_profile` built does not allow it; under
+    `dontAsk` the judge would be denied re-running it and answer `not_met`.
+    The driver calls this for the gate it is about to work. A no-op when no
+    profile is active (a hand-run driver) or the gate declares no oracle.
+    """
+    if not isinstance(oracle, str) or not oracle.strip():
+        return
+    raw = os.environ.get(SETTINGS_ENV)
+    if not os.environ.get(MODE_ENV) or not raw:
+        return
+    try:
+        settings = json.loads(raw)
+    except ValueError:
+        return
+    if not isinstance(settings, dict):
+        return
+    permissions = settings.setdefault("permissions", {})
+    if not isinstance(permissions, dict):
+        return
+    allow = permissions.setdefault("allow", [])
+    if not isinstance(allow, list):
+        return
+    rule = f"Bash({oracle.strip()}:*)"
+    if rule not in allow:
+        allow.append(rule)
+    os.environ[SETTINGS_ENV] = json.dumps(
+        settings, separators=(",", ":"), sort_keys=True)
 
 
 def session_argv(environ: Optional[Mapping[str, str]] = None) -> list:

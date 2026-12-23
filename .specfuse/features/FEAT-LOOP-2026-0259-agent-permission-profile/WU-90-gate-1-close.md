@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0259/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
@@ -28,7 +28,8 @@ posture is reported (clause 5), the driver applies the profile only under an age
    `gh api` read of a protected branch, and the post-merge checklist items in PLAN.md.
 3. Each consumer-visible change — sessions under `dontAsk` with a project profile, the packaged
    `agent-settings.json.example`, the bypass opt-in keys, the denied-calls summary, the
-   merge-posture warning, and the driver applying the profile under an agent run — has one
+   merge-posture warning, and the driver applying the profile under an agent run (with the
+   gate's own `feature_oracle` allowed, #3816) — has one
    changelog entry written with `python3 -m specfuse.loop.changelog_fragments add`, citing #3642
    (and #3643 for the merge posture). The first entry says plainly that agent sessions no longer
    inherit personal permission settings.
