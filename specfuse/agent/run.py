@@ -1380,6 +1380,13 @@ def _run_agent(
         lock_fd.close()
 
 
+# `run_agent` takes `**kwargs` so it can activate the profile around the real
+# body; publish the body's keyword signature on it so introspection
+# (`inspect.signature(run_agent)`) still shows every parameter and default.
+run_agent.__signature__ = inspect.signature(_run_agent)
+run_agent.__wrapped__ = _run_agent
+
+
 def _format_summary(summary: RunSummary) -> str:
     lines = [
         "specfuse-agent run summary:",

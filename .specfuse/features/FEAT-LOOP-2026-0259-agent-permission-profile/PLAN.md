@@ -42,8 +42,8 @@ when an agent run launched it). The rest are the drafter's recommendations, reco
 2. **Where the profile comes from.** `<repo>/.specfuse/agent-settings.json` when present, else
    the packaged default `specfuse/loop/data/agent-settings.json.example` (canonical
    `.specfuse/agent-settings.json.example`, synced by `scripts/sync-scaffold.sh`). The default
-   allows file reads and edits (`Read`, `Glob`, `Grep`, `Edit`, `Write`), `git`, `gh`, and the
-   Python test runners; the run adds `Bash(<command>:*)` for each gate command in the project's
+   allows file reads and edits (`Read`, `Glob`, `Grep`, `Edit`, `Write`), `git`, `gh`, and
+   `python3 -m unittest`; the run adds `Bash(<command>:*)` for each gate command in the project's
    `verification.yml`, so the project's own checks are always allowed. The effective profile is
    passed as a JSON string to `--settings`, so no file is written. A malformed profile file is a
    run that refuses to start, with the file and the parse error named.

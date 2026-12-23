@@ -56,6 +56,7 @@ _EXPECTED_SPECFUSE_TREE = {
     "VERSION",
     "verification.yml",
     "monitoring.yml.example",
+    "agent-settings.json.example",
     "monitoring.overrides.yml.example",
     "monitoring-secrets-checklist.md",
     "roadmap.md",

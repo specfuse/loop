@@ -9,8 +9,7 @@
       "Write",
       "Bash(git:*)",
       "Bash(gh:*)",
-      "Bash(python3 -m unittest:*)",
-      "Bash(python3 -m pytest:*)"
+      "Bash(python3 -m unittest:*)"
     ],
     "deny": [
       "Read(~/.ssh/**)",

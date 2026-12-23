@@ -38,6 +38,7 @@ _EXPECTED_TREE = {
     "VERSION",
     "verification.yml",
     "monitoring.yml.example",
+    "agent-settings.json.example",
     "monitoring.overrides.yml.example",
     "monitoring-secrets-checklist.md",
     "roadmap.md",
@@ -83,6 +84,7 @@ _VERSIONED_SEED_TO_TARGET = {
     "schemas/events/spec_issue_routed.schema.json": "schemas/events/spec_issue_routed.schema.json",
     "VERSION": "VERSION",
     "verification.yml.example": "verification.yml",
+    "agent-settings.json.example": "agent-settings.json.example",
 }
 
 

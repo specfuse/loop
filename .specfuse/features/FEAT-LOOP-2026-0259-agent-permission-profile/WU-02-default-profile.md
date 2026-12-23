@@ -31,7 +31,7 @@ output_tokens: 8093
 - `.specfuse/agent-settings.json.example` (new, canonical) and its packaged copy
   `specfuse/loop/data/agent-settings.json.example`: a Claude Code settings document whose
   `permissions.allow` lists `Read`, `Glob`, `Grep`, `Edit`, `Write`, `Bash(git:*)`,
-  `Bash(gh:*)`, `Bash(python3 -m unittest:*)` and `Bash(python3 -m pytest:*)`, and whose
+  `Bash(gh:*)` and `Bash(python3 -m unittest:*)`, and whose
   `permissions.deny` lists `Read(~/.ssh/**)`, `Read(~/.aws/**)`, `Read(~/.azure/**)` and
   `Read(~/.config/gcloud/**)`. No `WebFetch`, no `curl`, no `wget`. JSON has no comments: put
   the explanation in a top-level `"$comment"` string key.
@@ -53,7 +53,7 @@ output_tokens: 8093
    fails on HEAD before the code and passes after it, together with `tests.test_session_profile`,
    `tests.test_package_docs_match_canonical` and the sync-scaffold bats gate.
 2. `DefaultProfileTest` and `ProjectProfileTest` (clause 2): with no project file the allow list
-   holds the nine default entries, none naming `curl`, `wget` or `WebFetch`, and
+   holds the eight default entries, none naming `curl`, `wget` or `WebFetch`, and
    `source == "default"`; a project file's list replaces it (`source == "project"`) with the
    verification rules still appended. `VerificationRulesTest`: `command: "ruff check specfuse"`
    and `narrow_command: "python3 -m unittest {selected_test_modules} -v"` yield

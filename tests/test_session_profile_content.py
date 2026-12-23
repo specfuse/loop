@@ -21,7 +21,7 @@ from specfuse.loop import session_profile as sp
 
 DEFAULTS = [
     "Read", "Glob", "Grep", "Edit", "Write", "Bash(git:*)", "Bash(gh:*)",
-    "Bash(python3 -m unittest:*)", "Bash(python3 -m pytest:*)",
+    "Bash(python3 -m unittest:*)",
 ]
 
 
