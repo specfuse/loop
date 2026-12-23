@@ -69,6 +69,7 @@ _GRAPH_BLOCK_RE = re.compile(r"```ya?ml\s*\n(.*?)\n```", re.DOTALL)
 
 _JUDGE_RESULT_BLOCK_RE = re.compile(r"```result\s*\n(.*?)\n```", re.DOTALL)
 _VERDICT_LINE_RE = re.compile(r"(?m)^\s*verdict:\s*(.*?)\s*$")
+_SETTLED_LINE_RE = re.compile(r"(?m)^\s*settled_by_driver_record:[ \t]*(.*?)\s*$")
 _FINDING_HEADING_RE = re.compile(r"(?m)^###\s+(.+?)\s*$")
 
 # A heading line, optionally carrying a unified-diff prefix (`+`, `-`, or the
@@ -82,6 +83,28 @@ _DIFF_BOUNDARY_RE = re.compile(r"^(?:diff --git |@@ |--- |\+\+\+ |index )")
 #: Gate `oracle_env` values naming an environment a judge session cannot
 #: reach, so the driver's own passing run of the gate's oracle is evidence.
 JUDGE_UNREACHABLE_ORACLE_ENVS = frozenset({"macos_local", "linux_docker"})
+
+
+def decide_driver_oracle(
+    oracle_env, run_ok, run_tree_key, judge_tree_key,
+) -> "tuple[bool, str | None]":
+    """Whether the judge is shown the driver's `feature_oracle` run.
+
+    Returns `(True, None)`, or `(False, reason)` with the first failing
+    condition: `no_oracle_run` (`run_ok` is None — no record of the run),
+    `no_oracle_env`, `env_reachable`, `oracle_failed`, `tree_changed`.
+    """
+    if run_ok is None:
+        return False, "no_oracle_run"
+    if not isinstance(oracle_env, str) or not oracle_env.strip():
+        return False, "no_oracle_env"
+    if oracle_env not in JUDGE_UNREACHABLE_ORACLE_ENVS:
+        return False, "env_reachable"
+    if not run_ok:
+        return False, "oracle_failed"
+    if not run_tree_key or not judge_tree_key or run_tree_key != judge_tree_key:
+        return False, "tree_changed"
+    return True, None
 
 
 @dataclass(frozen=True)
@@ -130,6 +153,9 @@ class JudgeResult:
     findings: list[JudgeFinding] = field(default_factory=list)
     raw: str = ""
     reason: Optional[str] = None
+    #: Criteria the judge settled from the driver's oracle record (the
+    #: optional `settled_by_driver_record:` line); empty when absent.
+    settled_by_driver_record: list[str] = field(default_factory=list)
 
 
 def truncate_evidence(text: str, max_chars: int = JUDGE_MAX_EVIDENCE_CHARS) -> str:
@@ -555,4 +581,12 @@ def parse_judge_result(text: str) -> JudgeResult:
             reason=_single_line(f"unrecognized judge verdict: {value or '(empty)'}"),
         )
 
-    return JudgeResult(verdict=value, findings=_parse_findings(body), raw=raw)
+    settled: list[str] = []
+    sm = _SETTLED_LINE_RE.search(body)
+    if sm:
+        settled = [c.strip().strip("`'\"").strip()
+                   for c in sm.group(1).strip().strip("[]").split(",")]
+        settled = [c for c in settled if c]
+
+    return JudgeResult(verdict=value, findings=_parse_findings(body), raw=raw,
+                       settled_by_driver_record=settled)

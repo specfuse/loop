@@ -69,14 +69,16 @@ class JudgeCloseCarriesRecordTest(unittest.TestCase):
         wu = SimpleNamespace(
             file=wu_file, wu_id="X/G1-CLOSE", verdict="met",
             last_gate_results=[{"name": "feature_oracle", "ok": True,
-                                "command": "bash o.sh", "exit_code": 0}])
+                                "command": "bash o.sh", "exit_code": 0,
+                                "tree_key": "K"}])
         seen = []
 
         def runner(prompt, timeout=None):
             seen.append(prompt)
             return "```result\nverdict: met\n```", {}
 
-        with mock.patch.object(loop, "resolve_gate_start_sha",
+        with mock.patch.object(loop, "_working_tree_key", return_value="K"), \
+             mock.patch.object(loop, "resolve_gate_start_sha",
                                return_value=("abc", "gate")), \
              mock.patch.object(loop, "capture_gate_diff", return_value="d"):
             loop.judge_close(wu, fd, fd, runner=runner)

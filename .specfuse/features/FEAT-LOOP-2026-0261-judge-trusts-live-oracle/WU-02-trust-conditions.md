@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0261/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.50
 produces_driver_helper:
   - judge_close
@@ -10,6 +10,15 @@ produces:
   - specfuse/loop/judge.py
   - specfuse/loop/loop.py
   - tests/test_judge_driver_oracle_conditions.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T14:28:10.989815+00:00
+duration_seconds: 253.053
+cost_usd: 0.474976
+input_tokens: 34
+output_tokens: 16223
 ---
 
 # T02 — trust only on the exact tree, a live environment and a pass
