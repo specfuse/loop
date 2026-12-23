@@ -10,6 +10,8 @@ the verdict `not_met`; each is recorded so a test can close it.
 
 ### No test covers the code that records the oracle run in `verify()` (clause 1)
 
+**Tracked as #3821.**
+
 **Criterion (verbatim).** "whose close attempt's `feature_oracle` gate passed, and whose
 working-tree key is unchanged between that run and the judge dispatch, the judge's prompt contains
 the oracle command, its exit code `0`, the environment and the tree key"
@@ -30,6 +32,8 @@ gate with `feature_oracle: "true"` gave `exit_code: 0`, the command, and a tree 
 
 ### No test pins the untrusted prompt to `main`'s text (clause 2)
 
+**Tracked as #3822.**
+
 **Criterion (verbatim).** "the prompt is byte-identical to the one `render_judge_prompt` produces
 on HEAD for the same bundle, and carries no driver record."
 
@@ -44,6 +48,8 @@ and asserts equality for each untrusted reason; a one-word change to the shared 
 
 ### Plan lint never runs `lint_gate_oracle_env` in a test (clause 5)
 
+**Tracked as #3823.**
+
 **Criterion (verbatim).** "`lint_plan` accepts a gate `oracle_env` that is a non-empty string and
 reports an `ERROR:` for any other type"
 
@@ -55,6 +61,8 @@ reports an `ERROR:` for any other type"
 and sees the `ERROR:`; removing the call fails it.
 
 ### The warn pattern's `127.0.0.1` and `docker` are untested (clause 5)
+
+**Tracked as #3824.**
 
 **Criterion (verbatim).** "it warns when a gate's `feature_oracle` names `localhost`, `127.0.0.1`,
 `docker` or `curl` and the gate declares no `oracle_env`."
