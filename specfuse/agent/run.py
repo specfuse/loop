@@ -316,6 +316,9 @@ class RunSummary:
     #: `items_attempted` because triage does not use the item cap, and so a
     #: triage-only run does not read as an idle one.
     items_triaged: int = 0
+    #: `(label, count)` for every call the session profile denied, most
+    #: frequent first (FEAT-LOOP-2026-0259/T04).
+    denied_calls: tuple = ()
 
 
 def _bug_marked_numbers(snapshot: AgentSnapshot) -> set:
@@ -853,7 +856,26 @@ def run_agent(**kwargs) -> RunSummary:
             escalations=(Escalation(item_id="run:profile", reason=reason),),
         )
     with session_profile.activated(profile):
-        return _run_agent(**kwargs)
+        summary = _run_agent(**kwargs)
+        denied = session_profile.drain_denials()
+    if denied:
+        ranked = tuple(sorted(denied.items(), key=lambda kv: (-kv[1], kv[0])))
+        summary = replace(summary, denied_calls=ranked)
+        report = kwargs.get("reporter") or _default_reporter
+        for line in _denied_lines(ranked):
+            report(line)
+    return summary
+
+
+def _denied_lines(denied_calls) -> list:
+    lines = ["denied tool calls:"]
+    for label, count in denied_calls:
+        lines.append(f"  {label} ×{count}")
+    lines.append(
+        "  allow what you trust in .specfuse/agent-settings.json "
+        "(permissions.allow) to stop these denials"
+    )
+    return lines
 
 
 def _run_agent(
@@ -1365,6 +1387,8 @@ def _format_summary(summary: RunSummary) -> str:
         )
     for number, why in summary.newly_triaged_bugs_below_floor:
         lines.append(f"    #{number} newly triaged as bug, not dispatched — {why}")
+    if summary.denied_calls:
+        lines.extend(_denied_lines(summary.denied_calls))
     return "\n".join(lines)
 
 

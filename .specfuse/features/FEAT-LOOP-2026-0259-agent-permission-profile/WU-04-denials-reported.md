@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0259/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 produces_driver_helper:
   - parse_claude_json_output
@@ -12,6 +12,15 @@ produces:
   - specfuse/loop/loop.py
   - specfuse/agent/run.py
   - tests/test_session_profile_denials.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T04:48:02.926879+00:00
+duration_seconds: 85.806
+cost_usd: 0.344355
+input_tokens: 30
+output_tokens: 8695
 ---
 
 # T04 — denied calls are listed in the run summary

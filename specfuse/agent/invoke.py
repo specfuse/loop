@@ -113,6 +113,10 @@ def _parse_envelope(raw: str) -> tuple:
         ):
             if isinstance(u.get(key), int):
                 usage[key] = u[key]
+    labels = session_profile.denial_labels(data.get("permission_denials"))
+    if labels:
+        usage["permission_denials"] = labels
+        session_profile.note_denials(labels)
     return result_text, (usage if usage else None)
 
 

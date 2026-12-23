@@ -18,6 +18,8 @@ import contextlib
 import importlib.resources
 import json
 import os
+import threading
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Mapping, Optional
@@ -33,6 +35,9 @@ __all__ = (
     "resolve_session_profile",
     "activated",
     "session_argv",
+    "denial_labels",
+    "note_denials",
+    "drain_denials",
 )
 
 MODE_ENV = "SPECFUSE_SESSION_PERMISSION_MODE"
@@ -150,11 +155,66 @@ def resolve_session_profile(
     )
 
 
+_DENIAL_LOCK = threading.Lock()
+_DENIALS: Counter = Counter()
+_ACTIVE_DEPTH = 0
+
+
+def denial_labels(envelope_denials) -> list:
+    """Labels for an envelope's `permission_denials`: `Bash(<first word>)`,
+    `Tool(<file_path or path>)` for file tools, else the bare tool name."""
+    labels = []
+    if not isinstance(envelope_denials, (list, tuple)):
+        return labels
+    for denial in envelope_denials:
+        if not isinstance(denial, dict):
+            continue
+        tool = denial.get("tool_name")
+        if not isinstance(tool, str) or not tool:
+            continue
+        tool_input = denial.get("tool_input")
+        if not isinstance(tool_input, dict):
+            tool_input = {}
+        detail = None
+        if tool == "Bash":
+            command = tool_input.get("command")
+            if isinstance(command, str) and command.split():
+                detail = command.split()[0]
+        else:
+            for key in ("file_path", "path"):
+                value = tool_input.get(key)
+                if isinstance(value, str) and value:
+                    detail = value
+                    break
+        labels.append(f"{tool}({detail})" if detail else tool)
+    return labels
+
+
+def note_denials(labels) -> None:
+    """Count denied-call labels; a no-op outside `activated(...)`."""
+    with _DENIAL_LOCK:
+        if _ACTIVE_DEPTH > 0:
+            _DENIALS.update(labels)
+
+
+def drain_denials() -> Counter:
+    """Return the counted labels and empty the collector."""
+    with _DENIAL_LOCK:
+        drained = Counter(_DENIALS)
+        _DENIALS.clear()
+        return drained
+
+
 @contextlib.contextmanager
 def activated(profile: SessionProfile) -> Iterator[SessionProfile]:
     """Set both variables for the block; restore prior values on exit,
     exceptions included."""
+    global _ACTIVE_DEPTH
     previous = {k: os.environ.get(k) for k in (MODE_ENV, SETTINGS_ENV)}
+    with _DENIAL_LOCK:
+        if _ACTIVE_DEPTH == 0:
+            _DENIALS.clear()
+        _ACTIVE_DEPTH += 1
     os.environ[MODE_ENV] = profile.mode
     os.environ[SETTINGS_ENV] = json.dumps(
         profile.settings, separators=(",", ":"), sort_keys=True
@@ -162,6 +222,10 @@ def activated(profile: SessionProfile) -> Iterator[SessionProfile]:
     try:
         yield profile
     finally:
+        with _DENIAL_LOCK:
+            _ACTIVE_DEPTH -= 1
+            if _ACTIVE_DEPTH == 0:
+                _DENIALS.clear()
         for key, value in previous.items():
             if value is None:
                 os.environ.pop(key, None)

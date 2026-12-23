@@ -76,6 +76,7 @@ from . import progress as _progress
 from . import ids as _ids
 from . import scaffold as _scaffold
 from . import scratch as _scratch
+from . import session_profile
 from .changelog import ENTRY_CLASSES
 from .closing_requirements import (
     CHANGELOG_PATH,
@@ -6648,6 +6649,10 @@ def parse_claude_json_output(raw: str) -> tuple[str, dict | None]:
                     "cache_read_input_tokens", "cache_creation_input_tokens"):
             if isinstance(u.get(key), int):
                 usage[key] = u[key]
+    labels = session_profile.denial_labels(data.get("permission_denials"))
+    if labels:
+        usage["permission_denials"] = labels
+        session_profile.note_denials(labels)
     return result_text, (usage if usage else None)
 
 
