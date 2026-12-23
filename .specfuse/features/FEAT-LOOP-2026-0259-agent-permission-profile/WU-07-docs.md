@@ -1,13 +1,22 @@
 ---
 id: FEAT-LOOP-2026-0259/T07
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.50
 produces:
   - docs/lifecycles.md
   - specfuse/loop/data/docs/lifecycles.md
   - tests/test_session_profile_docs.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T04:53:27.543302+00:00
+duration_seconds: 34.613
+cost_usd: 0.215987
+input_tokens: 20
+output_tokens: 4220
 ---
 
 # T07 — document the profile, its tuning, and what it does not cover

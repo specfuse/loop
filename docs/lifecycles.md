@@ -260,6 +260,63 @@ silently invisible:
 `PAUSE` marker is checked each iteration, so you can stop a run without killing
 the process. Every run holds `.specfuse/.agent.lock` — one agent per repo.
 
+### Unattended session permissions
+
+Every headless `claude` session an agent run spawns runs in `dontAsk` mode
+with `--setting-sources project` and the run's permission profile. Anything the
+profile does not allow is denied, never prompted. Your personal `~/.claude`
+settings — including a `bypassPermissions` default — do not apply to these
+sessions. Read-only commands Claude Code allows by itself still run.
+
+**Where the profile comes from.** `.specfuse/agent-settings.json` when it
+exists, else the packaged default (`agent-settings.json.example`). To start a
+project profile, copy the example to `.specfuse/agent-settings.json` and edit
+it: `permissions.allow` replaces the default allow list, and `permissions.deny`
+is kept as written. One `Bash(<command>:*)` rule per `verification.yml` gate
+command is appended either way. A file that is not valid JSON, or whose
+`permissions.allow` is not a list of strings, stops the run before it starts.
+
+**Tuning.** The run summary ends with a `denied tool calls:` list: each denied
+call as `Bash(<first word>)` or `Tool(<path>)`, with a count. Add the rules you
+trust to `permissions.allow` in `.specfuse/agent-settings.json`, then re-run.
+
+**Bypass opt-in.** To run sessions without the allow list, set both keys in
+`agent-policy.yml`:
+
+```yaml
+rules:
+  sessions:
+    permission_mode: bypassPermissions
+    bypass_rationale: "why this repo accepts unrestricted sessions"
+```
+
+A non-empty `bypass_rationale` is required. Without it, or with an unknown
+`permission_mode`, the opt-in is ignored, the run stays in `dontAsk`, and the
+run says why. A bypass is recorded as a `session_profile` event with its
+rationale, so the decision stays on the audit trail.
+
+**The feature driver.** `specfuse run` uses the profile when an agent run
+launched it; the profile reaches the driver through the run's environment.
+Run by hand, the driver does not apply it.
+
+**Merge posture.** `rules.bugs.automerge: off` stops only the lane's own merge.
+When it is off, the run reads the default branch's protection and prints one
+`merge posture:` line. `not enforced` means the branch accepts direct pushes: a
+session can still push to it. `unknown` means the read failed, with the
+reason. The check is read-only and never refuses the run. Turn on branch
+protection on the host to close the gap.
+
+**Run as a dedicated OS user.** The profile limits tool calls, not what the
+account can reach. Run `specfuse-agent` as a dedicated OS user whose home holds
+only the credentials the agent needs (a `gh` token, not your SSH keys or cloud
+logins). The default profile also denies reads of `~/.ssh`, `~/.aws`,
+`~/.azure` and `~/.config/gcloud`; a dedicated user is the stronger boundary.
+
+**Known gap: redaction (#3647).** Diagnose and autofix sessions that query Log
+Analytics themselves see unredacted rows. Nothing in the profile redacts query
+results. Until a redacting query helper exists, keep sensitive data out of the
+workspaces those sessions can reach, or deny the query tool in the profile.
+
 ---
 
 ## 4. The escalation lifecycle
