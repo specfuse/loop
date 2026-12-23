@@ -1,14 +1,23 @@
 ---
 id: FEAT-LOOP-2026-0261/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 produces_driver_helper:
   - judge_close
 produces:
   - specfuse/loop/loop.py
   - tests/test_judge_driver_oracle_event.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T14:33:23.158706+00:00
+duration_seconds: 120.285
+cost_usd: 0.302159
+input_tokens: 34
+output_tokens: 6254
 ---
 
 # T03 — the `judged` event records what was trusted

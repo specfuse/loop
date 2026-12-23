@@ -13205,6 +13205,11 @@ def judge_close(
     payload["diff_base_source"] = sha_source
 
     driver_oracle, _oracle_reason = _driver_oracle_record(wu, gate_file)
+    payload["driver_oracle"] = {
+        "trusted": driver_oracle is not None,
+        "reason": _oracle_reason,
+    }
+    payload["settled_by_driver_record"] = []
     bundle = build_judge_bundle(
         feature_dir, gate_number, diff_text=capture_gate_diff(start_sha),
         driver_oracle=driver_oracle,
@@ -13243,6 +13248,7 @@ def judge_close(
         return payload
 
     payload["findings"] = len(result.findings)
+    payload["settled_by_driver_record"] = list(getattr(result, "settled_by_driver_record", None) or [])
     payload["disagreed"] = result.verdict != close_verdict
 
     if result.verdict == "not_met" and close_verdict != "not_met":
