@@ -94,6 +94,11 @@ rules:
     #   FEAT-2026-0048: auto     # overriding gate_review per feature
   triage:
     auto: false                  # bool — wired to apply_triage(..., auto=)
+  # sessions:                    # OPTIONAL — permission mode of an agent run's sessions
+  #   permission_mode: bypassPermissions  # dontAsk (default) | bypassPermissions
+  #   bypass_rationale: "why this project's unattended sessions need bypass"
+  #                              # REQUIRED and non-empty for bypassPermissions;
+  #                              # without it the run stays on dontAsk and says so
 
 budgets:
   max_tokens_per_run: 2000000    # int > 0

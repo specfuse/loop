@@ -13,6 +13,7 @@ _EXPECTED_RELPATHS = {
     "VERSION",
     "gitignore.snippet",
     "verification.yml.example",
+    "agent-settings.json.example",
     "monitoring.yml.example",
     "monitoring.overrides.yml.example",
     "monitoring-secrets-checklist.md",

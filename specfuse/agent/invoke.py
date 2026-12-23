@@ -33,7 +33,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
-from specfuse.loop import agent_policy
+from specfuse.loop import agent_policy, session_profile
 
 __all__ = (
     "InvokeResult",
@@ -70,7 +70,10 @@ def build_claude_argv(model: str = "sonnet", effort: str = "medium") -> list:
     and the prompt itself at dispatch time, never here -- so a caller that
     only wants the argv (to inspect it, or to build a different dispatch
     shape) never sees those two."""
-    return ["claude", "-p", "--model", model, "--effort", effort]
+    return [
+        "claude", "-p", "--model", model, "--effort", effort,
+        *session_profile.session_argv(),
+    ]
 
 
 def _parse_envelope(raw: str) -> tuple:
@@ -110,6 +113,10 @@ def _parse_envelope(raw: str) -> tuple:
         ):
             if isinstance(u.get(key), int):
                 usage[key] = u[key]
+    labels = session_profile.denial_labels(data.get("permission_denials"))
+    if labels:
+        usage["permission_denials"] = labels
+        session_profile.note_denials(labels)
     return result_text, (usage if usage else None)
 
 

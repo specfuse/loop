@@ -131,6 +131,10 @@ JUDGE_MODULES = tuple(
         "_wu_sections.py",   # splits the WU body the closing guards read
         "triage.py",         # `parse_marker` decides REASON_UNTRACEABLE
         "rearm_migration.py",  # rewrites the cost fields budget_projection reads
+        # The permissions a judge session runs under when an agent run launched
+        # the driver (FEAT-LOOP-2026-0259): an edit can take away the tools the
+        # judge needs to verify a criterion, which changes the verdict.
+        "session_profile.py",
     )
 )
 
@@ -212,6 +216,9 @@ JUDGE_DATA_PREFIXES = tuple(
         "templates/",
         "workflows/",
         "verification.yml.example",
+        # The packaged permission profile a judge session runs under when an
+        # agent run launched the driver (FEAT-LOOP-2026-0259).
+        "agent-settings.json.example",
     )
 )
 

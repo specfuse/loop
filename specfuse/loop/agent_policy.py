@@ -113,6 +113,47 @@ def load_policy(path: str | Path | None = None) -> dict:
     return _miniyaml.parse(p.read_text())
 
 
+_SESSION_MODES = ("dontAsk", "bypassPermissions")
+
+
+def resolve_session_permission(
+    path: "str | Path | None" = None,
+) -> "tuple[str, str | None, str | None]":
+    """Resolve `rules.sessions` to `(mode, rationale, ignored_reason)`.
+
+    `("dontAsk", None, None)` when the block is absent or the file is
+    missing. `("bypassPermissions", rationale, None)` for a bypass with a
+    non-empty `bypass_rationale`. `("dontAsk", None, "<why>")` for a bypass
+    without a rationale or an unknown mode: the opt-in is ignored.
+    """
+    try:
+        policy = load_policy(path)
+    except FileNotFoundError:
+        return ("dontAsk", None, None)
+    rules = policy.get("rules") if isinstance(policy, dict) else None
+    sessions = rules.get("sessions") if isinstance(rules, dict) else None
+    if not isinstance(sessions, dict) or "permission_mode" not in sessions:
+        return ("dontAsk", None, None)
+    mode = sessions.get("permission_mode")
+    if mode == "dontAsk":
+        return ("dontAsk", None, None)
+    if mode == "bypassPermissions":
+        rationale = sessions.get("bypass_rationale")
+        if isinstance(rationale, str) and rationale.strip():
+            return ("bypassPermissions", rationale.strip(), None)
+        return (
+            "dontAsk",
+            None,
+            "rules.sessions.bypass_rationale is missing or empty",
+        )
+    return (
+        "dontAsk",
+        None,
+        f"rules.sessions.permission_mode {mode!r} is not one of "
+        f"{', '.join(_SESSION_MODES)}",
+    )
+
+
 def resolve_triage_auto(path: str | Path | None = None) -> bool:
     """Resolve `rules.triage.auto` for `apply_triage`'s `auto` argument.
 
@@ -826,6 +867,28 @@ def _check_rules(rules: object) -> list[str]:
         findings.extend(_check_rules_features(rules["features"]))
     if "triage" in rules:
         findings.extend(_check_rules_triage(rules["triage"]))
+    if "sessions" in rules:
+        findings.extend(_check_rules_sessions(rules["sessions"]))
+    return findings
+
+
+def _check_rules_sessions(sessions: object) -> list[str]:
+    if not isinstance(sessions, dict):
+        return ["ERROR: 'rules.sessions' must be a mapping"]
+    findings: list[str] = []
+    mode = sessions.get("permission_mode", "dontAsk")
+    if mode not in _SESSION_MODES:
+        findings.append(
+            f"ERROR: 'rules.sessions.permission_mode' must be one of "
+            f"{', '.join(_SESSION_MODES)} (got {mode!r})"
+        )
+    elif mode == "bypassPermissions":
+        rationale = sessions.get("bypass_rationale")
+        if not (isinstance(rationale, str) and rationale.strip()):
+            findings.append(
+                "ERROR: 'rules.sessions.bypass_rationale' must be a "
+                "non-empty string when permission_mode is bypassPermissions"
+            )
     return findings
 
 

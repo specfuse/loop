@@ -30,6 +30,7 @@ setup() {
   printf 'changelog\n'  > "$TESTDIR/.specfuse/CHANGELOG.seed.md"
   printf 'verify\n'      > "$TESTDIR/.specfuse/verification.yml.example"
   printf 'monitor\n'     > "$TESTDIR/.specfuse/monitoring.yml.example"
+  printf '{}\n'          > "$TESTDIR/.specfuse/agent-settings.json.example"
   printf 'overrides\n'   > "$TESTDIR/.specfuse/monitoring.overrides.yml.example"
   printf 'checklist\n'   > "$TESTDIR/.specfuse/monitoring-secrets-checklist.md"
   printf 'GATE\n'        > "$TESTDIR/.specfuse/templates/GATE.template.md"

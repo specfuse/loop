@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import inspect
+import json
 import math
 import re
 import subprocess
@@ -55,9 +56,10 @@ from specfuse.agent.budget import (
     RunBudget,
 )
 from specfuse.agent import worktree
+from specfuse.agent.merge_posture import NOT_ENFORCED, UNKNOWN, read_merge_posture
 from specfuse.agent.repo_detect import detect_repo
 from specfuse.agent.state import AgentSnapshot, gather_snapshot
-from specfuse.loop import agent_policy
+from specfuse.loop import agent_policy, session_profile
 from specfuse.loop._filelock import acquire_agent_lock
 from specfuse.loop.build_provenance import warn_if_out_of_tree
 from specfuse.loop.escalation import (
@@ -85,6 +87,9 @@ STOP_DIRTY_TREE = "dirty_tree"
 #: part automation parses — so a nightly run whose credentials broke looks like
 #: a quiet backlog.
 STOP_SNAPSHOT_UNREADABLE = "snapshot_unreadable"
+#: The session permission profile file is malformed (FEAT-LOOP-2026-0259/T02);
+#: no item ran.
+STOP_PROFILE_INVALID = "profile_invalid"
 
 KIND_BUG = "bug"
 KIND_FEATURE = "feature"
@@ -312,6 +317,12 @@ class RunSummary:
     #: `items_attempted` because triage does not use the item cap, and so a
     #: triage-only run does not read as an idle one.
     items_triaged: int = 0
+    #: `(label, count)` for every call the session profile denied, most
+    #: frequent first (FEAT-LOOP-2026-0259/T04).
+    denied_calls: tuple = ()
+    #: One line when automerge is off but the default branch does not require a
+    #: pull request, or the posture could not be read (FEAT-LOOP-2026-0259/T05).
+    merge_posture_note: str = ""
 
 
 def _bug_marked_numbers(snapshot: AgentSnapshot) -> set:
@@ -796,7 +807,7 @@ def exit_code_for(stop_reason: str) -> int:
     so a new stop reason does not silently become a failing exit code for
     whatever automation is watching.
     """
-    return 1 if stop_reason == STOP_SNAPSHOT_UNREADABLE else 0
+    return 1 if stop_reason in (STOP_SNAPSHOT_UNREADABLE, STOP_PROFILE_INVALID) else 0
 
 
 def _dirty_tree_reason(paths) -> str:
@@ -810,7 +821,68 @@ def _dirty_tree_reason(paths) -> str:
     )
 
 
-def run_agent(
+def _record_session_profile_event(specfuse_dir, profile) -> None:
+    """Append one `session_profile` event (mode + rationale) for a bypass."""
+    from specfuse.loop import loop as _loop
+
+    event = _loop.build_event(
+        "session_profile",
+        "agent-run",
+        {"mode": profile.mode, "rationale": profile.rationale},
+    )
+    path = Path(specfuse_dir) / "agent-events.jsonl"
+    try:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(event, sort_keys=True) + "\n")
+    except OSError:
+        pass
+
+
+def run_agent(**kwargs) -> RunSummary:
+    """Run the agent loop with the session permission profile active for the
+    whole run (FEAT-LOOP-2026-0259/T01). See `_run_agent` for the arguments."""
+    specfuse_dir = kwargs.get("specfuse_dir", DEFAULT_SPECFUSE_DIR)
+    try:
+        profile = session_profile.resolve_session_profile(
+            specfuse_dir, kwargs.get("policy_path")
+        )
+    except session_profile.SessionProfileError as exc:
+        reason = f"session permission profile is unusable — {exc}"
+        report = kwargs.get("reporter") or (lambda _line: None)
+        report(f"run refused to start — {reason}")
+        return RunSummary(
+            items_attempted=0,
+            items_completed=0,
+            items_escalated=1,
+            stop_reason=STOP_PROFILE_INVALID,
+            elapsed_minutes=0.0,
+            tokens_spent=0,
+            escalations=(Escalation(item_id="run:profile", reason=reason),),
+        )
+    with session_profile.activated(profile):
+        summary = _run_agent(**kwargs)
+        denied = session_profile.drain_denials()
+    if denied:
+        ranked = tuple(sorted(denied.items(), key=lambda kv: (-kv[1], kv[0])))
+        summary = replace(summary, denied_calls=ranked)
+        report = kwargs.get("reporter") or _default_reporter
+        for line in _denied_lines(ranked):
+            report(line)
+    return summary
+
+
+def _denied_lines(denied_calls) -> list:
+    lines = ["denied tool calls:"]
+    for label, count in denied_calls:
+        lines.append(f"  {label} ×{count}")
+    lines.append(
+        "  allow what you trust in .specfuse/agent-settings.json "
+        "(permissions.allow) to stop these denials"
+    )
+    return lines
+
+
+def _run_agent(
     *,
     specfuse_dir: Path = DEFAULT_SPECFUSE_DIR,
     repo: str,
@@ -960,6 +1032,36 @@ def run_agent(
             max_cost_usd=(_cost, _source(max_cost_usd, _cost)),
             max_open_prs=(_open_pr_cap, "policy" if _open_pr_cap is not None else "none"),
         ))
+        _profile = session_profile.resolve_session_profile(specfuse_dir, policy_path)
+        if _profile.ignored_reason:
+            report(
+                f"session profile: {_profile.mode} — bypassPermissions "
+                f"ignored: {_profile.ignored_reason}"
+            )
+        elif _profile.rationale:
+            report(
+                f"session profile: {_profile.mode} ({_profile.source}) — "
+                f"rationale: {_profile.rationale}"
+            )
+            _record_session_profile_event(specfuse_dir, _profile)
+        else:
+            report(f"session profile: {_profile.mode} ({_profile.source})")
+
+        # #3643: `automerge: off` stops only the lane's own merge. Say so when
+        # the default branch would still accept a direct push. Read-only; never
+        # refuses the run.
+        merge_posture_note = ""
+        if not snapshot.bug_automerge:
+            _posture = read_merge_posture(runner, repo)
+            if _posture.state == NOT_ENFORCED:
+                merge_posture_note = (
+                    "merge posture: not enforced — the default branch accepts "
+                    'direct pushes; automerge "off" stops only the lane\'s own merge'
+                )
+            elif _posture.state == UNKNOWN:
+                merge_posture_note = f"merge posture: unknown ({_posture.detail})"
+            if merge_posture_note:
+                report(merge_posture_note)
 
         # #3338: what was already marked `bug` before any item ran. The
         # difference against the final snapshot is what this run's own triage
@@ -1272,9 +1374,17 @@ def run_agent(
             wip_refs=tuple(wip_refs),
             newly_triaged_bugs_undispatched=tuple(newly_triaged),
             newly_triaged_bugs_below_floor=tuple(below_floor),
+            merge_posture_note=merge_posture_note,
         )
     finally:
         lock_fd.close()
+
+
+# `run_agent` takes `**kwargs` so it can activate the profile around the real
+# body; publish the body's keyword signature on it so introspection
+# (`inspect.signature(run_agent)`) still shows every parameter and default.
+run_agent.__signature__ = inspect.signature(_run_agent)
+run_agent.__wrapped__ = _run_agent
 
 
 def _format_summary(summary: RunSummary) -> str:
@@ -1305,6 +1415,10 @@ def _format_summary(summary: RunSummary) -> str:
         )
     for number, why in summary.newly_triaged_bugs_below_floor:
         lines.append(f"    #{number} newly triaged as bug, not dispatched — {why}")
+    if summary.merge_posture_note:
+        lines.append(f"  {summary.merge_posture_note}")
+    if summary.denied_calls:
+        lines.extend(_denied_lines(summary.denied_calls))
     return "\n".join(lines)
 
 

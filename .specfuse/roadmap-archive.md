@@ -43,6 +43,29 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0259"></a>
+## FEAT-LOOP-2026-0259 — Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight
+
+**Why.** `specfuse-agent`, autofix, diagnose and triage start their sessions as a plain `claude -p --model … --effort …` (`specfuse/agent/invoke.py`, `build_claude_argv`), so the permission mode comes from the invoking user's own Claude Code settings, outside the project. An operator whose interactive default is `bypassPermissions` gets that mode in every scheduled, unattended session. Those sessions read finding and issue bodies that carry attacker-influenceable telemetry text, which is a prompt-injection path to the operator's cloud and GitHub credentials (#3642). Two neighbouring gaps widen it. `rules.bugs.automerge: "off"` stops the lane's own merge but does not bound a `contents: write` token on a default branch with no pull-request rule (#3643). Diagnose and autofix sessions that query Log Analytics themselves bypass the monitor's redaction (#3647). The loop driver already treats skipping permissions as an explicit, audited choice (`unsandboxed: true` plus a rationale); the agent lanes have no equivalent.
+
+**Goal.** Every unattended session launches with an explicit settings profile that the project controls (for example `.specfuse/agent-settings.json`, shipped with a conservative default allowlist) and an explicit permission mode. A run refuses to start, or warns loudly in its summary, when the effective mode is `bypassPermissions` and the policy has not opted in with a recorded rationale. An `agent doctor`/preflight check reads the default branch's merge posture (does it require a PR? can the token edit `.github/workflows`? is the identity a ruleset bypass actor?) and warns when automerge is off but merges are not actually gated. `lifecycles.md` documents running the agent as a dedicated OS user, and the redaction gap until a redacting query helper exists.
+
+**Benefits.** What an unattended session may do is decided in the repository, reviewed like code, and the same on every host, instead of depending on one operator's personal settings file. "Automerge off" means what operators assume it means, or the run says plainly that it does not. Closes the one part of the pipeline the privacy documentation cannot currently describe.
+
+**Tracking issue.** #3642
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- A real scheduled `specfuse-agent` run on a host whose user default is `bypassPermissions`
+  shows `session profile: dontAsk` in its summary, and a session's attempt to run a command
+  outside the profile appears under denied calls.
+- An agent run that advances a feature: the driver's work-unit sessions carry the profile flags
+  (visible in the driver log), and a hand-run `specfuse run` on the same checkout does not.
+- Run the merge-posture preflight against this repository and one consumer whose default branch
+  has no pull-request rule.
+
 <a id="feat-loop-2026-0202"></a>
 ## FEAT-LOOP-2026-0202 — Bug lane: skip issues that are fixed and awaiting verification
 

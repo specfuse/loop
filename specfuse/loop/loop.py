@@ -76,6 +76,7 @@ from . import progress as _progress
 from . import ids as _ids
 from . import scaffold as _scaffold
 from . import scratch as _scratch
+from . import session_profile
 from .changelog import ENTRY_CLASSES
 from .closing_requirements import (
     CHANGELOG_PATH,
@@ -3100,6 +3101,12 @@ def emit_attempt_outcome(
         "re_arm_count": getattr(wu, "re_arm_count", 0),
         "failing_tests": failing_tests if failing_tests is not None else [],
     }
+    # FEAT-LOOP-2026-0259 (#3817): the calls a session profile denied ride
+    # in the attempt's usage; carry them into the event when present, and add
+    # no key for a run without a profile.
+    denials = usage.get("permission_denials")
+    if denials:
+        payload["permission_denials"] = list(denials)
     if extras:
         payload.update(extras)
     return build_event("attempt_outcome", wu.wu_id, payload)
@@ -6605,6 +6612,14 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
         # emitted in run()'s attempt loop; rationale lives in WU frontmatter.
         # Inserted after `-p` so it composes with --model/--effort/--output-format.
         cmd.insert(2, "--dangerously-skip-permissions")
+    # Agent-run profile (FEAT-LOOP-2026-0259/T06): empty unless the run's
+    # variables are set. An unsandboxed unit keeps its bypass flag, so the
+    # profile's --permission-mode pair is dropped to avoid a conflict.
+    profile_argv = session_profile.session_argv()
+    if profile_argv and wu.unsandboxed:
+        i = profile_argv.index("--permission-mode")
+        profile_argv = profile_argv[:i] + profile_argv[i + 2:]
+    cmd += profile_argv
     if cost_tracking:
         cmd += ["--output-format", "json"]
     # Same reasoning as the gate runner: a dispatched agent runs the project's
@@ -6648,6 +6663,10 @@ def parse_claude_json_output(raw: str) -> tuple[str, dict | None]:
                     "cache_read_input_tokens", "cache_creation_input_tokens"):
             if isinstance(u.get(key), int):
                 usage[key] = u[key]
+    labels = session_profile.denial_labels(data.get("permission_denials"))
+    if labels:
+        usage["permission_denials"] = labels
+        session_profile.note_denials(labels)
     return result_text, (usage if usage else None)
 
 
@@ -12822,7 +12841,8 @@ def build_judge_cmd() -> list[str]:
     """
     cmd = [p.replace("{model}", JUDGE_MODEL).replace("{effort}", JUDGE_EFFORT)
            for p in CLAUDE_CMD]
-    return resolve_claude_cmd(cmd) + ["--output-format", "json"]
+    return (resolve_claude_cmd(cmd) + session_profile.session_argv()
+            + ["--output-format", "json"])
 
 
 def run_judge_session(
@@ -14315,6 +14335,12 @@ def run(
         if not dry_run:
             backend.on_feature_complete(feature_id)
         return 0
+
+    # Under an agent-run profile, let this gate's sessions (the judge's
+    # included) re-run the gate's own feature_oracle, which the profile built
+    # from verification.yml does not allow (#3816). No-op on a hand-run driver.
+    if Path(gate.file).is_file():
+        session_profile.allow_gate_oracle(read_gate_feature_oracle(gate.file))
 
     lock_fd = None
     if not dry_run:

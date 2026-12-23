@@ -25,6 +25,7 @@
     "fix_unit_inserted",
     "terminal_judge_editing_evaluated",
     "terminal_judge_editing_acknowledged",
+    "session_profile",
     "agent_session_started",
     "agent_session_finished",
     "gate_started",
