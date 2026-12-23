@@ -5,7 +5,7 @@ slug: dollar-spend-cap
 branch: feat/FEAT-LOOP-2026-0223-dollar-spend-cap
 roadmap_goal: An agent run can be capped in dollars, on the same `total_cost_usd` figure each session reports and the run summary prints, so the cap keeps the meaning the operator gave it whatever the cache mix.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3730
 planned_cost_usd: 19.00
 ---
