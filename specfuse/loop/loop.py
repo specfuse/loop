@@ -126,6 +126,8 @@ from .gate_eval import (
 )
 from .judge import (
     JUDGE_MAX_EVIDENCE_CHARS,
+    JUDGE_UNREACHABLE_ORACLE_ENVS,
+    DriverOracleRecord,
     build_judge_bundle,
     parse_judge_result,
     render_judge_prompt,
@@ -9213,6 +9215,13 @@ def verify(wu: WorkUnit, feature_dir: Path,
         if g["name"] in selections else g
         for g in gate_results
     ]
+    if oracle_declared:
+        # Carrier for the judge (FEAT-LOOP-2026-0261/T01): the oracle's command
+        # and exit code ride on its own `last_gate_results` entry.
+        for g in wu.last_gate_results:
+            if g["name"] == "feature_oracle" and "feature_oracle" in returncodes:
+                g["command"] = oracle_command
+                g["exit_code"] = returncodes["feature_oracle"]
     ok_all = all(g["ok"] for g in gate_results)
     for note in fallback_notes:
         print(f"  {note}", file=sys.stderr)
@@ -13070,6 +13079,28 @@ def _gate_identity(wu: "WorkUnit", feature_dir: Path, gate) -> tuple[int, Path]:
     return number, Path(feature_dir) / f"GATE-{number:02d}.md"
 
 
+def _driver_oracle_record(wu, gate_file: Path):
+    """The close attempt's passing `feature_oracle` run as a `DriverOracleRecord`,
+    or None (FEAT-LOOP-2026-0261/T01). T02 adds the tree-key and negative checks."""
+    try:
+        fm, _ = read_frontmatter(gate_file)
+    except (OSError, _miniyaml.MiniYAMLError):
+        return None
+    oracle_env = fm.get("oracle_env")
+    if oracle_env not in JUDGE_UNREACHABLE_ORACLE_ENVS:
+        return None
+    for g in (getattr(wu, "last_gate_results", None) or []):
+        if (g.get("name") == "feature_oracle" and g.get("ok")
+                and g.get("exit_code") == 0):
+            return DriverOracleRecord(
+                command=g.get("command") or "",
+                exit_code=0,
+                oracle_env=oracle_env,
+                tree_key=_current_tree_hash() or "(unknown)",
+            )
+    return None
+
+
 def judge_close(
     wu: "WorkUnit",
     feature_dir: Path,
@@ -13136,6 +13167,7 @@ def judge_close(
 
     bundle = build_judge_bundle(
         feature_dir, gate_number, diff_text=capture_gate_diff(start_sha),
+        driver_oracle=_driver_oracle_record(wu, gate_file),
     )
     prompt = render_judge_prompt(bundle)
 

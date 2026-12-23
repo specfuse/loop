@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0261/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 oracle_env: macos_local
 produces_driver_helper:
@@ -11,6 +11,15 @@ produces:
   - specfuse/loop/judge.py
   - specfuse/loop/loop.py
   - tests/test_judge_driver_oracle.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T14:26:18.434521+00:00
+duration_seconds: 112.092
+cost_usd: 0.299468
+input_tokens: 22
+output_tokens: 7034
 ---
 
 # T01 — walking skeleton: a passing live oracle reaches the judge as evidence
