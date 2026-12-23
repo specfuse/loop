@@ -43,6 +43,25 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0261"></a>
+## FEAT-LOOP-2026-0261 — Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks
+
+**Why.** The terminal judge's prompt (`render_judge_prompt` in `specfuse/loop/judge.py`) tells it to re-run every oracle a criterion names and to treat a criterion it could not verify as `not_met`. That is right for oracles the judge can run, but a live `feature_oracle` with `oracle_env: macos_local` or `linux_docker` needs a local host, containers or listeners that the judge's sandboxed session cannot see. The judge then reads a connection failure as a failed criterion and lowers a met close, even though the driver's own `feature_oracle` gate passed on the same tree minutes earlier (#3768: driver `feature_oracle PASS`, judge `not_met` on `curl` returning 000, the operator's hand re-run 10 passed). A feature with a live local oracle cannot pass a judged close; the only way out is `judge_disabled`, which removes the judge for every criterion. #3684 is another case of the judge failing criteria it has no access to.
+
+**Goal.** The judge bundle carries the driver's own gate results for the judged tree: command, exit code and the tree SHA they ran on. When a criterion's oracle is the gate's `feature_oracle`, that oracle declares an `oracle_env` the judge session does not have, and the driver's run passed on the same tree the judge is grading, the prompt tells the judge to take that recorded pass as the oracle's evidence instead of re-running it, and to say so in its answer. Everything else is unchanged: oracles the judge can run are still re-run, a recorded pass from a different tree is still only a claim, and a `feature_oracle` the driver ran and failed is still `not_met`. The judged event records which criteria were settled by the driver's record, so a later review can tell them apart. Settle in drafting: how the judge learns which environments its session has, and whether the same rule should cover the other driver gates.
+
+**Benefits.** A feature whose acceptance test needs a live local stack can pass a judged close without `judge_disabled`, so the judge stays on for the criteria it can check. The judge stops filing follow-ups for work that is already done. The trust it gives up is narrow and recorded: one oracle, one environment the judge cannot enter, a pass on the exact tree, and a trace in the event log.
+
+**Tracking issue.** #3768
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- On the consumer from #3768, set `oracle_env: macos_local` on the gate and re-run a judged close:
+  the judge answers `met` naming the driver's record, and the `judged` event shows
+  `driver_oracle.trusted: true`.
+
 <a id="feat-loop-2026-0259"></a>
 ## FEAT-LOOP-2026-0259 — Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight
 

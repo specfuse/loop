@@ -5,7 +5,7 @@ slug: judge-trusts-live-oracle
 branch: feat/FEAT-LOOP-2026-0261-judge-trusts-live-oracle
 roadmap_goal: A feature whose `feature_oracle` needs a live local stack can pass a judged close without `judge_disabled`; the judge takes the driver's own passing run on the exact judged tree as that oracle's evidence, says so, and the event log records it, while every oracle the judge can run is still re-run.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3768
 planned_cost_usd: 21.00
 ---
