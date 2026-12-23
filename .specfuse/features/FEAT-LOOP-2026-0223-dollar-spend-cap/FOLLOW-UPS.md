@@ -12,6 +12,8 @@ clause says.
 
 ### No test fails when `main` stops passing `--max-cost-usd` to `run_agent` (clause 1)
 
+**Tracked as #3805.**
+
 **Criterion (verbatim).** "With `budgets.max_cost_usd_per_run: 5` (or `--max-cost-usd 5`, which
 wins over the policy), a run whose items report `cost_usd` 2.00, 2.00, 2.00 starts the third item
 and no fourth"
@@ -27,6 +29,8 @@ deletion.
 
 ### No test fails when the proposal is rounded to a tenth instead of cents (clause 6)
 
+**Tracked as #3806.**
+
 **Criterion (verbatim).** "`propose_policy_defaults` proposes `max_cost_usd_per_run` as the p90
 passing implementation attempt's cost × 1.5, rounded to cents"
 
@@ -39,6 +43,8 @@ digit (for example a p90 of $3.34, giving 5.01 at two places and 5.0 at one), as
 two-place value, that fails under that substitution.
 
 ### No test fails when the bugs provider drops the cost from its superseded or non-merged outcomes (clause 2)
+
+**Tracked as #3807.**
 
 **Criterion (verbatim).** "Each provider that runs a `claude` session — bugs, feature,
 findings-diagnose, findings-autofix, triage — reports that figure as `ActionOutcome.cost_usd` on
@@ -54,6 +60,8 @@ removal.
 
 ### No test fails when findings-autofix or triage drop the cost from a failure outcome (clause 2)
 
+**Tracked as #3808.**
+
 **Criterion (verbatim).** Same as above.
 
 **Evidence.** Removing `cost_usd=result.cost_usd` from the failed-attempt `ActionOutcome` in
@@ -66,6 +74,8 @@ marker-not-written outcomes were read, not probed.
 under those removals.
 
 ### No test fails when the example file's migration sentence stops describing a migration (clause 5)
+
+**Tracked as #3809.**
 
 **Criterion (verbatim).** "`.specfuse/agent-policy.yml.example` declares the key with a comment
 saying what it caps and how to move a token cap to it."
