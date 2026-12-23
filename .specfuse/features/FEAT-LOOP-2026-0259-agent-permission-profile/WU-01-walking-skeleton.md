@@ -1,14 +1,23 @@
 ---
 id: FEAT-LOOP-2026-0259/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 produces:
   - specfuse/loop/session_profile.py
   - specfuse/agent/invoke.py
   - specfuse/agent/run.py
   - tests/test_session_profile.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T04:44:34.625386+00:00
+duration_seconds: 55.567
+cost_usd: 0.273343
+input_tokens: 22
+output_tokens: 7496
 ---
 
 # T01 — walking skeleton: an agent run's sessions carry `dontAsk` and a profile

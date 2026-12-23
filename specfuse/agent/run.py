@@ -57,7 +57,7 @@ from specfuse.agent.budget import (
 from specfuse.agent import worktree
 from specfuse.agent.repo_detect import detect_repo
 from specfuse.agent.state import AgentSnapshot, gather_snapshot
-from specfuse.loop import agent_policy
+from specfuse.loop import agent_policy, session_profile
 from specfuse.loop._filelock import acquire_agent_lock
 from specfuse.loop.build_provenance import warn_if_out_of_tree
 from specfuse.loop.escalation import (
@@ -810,7 +810,16 @@ def _dirty_tree_reason(paths) -> str:
     )
 
 
-def run_agent(
+def run_agent(**kwargs) -> RunSummary:
+    """Run the agent loop with the session permission profile active for the
+    whole run (FEAT-LOOP-2026-0259/T01). See `_run_agent` for the arguments."""
+    specfuse_dir = kwargs.get("specfuse_dir", DEFAULT_SPECFUSE_DIR)
+    profile = session_profile.resolve_session_profile(specfuse_dir)
+    with session_profile.activated(profile):
+        return _run_agent(**kwargs)
+
+
+def _run_agent(
     *,
     specfuse_dir: Path = DEFAULT_SPECFUSE_DIR,
     repo: str,
@@ -960,6 +969,8 @@ def run_agent(
             max_cost_usd=(_cost, _source(max_cost_usd, _cost)),
             max_open_prs=(_open_pr_cap, "policy" if _open_pr_cap is not None else "none"),
         ))
+        _profile = session_profile.resolve_session_profile(specfuse_dir)
+        report(f"session profile: {_profile.mode} ({_profile.source})")
 
         # #3338: what was already marked `bug` before any item ran. The
         # difference against the final snapshot is what this run's own triage
