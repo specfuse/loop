@@ -28,6 +28,9 @@ rules:
   bugs:
     preempt: true                # bool — bugs jump the feature queue when true
     min_severity: low            # low | medium | high | critical
+    # OPTIONAL — labels meaning "fixed, awaiting verification". The bug lane,
+    # triage intake and the run summary's re-run list skip issues carrying one.
+    # skip_labels: ["status:resolved"]
     # OPTIONAL — what THIS repo's own `severity:*` labels mean, when they are
     # not spelled the way the four values above are spelled (#3349).
     #

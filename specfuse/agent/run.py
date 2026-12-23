@@ -331,8 +331,12 @@ def _split_by_severity_floor(numbers, snapshot: AgentSnapshot,
     floor = agent_policy.resolve_min_severity(policy_path)
     aliases = agent_policy.resolve_severity_aliases(policy_path)
     labels_by_number = {issue.number: issue.labels for issue in snapshot.issues}
+    skip_labels = agent_policy.resolve_skip_labels(policy_path)
     rerun, held = [], []
     for number in numbers:
+        if agent_policy.matching_skip_label(
+                labels_by_number.get(number), skip_labels):
+            continue
         severity, via = agent_policy.read_severity_label(
             labels_by_number.get(number), aliases)
         ok, why = agent_policy.meets_severity_floor(severity, floor, via=via)
