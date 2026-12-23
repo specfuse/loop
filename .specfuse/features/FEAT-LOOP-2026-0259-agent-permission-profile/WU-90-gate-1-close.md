@@ -22,9 +22,9 @@ verdict: not_met
 driver_version: 0.37.2
 started_at: 2026-12-23T13:43:16.161197+00:00
 duration_seconds: 265.573
-cost_usd: 1.285906
-input_tokens: 96
-output_tokens: 30679
+cost_usd: 1.4836
+input_tokens: 102
+output_tokens: 31802
 ---
 
 # G1-CLOSE — terminal close
