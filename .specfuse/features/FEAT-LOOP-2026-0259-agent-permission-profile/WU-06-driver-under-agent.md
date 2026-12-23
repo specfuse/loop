@@ -1,15 +1,14 @@
 ---
 id: FEAT-LOOP-2026-0259/T06
 type: implementation
-status: blocked_human
-attempts: 2
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 produces_driver_helper:
   - dispatch
   - build_judge_cmd
 produces:
   - specfuse/loop/loop.py
-  - specfuse/agent/driver_invoke.py
   - tests/test_session_profile_driver.py
 model: sonnet
 effort: medium
@@ -40,9 +39,9 @@ through an injected runner and never imports the driver. Surfaces:
   two do not conflict, and keep `--setting-sources` and `--settings`. The usage the driver
   records per attempt carries T04's `permission_denials` when present, so they reach the
   attempt's `events.jsonl` payload; if the event schema checks payload keys, register it.
-- `specfuse/agent/driver_invoke.py`: confirm the subprocess inherits the environment (the
-  default for `subprocess.run`); if any runner path passes an explicit `env=`, include both
-  variables in it.
+- `specfuse/agent/driver_invoke.py` (not in `produces:`; change it only if needed): confirm the
+  subprocess inherits the environment (the default for `subprocess.run`); if a runner path passes
+  an explicit `env=`, include both variables in it and say so in the RESULT.
 
 **Acceptance criteria.**
 
