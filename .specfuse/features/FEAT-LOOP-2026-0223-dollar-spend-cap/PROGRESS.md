@@ -2,3 +2,5 @@
 - **FEAT-LOOP-2026-0223/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0223/T03**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0223/T04**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0223/G1-CLOSE**: Closed FEAT-LOOP-2026-0223 gate 1 with an advisory `met` verdict; wrote the retrospective, five proof-gap follow-ups, four changelog fragments, updated criteria state, and staged learnings; `specfuse lint --closing` exits 0.
+  - note: Seven mutation survivors (five follow-ups) are proof gaps only; the main one is that no test drives `--max-cost-usd` through `main()`.
