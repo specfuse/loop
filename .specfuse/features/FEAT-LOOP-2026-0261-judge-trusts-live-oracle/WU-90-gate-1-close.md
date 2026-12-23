@@ -1,11 +1,19 @@
 ---
 id: FEAT-LOOP-2026-0261/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 oracle_env: macos_local
 auto_close_disabled: true
+judge_edit_acknowledged:
+  paths:
+    - produces_driver_helper
+    - specfuse/loop/data/templates/GATE.template.md
+    - specfuse/loop/judge.py
+    - specfuse/loop/lint_plan.py
+    - specfuse/loop/loop.py
+  reason: "it is expected outcome"
 ---
 
 # G1-CLOSE — terminal close
