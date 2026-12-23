@@ -1,10 +1,20 @@
 ---
 id: FEAT-LOOP-2026-0259/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
+judge_edit_acknowledged:
+  paths:
+    - produces_driver_helper
+    - specfuse/loop/agent_policy.py
+    - specfuse/loop/arm_eval.py
+    - specfuse/loop/data/agent-settings.json.example
+    - specfuse/loop/data/schemas/driver-event.schema.json
+    - specfuse/loop/loop.py
+    - specfuse/loop/session_profile.py
+  reason: "it is expected outcome"
 ---
 
 # G1-CLOSE — terminal close
