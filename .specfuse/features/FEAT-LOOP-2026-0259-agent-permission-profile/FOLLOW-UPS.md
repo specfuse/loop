@@ -7,6 +7,8 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 ### A dispatch's `permission_denials` never reach `events.jsonl` (clause 6)
 
+**Tracked as #3817.**
+
 **Criterion (verbatim).** "a dispatch's `permission_denials` reach its attempt's usage in
 `events.jsonl`"
 
@@ -32,6 +34,8 @@ accepts the key.
 
 ### `DenialsReachEventsTest` stops at `dispatch()`'s return value (clause 6)
 
+**Tracked as #3818.**
+
 **Criterion (verbatim).** "a dispatch's `permission_denials` reach its attempt's usage in
 `events.jsonl`"
 
@@ -43,6 +47,8 @@ Probe: the unmodified code drops the field and `tests.test_session_profile_drive
 usage, and fails against the code as it stands today.
 
 ### No test fails when `permissions.allow` accepts a non-string entry (clause 2)
+
+**Tracked as #3819.**
 
 **Criterion (verbatim).** "A profile file that is not valid JSON, or whose `permissions.allow` is
 not a list of strings, stops the run before any item with an error naming the file."
