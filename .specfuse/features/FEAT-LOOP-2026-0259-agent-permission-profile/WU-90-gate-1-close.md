@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0259/G1-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 auto_close_disabled: true
 judge_edit_acknowledged:
@@ -15,6 +15,16 @@ judge_edit_acknowledged:
     - specfuse/loop/loop.py
     - specfuse/loop/session_profile.py
   reason: "it is expected outcome"
+model: sonnet
+effort: high
+gate_set: plannext
+verdict: not_met
+driver_version: 0.37.2
+started_at: 2026-12-23T13:43:16.161197+00:00
+duration_seconds: 265.573
+cost_usd: 1.285906
+input_tokens: 96
+output_tokens: 30679
 ---
 
 # G1-CLOSE — terminal close
