@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import inspect
+import json
 import math
 import re
 import subprocess
@@ -813,12 +814,31 @@ def _dirty_tree_reason(paths) -> str:
     )
 
 
+def _record_session_profile_event(specfuse_dir, profile) -> None:
+    """Append one `session_profile` event (mode + rationale) for a bypass."""
+    from specfuse.loop import loop as _loop
+
+    event = _loop.build_event(
+        "session_profile",
+        "agent-run",
+        {"mode": profile.mode, "rationale": profile.rationale},
+    )
+    path = Path(specfuse_dir) / "agent-events.jsonl"
+    try:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(event, sort_keys=True) + "\n")
+    except OSError:
+        pass
+
+
 def run_agent(**kwargs) -> RunSummary:
     """Run the agent loop with the session permission profile active for the
     whole run (FEAT-LOOP-2026-0259/T01). See `_run_agent` for the arguments."""
     specfuse_dir = kwargs.get("specfuse_dir", DEFAULT_SPECFUSE_DIR)
     try:
-        profile = session_profile.resolve_session_profile(specfuse_dir)
+        profile = session_profile.resolve_session_profile(
+            specfuse_dir, kwargs.get("policy_path")
+        )
     except session_profile.SessionProfileError as exc:
         reason = f"session permission profile is unusable — {exc}"
         report = kwargs.get("reporter") or (lambda _line: None)
@@ -986,8 +1006,20 @@ def _run_agent(
             max_cost_usd=(_cost, _source(max_cost_usd, _cost)),
             max_open_prs=(_open_pr_cap, "policy" if _open_pr_cap is not None else "none"),
         ))
-        _profile = session_profile.resolve_session_profile(specfuse_dir)
-        report(f"session profile: {_profile.mode} ({_profile.source})")
+        _profile = session_profile.resolve_session_profile(specfuse_dir, policy_path)
+        if _profile.ignored_reason:
+            report(
+                f"session profile: {_profile.mode} — bypassPermissions "
+                f"ignored: {_profile.ignored_reason}"
+            )
+        elif _profile.rationale:
+            report(
+                f"session profile: {_profile.mode} ({_profile.source}) — "
+                f"rationale: {_profile.rationale}"
+            )
+            _record_session_profile_event(specfuse_dir, _profile)
+        else:
+            report(f"session profile: {_profile.mode} ({_profile.source})")
 
         # #3338: what was already marked `bug` before any item ran. The
         # difference against the final snapshot is what this run's own triage

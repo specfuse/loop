@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0259/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 produces:
   - specfuse/loop/agent_policy.py
@@ -10,6 +10,15 @@ produces:
   - specfuse/agent/run.py
   - .specfuse/agent-policy.yml.example
   - tests/test_session_profile_policy.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T04:46:49.756143+00:00
+duration_seconds: 72.855
+cost_usd: 0.379002
+input_tokens: 32
+output_tokens: 11219
 ---
 
 # T03 — bypass is a policy opt-in with a recorded rationale

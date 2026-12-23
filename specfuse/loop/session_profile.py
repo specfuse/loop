@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Iterator, Mapping, Optional
 
 from . import _miniyaml
+from . import agent_policy
 
 __all__ = (
     "MODE_ENV",
@@ -55,6 +56,8 @@ class SessionProfile:
     mode: str
     settings: dict = field(default_factory=dict)
     source: str = "default"
+    rationale: Optional[str] = None
+    ignored_reason: Optional[str] = None
 
 
 def _packaged_example_text() -> str:
@@ -108,7 +111,10 @@ def _gate_commands(verification_path: Path) -> list:
     return commands
 
 
-def resolve_session_profile(specfuse_dir: Optional[Path] = None) -> SessionProfile:
+def resolve_session_profile(
+    specfuse_dir: Optional[Path] = None,
+    policy_path: Optional[str] = None,
+) -> SessionProfile:
     """The profile an agent run's sessions carry: the project's
     `agent-settings.json` when present, else the packaged default, plus one
     allow rule per `verification.yml` gate command. Raises
@@ -132,7 +138,16 @@ def resolve_session_profile(specfuse_dir: Optional[Path] = None) -> SessionProfi
         rule = f"Bash({command}:*)"
         if rule not in allow:
             allow.append(rule)
-    return SessionProfile(mode="dontAsk", settings=settings, source=source)
+    if policy_path is None:
+        policy_path = str(specfuse_dir / "agent-policy.yml")
+    mode, rationale, ignored = agent_policy.resolve_session_permission(policy_path)
+    return SessionProfile(
+        mode=mode,
+        settings=settings,
+        source=source,
+        rationale=rationale,
+        ignored_reason=ignored,
+    )
 
 
 @contextlib.contextmanager
