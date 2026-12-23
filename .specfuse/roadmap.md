@@ -139,7 +139,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0258 | Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance | done | `.specfuse/features/FEAT-LOOP-2026-0258-heartbeat-outcome/` | [→ archive](roadmap-archive.md#feat-loop-2026-0258) |
 | FEAT-LOOP-2026-0259 | Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight | done | `.specfuse/features/FEAT-LOOP-2026-0259-agent-permission-profile/` | [→ archive](roadmap-archive.md#feat-loop-2026-0259) |
 | FEAT-LOOP-2026-0260 | Monitor: cap new issues per component per run and roll the overflow into one summary issue | planned | — | [→ detail](#feat-loop-2026-0260) |
-| FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | planned | — | [→ detail](#feat-loop-2026-0261) |
+| FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | active | — | [→ detail](#feat-loop-2026-0261) |
 | FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | planned | — | [→ detail](#feat-loop-2026-0262) |
 | FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | planned | — | [→ detail](#feat-loop-2026-0263) |
 
@@ -993,7 +993,7 @@ Sequenced after FEAT-LOOP-2026-0256, whose Container Insights queries it reuses.
 
 **Tracking issue.** #3768
 
-**Status: planned.**
+**Status: active.**
 
 <a id="feat-loop-2026-0262"></a>
 ## FEAT-LOOP-2026-0262 — A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json`
