@@ -1,0 +1,22 @@
+{
+  "$comment": "Permission profile for headless agent sessions (copy to .specfuse/agent-settings.json to customise). `permissions.allow` replaces the packaged default list; one Bash(<command>:*) rule per verification.yml gate command is appended automatically. Sessions run in dontAsk mode: anything not allowed is denied, never prompted. Network fetch tools (WebFetch, curl, wget) are deliberately absent.",
+  "permissions": {
+    "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit",
+      "Write",
+      "Bash(git:*)",
+      "Bash(gh:*)",
+      "Bash(python3 -m unittest:*)",
+      "Bash(python3 -m pytest:*)"
+    ],
+    "deny": [
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.azure/**)",
+      "Read(~/.config/gcloud/**)"
+    ]
+  }
+}

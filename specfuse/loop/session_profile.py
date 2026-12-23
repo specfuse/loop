@@ -8,23 +8,27 @@
 to every session argv. Outside a run neither variable is set and the argv is
 unchanged.
 
-Walking skeleton: the profile is a minimal hard-coded allowlist. T02 replaces
-it with the real default and the `verification.yml` rules.
+The profile is the project's `agent-settings.json` or the packaged default,
+plus one allow rule per `verification.yml` gate command (T02).
 """
 
 from __future__ import annotations
 
 import contextlib
+import importlib.resources
 import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Mapping, Optional
 
+from . import _miniyaml
+
 __all__ = (
     "MODE_ENV",
     "SETTINGS_ENV",
     "SessionProfile",
+    "SessionProfileError",
     "resolve_session_profile",
     "activated",
     "session_argv",
@@ -33,8 +37,17 @@ __all__ = (
 MODE_ENV = "SPECFUSE_SESSION_PERMISSION_MODE"
 SETTINGS_ENV = "SPECFUSE_SESSION_SETTINGS"
 
-#: Stub allowlist (T01 only); T02 derives the real one.
-_MINIMAL_ALLOW = ["Read", "Edit", "Write", "Glob", "Grep"]
+_PROJECT_FILE = "agent-settings.json"
+_EXAMPLE_FILE = "agent-settings.json.example"
+
+
+class SessionProfileError(Exception):
+    """The project's profile file cannot be used; the run must not start."""
+
+    def __init__(self, path, reason: str):
+        self.path = str(path)
+        self.reason = reason
+        super().__init__(f"{self.path}: {reason}")
 
 
 @dataclass(frozen=True)
@@ -44,13 +57,82 @@ class SessionProfile:
     source: str = "default"
 
 
-def resolve_session_profile(specfuse_dir: Optional[Path] = None) -> SessionProfile:
-    """The profile an agent run's sessions carry. Minimal in T01."""
-    return SessionProfile(
-        mode="dontAsk",
-        settings={"permissions": {"allow": list(_MINIMAL_ALLOW)}},
-        source="default",
+def _packaged_example_text() -> str:
+    return (
+        importlib.resources.files("specfuse.loop")
+        .joinpath("data", _EXAMPLE_FILE)
+        .read_text(encoding="utf-8")
     )
+
+
+def _load_settings(path, text: str) -> dict:
+    try:
+        settings = json.loads(text)
+    except ValueError as exc:
+        raise SessionProfileError(path, f"invalid JSON ({exc})") from exc
+    if not isinstance(settings, dict):
+        raise SessionProfileError(path, "top level must be a JSON object")
+    permissions = settings.get("permissions", {})
+    if not isinstance(permissions, dict):
+        raise SessionProfileError(path, "`permissions` must be an object")
+    allow = permissions.get("allow", [])
+    if not isinstance(allow, list) or not all(isinstance(x, str) for x in allow):
+        raise SessionProfileError(
+            path, "`permissions.allow` must be a list of strings"
+        )
+    return settings
+
+
+def _gate_commands(verification_path: Path) -> list:
+    try:
+        data = _miniyaml.parse(verification_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, _miniyaml.MiniYAMLError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    commands = []
+    for gates in data.values():
+        if not isinstance(gates, list):
+            continue
+        for gate in gates:
+            if not isinstance(gate, dict):
+                continue
+            command = gate.get("command")
+            if isinstance(command, str) and command.strip():
+                commands.append(command.strip())
+            narrow = gate.get("narrow_command")
+            if isinstance(narrow, str):
+                prefix = narrow.split("{", 1)[0].strip()
+                if prefix:
+                    commands.append(prefix)
+    return commands
+
+
+def resolve_session_profile(specfuse_dir: Optional[Path] = None) -> SessionProfile:
+    """The profile an agent run's sessions carry: the project's
+    `agent-settings.json` when present, else the packaged default, plus one
+    allow rule per `verification.yml` gate command. Raises
+    `SessionProfileError` for an unusable project file."""
+    specfuse_dir = Path(specfuse_dir) if specfuse_dir is not None else Path(".specfuse")
+    project = specfuse_dir / _PROJECT_FILE
+    if project.is_file():
+        try:
+            text = project.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise SessionProfileError(project, f"unreadable ({exc})") from exc
+        settings = _load_settings(project, text)
+        source = "project"
+    else:
+        settings = _load_settings(_EXAMPLE_FILE, _packaged_example_text())
+        source = "default"
+    settings = json.loads(json.dumps(settings))
+    permissions = settings.setdefault("permissions", {})
+    allow = permissions.setdefault("allow", [])
+    for command in _gate_commands(specfuse_dir / "verification.yml"):
+        rule = f"Bash({command}:*)"
+        if rule not in allow:
+            allow.append(rule)
+    return SessionProfile(mode="dontAsk", settings=settings, source=source)
 
 
 @contextlib.contextmanager

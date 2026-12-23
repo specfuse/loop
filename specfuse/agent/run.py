@@ -85,6 +85,9 @@ STOP_DIRTY_TREE = "dirty_tree"
 #: part automation parses — so a nightly run whose credentials broke looks like
 #: a quiet backlog.
 STOP_SNAPSHOT_UNREADABLE = "snapshot_unreadable"
+#: The session permission profile file is malformed (FEAT-LOOP-2026-0259/T02);
+#: no item ran.
+STOP_PROFILE_INVALID = "profile_invalid"
 
 KIND_BUG = "bug"
 KIND_FEATURE = "feature"
@@ -796,7 +799,7 @@ def exit_code_for(stop_reason: str) -> int:
     so a new stop reason does not silently become a failing exit code for
     whatever automation is watching.
     """
-    return 1 if stop_reason == STOP_SNAPSHOT_UNREADABLE else 0
+    return 1 if stop_reason in (STOP_SNAPSHOT_UNREADABLE, STOP_PROFILE_INVALID) else 0
 
 
 def _dirty_tree_reason(paths) -> str:
@@ -814,7 +817,21 @@ def run_agent(**kwargs) -> RunSummary:
     """Run the agent loop with the session permission profile active for the
     whole run (FEAT-LOOP-2026-0259/T01). See `_run_agent` for the arguments."""
     specfuse_dir = kwargs.get("specfuse_dir", DEFAULT_SPECFUSE_DIR)
-    profile = session_profile.resolve_session_profile(specfuse_dir)
+    try:
+        profile = session_profile.resolve_session_profile(specfuse_dir)
+    except session_profile.SessionProfileError as exc:
+        reason = f"session permission profile is unusable — {exc}"
+        report = kwargs.get("reporter") or (lambda _line: None)
+        report(f"run refused to start — {reason}")
+        return RunSummary(
+            items_attempted=0,
+            items_completed=0,
+            items_escalated=1,
+            stop_reason=STOP_PROFILE_INVALID,
+            elapsed_minutes=0.0,
+            tokens_spent=0,
+            escalations=(Escalation(item_id="run:profile", reason=reason),),
+        )
     with session_profile.activated(profile):
         return _run_agent(**kwargs)
 

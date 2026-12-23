@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0259/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 produces:
   - specfuse/loop/session_profile.py
@@ -10,6 +10,15 @@ produces:
   - specfuse/loop/data/agent-settings.json.example
   - scripts/sync-scaffold.sh
   - tests/test_session_profile_content.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-23T04:45:30.600057+00:00
+duration_seconds: 78.845
+cost_usd: 0.307244
+input_tokens: 22
+output_tokens: 8093
 ---
 
 # T02 — the default profile and the project's own checks
