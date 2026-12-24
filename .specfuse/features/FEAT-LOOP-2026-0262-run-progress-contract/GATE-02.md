@@ -103,4 +103,7 @@ T04's pins are its probe.
 
 ## Reflection notes
 
-<Written by the human at review time.>
+Armed 2026-12-24 as drafted. Open question 2: `halt_at` reports this run's stop with
+`arms_next` and `needs_person`, as drafted; the cross-gate "next person's turn" waits for the
+hub's reading of gate 2. Open questions 6 and 7 answered (decision 5 amended; `tests` timeout
+2700 s). `planned_cost_usd` raised to 50.00.

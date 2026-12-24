@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: awaiting_review
+status: passed
 feature_oracle: "python3 -m unittest tests.test_status_contract -v -b"
 cost_budget_usd: 12.00
 broad_run:
@@ -70,4 +70,10 @@ their owners (T02, T03). A skip surviving to the close is a hollow oracle.
 
 ## Reflection notes
 
-<Written by the human at review time.>
+Reviewed and armed 2026-12-24 (operator's standing instruction to run on recommendations).
+The broad run first timed out at 1800 s with no failing test while the machine's load average
+ran 12-21 (the same suite prefix measured 266 s on this branch against 220 s on main at normal
+load), then found four tests pinned to the old shapes (three scaffold tree lists without
+`docs/status-file.md`, and `TestObservable`'s byte oracle), fixed in 1a2ab543. Finding 1
+(`run_id` format) accepted: decision 5 amended. Finding 2 (ceiling): `tests` timeout raised to
+2700 s.

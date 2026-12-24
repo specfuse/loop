@@ -6,7 +6,7 @@ branch: feat/FEAT-LOOP-2026-0262-run-progress-contract
 roadmap_goal: A coordinator (Herdr, the orchestrator, a CI dashboard, a chat bot) can tell from documented, versioned files whether a loop run is alive, what it has left, where it will next need a person, and roughly when, and hears about retries, gates and blocks as they happen, without re-implementing any of the driver's rules.
 autonomy_default: review
 status: active
-planned_cost_usd: 25.00
+planned_cost_usd: 50.00
 github_issue: 3836
 ---
 
@@ -77,7 +77,8 @@ rest; 5–8 are those recommendations, applied.
 5. **`run_id` is a new, opaque STATUS.json field** *(recommendation applied).* No run-level
    correlation exists today: events carry the feature or unit ID, and
    `.specfuse/rules/correlation-ids.md` defines features and tasks only, so the earlier
-   recommendation ("reuse the run's existing correlation") had nothing to reuse. `run_id` is `<feature_id>@<run start, UTC, YYYYMMDDTHHMMSSZ>-<pid>`, fixed for the
+   recommendation ("reuse the run's existing correlation") had nothing to reuse. `run_id` is opaque; currently `<feature_id>@<run start, UTC, with microseconds>-<pid>` (amended
+   at the gate 2 review, 2026-12-24: seconds alone repeat when two runs start in one second), fixed for the
    whole run, documented as opaque, and not added to events in this feature (an event field
    on every line is a shared-contract change for the hubs).
 6. **New states go in an `activity` field, not new `phase` values** *(recommendation
