@@ -5,9 +5,9 @@ slug: monitor-issue-cap
 branch: feat/FEAT-LOOP-2026-0260-monitor-issue-cap
 roadmap_goal: A per-component cap on issues one `specfuse monitor run` creates, with findings past it rolled into one deduplicated summary issue per component that later runs update, reported in the run summary and the exit code, with the watermark advancing for rolled-up findings.
 autonomy_default: auto
-status: done
+status: active
 github_issue: 3593
-planned_cost_usd: 21.00
+planned_cost_usd: 25.00
 ---
 
 # Plan: cap new monitor issues per component and roll the overflow up
@@ -66,6 +66,14 @@ drafter's recommendations, recorded for review.
 10. **Autonomy `auto`.** No unit edits a judge path (`specfuse/monitor/` and
     `specfuse/loop/lint_monitoring.py` are not in the judge registry), so the close should not
     stop for an acknowledgement.
+11. **Summary pages (operator decision, 2026-12-24, #3827).** The first close found that one
+    summary body holds about 300 fingerprints before GitHub's 65,536-character limit; past that
+    the write failed on every run, the watermark stayed held and the cap's issues kept arriving.
+    A component's summary now continues on further pages: each page is an open
+    `monitoring-finding-rollup` issue with the component's marker and its own meta, a fingerprint
+    is held by one page, new entries fill the last page and then open another, and closing a page
+    releases only its fingerprints. Decision 3's "one summary issue" reads "one summary, on as
+    many pages as it needs"; a run still writes each page at most once. T04 adds this.
 
 ## Existing-mechanism search (mandatory — see `.specfuse/rules/planning-discipline.md` §1)
 
@@ -96,9 +104,13 @@ gates:
       - id: FEAT-LOOP-2026-0260/T03
         file: WU-03-config-lint-docs.md
         depends_on: [FEAT-LOOP-2026-0260/T01]
+      # T04: inserted after the first close found #3827 (summary body limit).
+      - id: FEAT-LOOP-2026-0260/T04
+        file: WU-04-summary-pages.md
+        depends_on: [FEAT-LOOP-2026-0260/T02, FEAT-LOOP-2026-0260/T03]
       - id: FEAT-LOOP-2026-0260/G1-CLOSE
         file: WU-90-gate-1-close.md
-        depends_on: [FEAT-LOOP-2026-0260/T02, FEAT-LOOP-2026-0260/T03]
+        depends_on: [FEAT-LOOP-2026-0260/T02, FEAT-LOOP-2026-0260/T03, FEAT-LOOP-2026-0260/T04]
 ```
 
 ## Post-merge checklist

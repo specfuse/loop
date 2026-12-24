@@ -43,25 +43,6 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
-<a id="feat-loop-2026-0260"></a>
-## FEAT-LOOP-2026-0260 — Monitor: cap new issues per component per run and roll the overflow into one summary issue
-
-**Why.** `specfuse monitor run` files one issue per new fingerprint with no upper bound. When something splits one failure into many fingerprints, the run files all of them: #3592 filed 339 issues in one hour against one repository, 336 for one component. #3592 fixed that cause (per-message tokens left in the signature), but the next normalisation gap, a new provider or a real incident across many endpoints will do the same (#3593). Past about 100 issues an hour GitHub's secondary rate limit fails `gh issue create`, the filing error holds the watermark, and the next run re-scans a wider window and tries again, so the flood feeds itself. The run summary's `throttled` counter counts comment throttling on existing issues and reported 0 during that run.
-
-**Goal.** A per-component cap on issues created in one run, with a default (for example 10) and an override in `monitoring.yml`. Findings past the cap roll into one deduplicated summary issue per component that later runs update, listing each fingerprint with its title, occurrence count and first-seen time. The run summary reports the overflow (`created 10, rolled up 326`) and the run marks the component degraded or exits non-zero. Rolled-up findings count as recorded, so the watermark advances; a filing error still holds it. Settle #3593's open questions in drafting: the cap's scope, whether a rolled-up fingerprint later gets its own issue, and whether hitting the cap also backs off before GitHub rate-limits the run.
-
-**Benefits.** One normalisation bug costs one summary issue instead of hundreds, and a noisy component cannot bury findings from the others. The run stops feeding GitHub's rate limiter and its own widening re-scan window. Operators see the overflow as a number instead of discovering it in their issue list.
-
-**Tracking issue.** #3593
-
-**Status: done.**
-
-**Post-merge checklist.**
-
-- On a consumer with a component that produces more than 10 new fingerprints in one window,
-  one `specfuse monitor run` creates 10 issues and one `monitoring-finding-rollup` issue, prints
-  `rolled up N`, exits 1, and the next run updates that summary instead of opening another.
-
 <a id="feat-loop-2026-0261"></a>
 ## FEAT-LOOP-2026-0261 — Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks
 

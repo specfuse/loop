@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0260/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
@@ -15,6 +15,15 @@ duration_seconds: 238.148
 cost_usd: 1.315917
 input_tokens: 82
 output_tokens: 32665
+re_arm_count: 1
+re_arm_history:
+  -
+    timestamp: 2026-12-24T14:10:00+00:00
+    prior_status: done
+    prior_attempts: 1
+    prior_cost_usd: 1.315917
+    prior_duration_seconds: 238.148
+    reason: "First close met, but its follow-up #3827 showed a summary of more than about 300 fingerprints cannot be written (GitHub's 65,536-character body limit), so #3592's flood would hold the watermark on every run. Operator chose several summary pages per component (decision 11): clause 7 added, T04 implements it, then the close runs again."
 ---
 
 # G1-CLOSE — terminal close
@@ -25,7 +34,10 @@ proved and by which test, and what it did not reach.
 **Context.** The feature's only gate: the cap holds (clause 1), the overflow is reported with a
 non-zero exit and the watermark advances (clause 2), one summary per component is updated
 (clause 3), held fingerprints stay until the summary is closed (clause 4), summary errors hold the
-watermark (clause 5), and `issue_cap` is linted, dry-run visible and documented (clause 6).
+watermark (clause 5), `issue_cap` is linted, dry-run visible and documented (clause 6), and a
+large overflow is written across summary pages (clause 7, added with T04 after the first close
+found #3827). Rerun every clause, rewrite `RETROSPECTIVE.md` and `FOLLOW-UPS.md` for the current
+code, and record #3827 as discharged when clause 7 holds.
 Obligations: `.specfuse/rules/close-discipline.md`. `GATE-01.md` says how a mutation probe counts.
 
 **Acceptance criteria.**
@@ -33,12 +45,13 @@ Obligations: `.specfuse/rules/close-discipline.md`. `GATE-01.md` says how a muta
 1. `RETROSPECTIVE.md` records, per clause in `GATE-01.md`, the test class that proves it, and that
    no `unittest.skip` survives in the `tests/test_monitor_issue_cap*.py` modules.
 2. Its `## What the loop did NOT verify` names, at minimum: a real `gh` against GitHub (only a
-   stub runner was used), the summary body's size for a flood of several hundred fingerprints
-   against GitHub's body limit, and the post-merge check in PLAN.md.
+   stub runner was used), GitHub's own acceptance of a summary page near the body limit (the
+   tests measure length only), and the post-merge check in PLAN.md.
 3. Each consumer-visible change — the per-component cap and its default, the
-   `monitoring-finding-rollup` summary issue and its hold-until-closed rule, the `rolled up`
+   `monitoring-finding-rollup` summary issue, its pages and its hold-until-closed rule, the `rolled up`
    summary text and exit code 1 on overflow, and the `issue_cap` key — has one changelog entry
-   written with `python3 -m specfuse.loop.changelog_fragments add`, citing #3593. The first entry
+   written with `python3 -m specfuse.loop.changelog_fragments add`, citing #3593 (the pages also cite #3827); edit the existing
+   fragments rather than adding duplicates. The first entry
    says plainly that a run now creates at most 10 new issues per component by default.
 4. `RETROSPECTIVE.md` has a `## Cost analysis` reconciling spend against `planned_cost_usd` and
    `events.jsonl`.

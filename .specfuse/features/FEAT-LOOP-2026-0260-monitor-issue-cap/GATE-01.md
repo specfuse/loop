@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: passed
+status: open
 feature_oracle: "python3 -m unittest tests.test_monitor_issue_cap -v -b"
 cost_budget_usd: 26.00
 broad_run:
@@ -46,6 +46,13 @@ recording stub runner and the transport returns fixture rows, as in
    and how many rolled up, with no `gh` call. `monitoring.yml.example` (canonical and packaged
    copy) shows a commented `issue_cap`, and `docs/concepts/monitoring-schema.md` describes the
    key, the default, the summary issue and its label. (`tests/test_monitor_issue_cap_config.py`.)
+7. **A large overflow fits on pages.** A run whose one component rolls up 400 new fingerprints
+   writes them across as many summary issues ("pages") as GitHub's 65,536-character body limit
+   needs: every summary body the run writes is at most 65,536 characters, each of the 400
+   fingerprints is held by exactly one page, the run exits 1 and the watermark advances. A second
+   run seeing the same 400 creates no issue and edits each page at most once. With one page
+   closed, only that page's fingerprints are released; the other pages keep theirs (#3827).
+   (`tests/test_monitor_issue_cap_pages.py`.)
 
 **How a mutation probe counts.** A substitution that breaks clause wording with no test failing,
 where the unmodified code does behave as the clause says, is a proof gap: the close records it in
