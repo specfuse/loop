@@ -1,0 +1,33 @@
+{
+  "gates": [
+    {
+      "gate": 1,
+      "work_units": [
+        {
+          "goal": "T01 \u2014 walking skeleton: the cap holds and the overflow lands in one summary issue",
+          "id": "FEAT-LOOP-2026-0260/T01",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T02 \u2014 one summary per component: found, updated, holding its fingerprints until closed",
+          "id": "FEAT-LOOP-2026-0260/T02",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T03 \u2014 `issue_cap` is linted, shown in a dry run, and documented",
+          "id": "FEAT-LOOP-2026-0260/T03",
+          "planned_cost_usd": 4.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "G1-CLOSE \u2014 terminal close",
+          "id": "FEAT-LOOP-2026-0260/G1-CLOSE",
+          "planned_cost_usd": 5.0,
+          "type": "close"
+        }
+      ]
+    }
+  ]
+}
