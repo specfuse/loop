@@ -9,3 +9,4 @@
   - note: Two new proof gaps (65,536 bound compared to the code's own constant; page title/number not asserted and renumbers after a page closes) are in FOLLOW-UPS.md;
 - **FEAT-LOOP-2026-0260/G1-CLOSE**: Re-closed gate 1 — all seven clauses re-run fresh and held (clause 6 now pinned by IssueCapLintCliTest, clause 7 bound by the literal 65536); RETROSPECTIVE.md, FOLLOW-UPS.md, GATE-01-CRITERIA.md and LEARNINGS-pending.md rewritten; lint_plan.py --closing exits 0.
   - note: Four proof-gap follow-ups stay open (#3828,
+- **FEAT-LOOP-2026-0260/G1-CLOSE**: attempt 1 outcome=passed

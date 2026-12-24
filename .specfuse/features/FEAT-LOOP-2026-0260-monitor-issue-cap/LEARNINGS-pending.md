@@ -29,3 +29,8 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   finding string, so it passed, and the mismatch surfaced two closes later as a judge-lowered
   `not_met`. A test that drives the tool's own `main()` and asserts the header and exit code is what
   pins such a clause.
+- [FEAT-LOOP-2026-0260/G1-CLOSE] A re-armed close must end with its own `verdict:` written in the unit's
+  frontmatter, and the re-arm must not leave the previous judge-lowered one there. The third close measured
+  every clause met and the judge agreed, but the stale `verdict: not_met` stood and recorded
+  `close_verdict: not_met` against a `met` judge. Check the frontmatter's `verdict:` as the last step, after
+  `specfuse lint --closing`, because the lint reports an absent verdict but not a stale one.

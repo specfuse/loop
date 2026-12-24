@@ -15,7 +15,7 @@ counts"). The first three entries are discharged by this feature and need no wor
 
 **Discharged: nothing to do.** `LargeOverflowFitsTest`, `PagesUpdatedTest` and
 `ClosedPageReleasesOnlyItsOwnTest` (`tests/test_monitor_issue_cap_pages.py`) pass and the pages module
-run alone gives `OK` (exit 0 in the third close). The 410-fingerprint run writes two page bodies of
+run alone gives `OK` (exit 0 in the fourth close). The 410-fingerprint run writes two page bodies of
 64,580 and 42,229 characters. The issue can be closed once this feature merges.
 
 **Criterion (clause 7, verbatim):** "every summary body the run writes is at most 65,536 characters,
@@ -31,7 +31,7 @@ summary meta for web-api is 73368 characters, too large for one GitHub issue bod
 **Discharged: nothing to do.** Clause 6 now says the linter "prints its `FAIL` header with that finding
 and exits 1". `IssueCapLintCliTest` (`tests/test_monitor_issue_cap_config.py`) runs `lint_monitoring.main()`
 on a file with `issue_cap: 0` and asserts exit 1, `FAIL` in the output and exactly one `  - ` finding
-naming `web` and `issue_cap`; a file with `issue_cap: 5` gives exit 0 and `OK`. Run by hand in the third
+naming `web` and `issue_cap`; a file with `issue_cap: 5` gives exit 0 and `OK`. Run by hand in the fourth
 close on the same fixture: `FAIL — 1 finding(s):` / `  - component 'web': 'issue_cap' must be an integer
 >= 1, got 0`, exit 1; with `5`, `OK — monitoring config is structurally valid (or absent).`, exit 0.
 Probes the tests catch: `issue_cap < 1` relaxed to `< 0`, the bool exclusion removed, the key or the

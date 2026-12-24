@@ -88,8 +88,8 @@
 - **oracle:** python3 -m unittest tests.test_monitor_issue_cap_config -b
 - **kind:** `narrow`
 - **state:** `pass`
-- **proved_at_sha:** `d1f1b0e1`
-- **attempt:** `2`
+- **proved_at_sha:** `96d6af53`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/cli.py, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, docs/concepts/monitoring-schema.md, tests/test_monitor_issue_cap_config.py
 
 ### T03#3
@@ -98,8 +98,8 @@
 - **oracle:** python3 -m unittest tests.test_monitor_issue_cap_config -b
 - **kind:** `narrow`
 - **state:** `pass`
-- **proved_at_sha:** `d1f1b0e1`
-- **attempt:** `2`
+- **proved_at_sha:** `96d6af53`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/cli.py, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, docs/concepts/monitoring-schema.md, tests/test_monitor_issue_cap_config.py
 
 ### T03#4
@@ -108,8 +108,8 @@
 - **oracle:** python3 -m unittest tests.test_monitor_issue_cap_config -b
 - **kind:** `narrow`
 - **state:** `pass`
-- **proved_at_sha:** `d1f1b0e1`
-- **attempt:** `2`
+- **proved_at_sha:** `96d6af53`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/cli.py, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, docs/concepts/monitoring-schema.md, tests/test_monitor_issue_cap_config.py
 
 ### T03#5
@@ -118,8 +118,8 @@
 - **oracle:** diff .specfuse/monitoring.yml.example specfuse/loop/data/monitoring.yml.example
 - **kind:** `narrow`
 - **state:** `pass`
-- **proved_at_sha:** `d1f1b0e1`
-- **attempt:** `2`
+- **proved_at_sha:** `96d6af53`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/cli.py, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, docs/concepts/monitoring-schema.md, tests/test_monitor_issue_cap_config.py
 
 ### T04#1
@@ -134,8 +134,8 @@
 - **oracle:** python3 -m unittest tests.test_monitor_issue_cap_pages -b
 - **kind:** `narrow`
 - **state:** `pass`
-- **proved_at_sha:** `d1f1b0e1`
-- **attempt:** `2`
+- **proved_at_sha:** `96d6af53`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/issues.py, specfuse/monitor/cli.py, tests/test_monitor_issue_cap_pages.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md
 
 ### T04#3
@@ -144,8 +144,8 @@
 - **oracle:** python3 -m unittest tests.test_monitor_issue_cap_pages -b
 - **kind:** `narrow`
 - **state:** `pass`
-- **proved_at_sha:** `d1f1b0e1`
-- **attempt:** `2`
+- **proved_at_sha:** `96d6af53`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/issues.py, specfuse/monitor/cli.py, tests/test_monitor_issue_cap_pages.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md
 
 ### T04#4
@@ -154,8 +154,8 @@
 - **oracle:** python3 -m unittest tests.test_monitor_issue_cap_pages -b
 - **kind:** `narrow`
 - **state:** `pass`
-- **proved_at_sha:** `d1f1b0e1`
-- **attempt:** `2`
+- **proved_at_sha:** `96d6af53`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/issues.py, specfuse/monitor/cli.py, tests/test_monitor_issue_cap_pages.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md
 
 ### T04#5
@@ -164,6 +164,6 @@
 - **oracle:** diff docs/concepts/monitoring-schema.md specfuse/loop/data/docs/concepts/monitoring-schema.md
 - **kind:** `narrow`
 - **state:** `pass`
-- **proved_at_sha:** `d1f1b0e1`
-- **attempt:** `2`
+- **proved_at_sha:** `96d6af53`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/issues.py, specfuse/monitor/cli.py, tests/test_monitor_issue_cap_pages.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md
