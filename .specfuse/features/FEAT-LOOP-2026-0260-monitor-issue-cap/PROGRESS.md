@@ -1,3 +1,5 @@
 - **FEAT-LOOP-2026-0260/T01**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0260/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0260/T03**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0260/G1-CLOSE**: Closed FEAT-LOOP-2026-0260 gate 1 — RETROSPECTIVE.md (per-clause proof, mutation probes, not-verified list, cost analysis), FOLLOW-UPS.md, LEARNINGS-pending.md, four changelog entries citing
+  - note: FOLLOW-UPS.md's first entry is a real limit — a summary of ~400 fingerprints raises on render and holds the watermark every run;
