@@ -38,3 +38,28 @@ Rules for a reader:
 | `files_touched` | array of strings | Files the running attempt has changed so far; refreshed only while an attempt runs. | Every write |
 | `stop_reason` | string or null | Why the run stopped; null while it runs. | Stop write |
 | `batch_sessions` | array of objects | Batched sessions running ahead (`wu_id`, `started_at`). Absent when none runs. | While batched sessions run |
+| `plan` | object | What is left: `{gate, gates: [{gate, status, units: [{id, status, type}]}]}`. `gate` is the gate number this run entered; `gates` lists every gate of the plan, in order, with its status and its units' statuses and types as they are on disk. Recomputed at the start of the run, after each unit outcome and after each gate status write; a heartbeat write repeats the last value. | Every write after the run starts |
+| `halt_at` | object | Where this run stops: `{gate, kind, unit, units_left, arms_next, needs_person, reason}`. See below. Recomputed with `plan`. | Every write after the run starts |
+
+## `halt_at`
+
+`halt_at` is the stop reached **if every remaining unit passes**. It is the answer of the
+same functions the driver decides with (`specfuse/loop/stop_rules.py`), asked about the tree
+as it is now; the report does not decide anything. An attempt that escalates its unit, a
+failing broad run, the driver-restart halt and the terminal judge-editing stop are not
+predicted.
+
+- `gate`: number of the gate the run stops in; null when every gate has passed.
+- `kind`: `arm` (the entered gate still has `draft` units: nothing is dispatched), `human`
+  (a `human` unit is reached), `budget` (the gate's cost budget is reached), `blocked` (a unit
+  can never finish: it is `blocked_human`, or depends on one), `gate_end` (every unit of the
+  gate is done), `done` (the terminal gate ends, or every gate has passed).
+- `unit`: the unit the run stops before, for `human`, `budget` and `blocked`; otherwise null.
+- `units_left`: units this run still dispatches before the stop.
+- `arms_next`: for `gate_end` only. `false` when `autonomy_default` is not `auto`; under
+  `auto`, whether the arm predicate would arm the next gate, or null when that gate's drafts do
+  not exist yet (plan-next writes them at the gate end). Null for every other kind.
+- `needs_person`: true for `arm`, `human`, `budget`, `blocked`, and for `gate_end` with
+  `arms_next` false; false for `done` and for `gate_end` with `arms_next` true; null when
+  `arms_next` is null.
+- `reason`: one line in words for `kind`.

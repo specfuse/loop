@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T06
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/progress.py
@@ -15,6 +15,12 @@ produces:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-24T21:31:57.983397+00:00
+duration_seconds: 696.642
+cost_usd: 1.058337
+input_tokens: 2
+output_tokens: 69
 ---
 
 # T06 — `plan` and `halt_at` in STATUS.json, from `stop_rules`

@@ -36,6 +36,12 @@ stopped from the events that run appended, and tells the operator.
 Inside a Herdr terminal the run also reports its state to Herdr (`herdr`):
 working while it runs, blocked or done when it stops.
 
+`plan` and `halt_at` (FEAT-LOOP-2026-0262/T06) say what is left and where this
+run stops. `halt_at` is the value of `stop_rules.next_stop`, the function the
+driver's own stop sites call; this module only reads that decision and shapes
+it, it decides nothing. The driver passes the inputs through `begin_run`'s
+`outlook`.
+
 Reports only; no merge, arm or close verdict reads anything written here.
 """
 
@@ -56,7 +62,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import agent_policy, herdr, notify
+from . import agent_policy, herdr, notify, stop_rules
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +111,13 @@ class _Run:
     activity: str = "between"
     # Set while an attempt runs; the beat then refreshes `files_touched`.
     files_cb: "Callable[[], list[str] | None] | None" = None
+    # Where the driver's inputs for `plan`/`halt_at` come from, and the last
+    # value computed from them (a beat reuses it: the arm predicate reads the
+    # tree, so it is not recomputed on a timer).
+    outlook: "Callable[[], dict] | None" = None
+    entered_gate: "int | None" = None
+    plan: "dict | None" = None
+    halt_at: "dict | None" = None
 
 
 _run: "_Run | None" = None
@@ -171,11 +184,122 @@ def _rewrite_status(stop_reason: "str | None" = None) -> None:
             "files_touched": run.files_touched,
             "stop_reason": stop_reason,
         }
+        if run.plan is not None:
+            status["plan"] = run.plan
+        if run.halt_at is not None:
+            status["halt_at"] = run.halt_at
         if run.batch_sessions:
             status["batch_sessions"] = [
                 {"wu_id": wu_id, "started_at": started_at}
                 for wu_id, started_at in run.batch_sessions.items()]
         write_status(run.feature_dir, status)
+
+
+_HALT_REASONS = {
+    stop_rules.STOP_FEATURE_COMPLETE: "every gate has passed",
+    stop_rules.STOP_DRAFTS: "the entered gate has draft units to arm",
+    stop_rules.STOP_HUMAN_UNIT: "a human unit is reached",
+    stop_rules.STOP_BUDGET: "the gate's cost budget is reached",
+    stop_rules.STOP_BLOCKED: "a unit can never finish",
+    stop_rules.STOP_GATE_END: "every unit of the gate is done",
+}
+
+
+def _plan_view(gates, units_by_gate, entered) -> dict:
+    """The gate graph as the driver loaded it: statuses are copied, never
+    compared."""
+    return {
+        "gate": entered,
+        "gates": [
+            {"gate": g.number, "status": g.status,
+             "units": [{"id": u["id"], "status": u["status"],
+                        "type": u["type"]}
+                       for u in units_by_gate.get(g.number, [])]}
+            for g in gates],
+    }
+
+
+def _halt_view(stop, inputs: dict) -> dict:
+    """`stop_rules.next_stop`'s decision as the `halt_at` key."""
+    kind = {
+        stop_rules.STOP_FEATURE_COMPLETE: "done",
+        stop_rules.STOP_DRAFTS: "arm",
+        stop_rules.STOP_HUMAN_UNIT: "human",
+        stop_rules.STOP_BUDGET: "budget",
+        stop_rules.STOP_BLOCKED: "blocked",
+        stop_rules.STOP_GATE_END: "gate_end",
+    }[stop.kind]
+    names_unit = stop.kind in (stop_rules.STOP_HUMAN_UNIT,
+                               stop_rules.STOP_BUDGET,
+                               stop_rules.STOP_BLOCKED)
+    arms_next = None
+    needs_person = stop.needs_person
+    if stop.kind == stop_rules.STOP_GATE_END:
+        if stop.terminal:
+            kind = "done"
+            needs_person = False
+        else:
+            # Whether the dial is `auto` is the arm rule's to say.
+            dial_arms = stop_rules.gate_end_arms(
+                inputs.get("plan_fm"), {"would_arm": True})
+            if not dial_arms:
+                arms_next = False
+            elif inputs.get("next_gate_drafted"):
+                arms_next = stop.arms_next
+            else:
+                # plan-next writes the next gate's drafts at the gate end.
+                arms_next = None
+                needs_person = None
+            if arms_next is not None:
+                needs_person = not arms_next
+    return {
+        "gate": stop.gate,
+        "kind": kind,
+        "unit": stop.wu_ids[0] if names_unit and stop.wu_ids else None,
+        "units_left": len(stop.extra.get("dispatched", ())),
+        "arms_next": arms_next,
+        "needs_person": needs_person,
+        "reason": _HALT_REASONS[stop.kind],
+    }
+
+
+def _compute_outlook(inputs: dict) -> "tuple[dict, dict]":
+    stop = stop_rules.next_stop(
+        inputs["gates"], inputs["units_by_gate"], inputs.get("plan_fm"),
+        done_ids=inputs.get("done_ids", ()),
+        arm_payload=inputs.get("arm_payload"),
+        budget_usd=inputs.get("budget_usd"),
+        spent_usd=inputs.get("spent_usd"))
+    entered = inputs.get("entered_gate")
+    if entered is None:
+        gate = stop_rules.select_gate(inputs["gates"])
+        entered = getattr(gate, "number", None)
+    return (_plan_view(inputs["gates"], inputs["units_by_gate"], entered),
+            _halt_view(stop, inputs))
+
+
+def refresh_outlook(write: bool = True) -> None:
+    """Recompute `plan` and `halt_at` from the driver's inputs; the next
+    status write carries them. A failed reading keeps the last value:
+    reporting never fails a run."""
+    run = _run
+    if run is None or run.outlook is None:
+        return
+    try:
+        inputs = run.outlook()
+        if run.entered_gate is not None:
+            inputs = {**inputs, "entered_gate": run.entered_gate}
+        plan, halt_at = _compute_outlook(inputs)
+    except (Exception, SystemExit):  # noqa: BLE001
+        return
+    with _write_lock:
+        if _run is not run:
+            return
+        if run.entered_gate is None:
+            run.entered_gate = plan["gate"]
+        run.plan, run.halt_at = plan, halt_at
+        if write:
+            _rewrite_status()
 
 
 def _append_event(event_type: str, payload: dict) -> None:
@@ -203,6 +327,7 @@ def begin_run(
     build_event: Callable, flush_events: Callable,
     heartbeat_seconds: "int | None" = None,
     branch: "str | None" = None, repo_root: "str | None" = None,
+    outlook: "Callable[[], dict] | None" = None,
 ) -> None:
     global _run, _identity
     _run = _Run(feature, Path(feature_dir), Path(events_path),
@@ -224,6 +349,9 @@ def begin_run(
     herdr.report(herdr.WORKING)
     if heartbeat_seconds:
         _ensure_beat(heartbeat_seconds)
+    _run.outlook = outlook
+    if outlook is not None:
+        refresh_outlook()
 
 
 def set_activity(activity: str) -> "str | None":
@@ -336,6 +464,7 @@ def clear_unit() -> None:
     _clear_gates(_run)
     _restart_clock(_run)
     _rewrite_status()
+    refresh_outlook()
 
 
 def agent_session_started() -> None:

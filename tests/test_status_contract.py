@@ -102,6 +102,13 @@ class TestDocumentedKeys(unittest.TestCase):
     def test_every_key_is_documented(self):
         self.assertEqual(undocumented(self.writes), set())
 
+    def test_keys_the_gate_adds_are_written_in_the_collecting_run(self):
+        # The reverse direction: a documented key this gate adds is written.
+        for key in ("plan", "halt_at"):
+            self.assertTrue(
+                any(key in status for status in self.writes), key)
+            self.assertIn(key, documented_keys())
+
     def test_schema_version_is_an_integer_on_every_write(self):
         for status in self.writes:
             self.assertIs(type(status["schema_version"]), int)

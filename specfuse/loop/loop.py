@@ -2251,6 +2251,8 @@ class Backend:
     def set_wu(self, wu: WorkUnit, key: str, value) -> None:
         write_frontmatter_field(wu.file, key, value)
         setattr(wu, "status" if key == "status" else key, value)  # keep memory in sync
+        if key == "status":
+            _progress.refresh_outlook()  # `plan`/`halt_at` follow the outcome
 
     def set_gate(self, gate: GateNode, status: str) -> None:
         # Materialize the gate file if missing — PLAN.md may reference a gate
@@ -2268,9 +2270,11 @@ class Backend:
                 f"minimal; edit if you want a real Definition of Done._\n"
             )
             gate.status = status
+            _progress.refresh_outlook()
             return
         write_frontmatter_field(gate.file, "status", status)
         gate.status = status
+        _progress.refresh_outlook()  # `plan`/`halt_at` follow the gate write
 
     def on_feature_start(self, feature_id: str, feat_fm: dict) -> None:
         """Called once per run(), before any dispatch, even on no-op polls."""
@@ -14402,6 +14406,52 @@ def replan_before_last_attempt(
     return None, wu
 
 
+def progress_outlook_inputs(feature_dir: Path) -> dict:
+    """What `progress` needs to say where a run entered now stops: the plan
+    graph and units as they are on disk now, the arm predicate for the entered
+    gate, and its budget and spend. Gathers; every decision is `stop_rules`'."""
+    feat_fm, gates = load_graph(feature_dir)
+    units_by_gate: dict = {}
+    done_ids: set = set()
+    for g in gates:
+        rows = []
+        for ref in g.refs:
+            path = feature_dir / ref["file"]
+            fm = read_frontmatter(path)[0] if path.is_file() else {}
+            row = {"id": ref["id"], "status": fm.get("status", "pending"),
+                   "type": fm.get("type", "implementation"),
+                   "depends_on": list(ref.get("depends_on", []) or [])}
+            rows.append(row)
+            if row["status"] == DONE:
+                done_ids.add(row["id"])
+        units_by_gate[g.number] = rows
+    inputs = {"gates": gates, "units_by_gate": units_by_gate,
+              "plan_fm": feat_fm, "done_ids": done_ids}
+    entered = stop_rules.select_gate(gates)
+    if entered is None:
+        return inputs
+    inputs["entered_gate"] = entered.number
+    feature_id = feat_fm.get("feature_id", feature_dir.name)
+    # The arm predicate reads the tree, for the gate after the entered one.
+    following = next((g for g in gates if g.number > entered.number), None)
+    inputs["next_gate_drafted"] = bool(
+        following is not None and any(
+            row["status"] == "draft"
+            for row in units_by_gate.get(following.number, [])))
+    inputs["arm_payload"] = build_arm_predicate_event(
+        feature_dir, feature_id, entered.number)["payload"]
+    try:
+        budget = gate_budget_usd(entered.file)
+        inputs["budget_usd"] = budget
+        if budget is not None:
+            inputs["spent_usd"] = gate_spent_usd(
+                feat_fm, {"file": entered.file.name,
+                          "work_units": entered.refs}, feature_dir)
+    except (TypeError, OSError):
+        inputs["budget_usd"] = None
+    return inputs
+
+
 def run(
     feature_arg: str | None,
     dry_run: bool,
@@ -14586,6 +14636,8 @@ def run(
                 feature_id, feature_dir, events_path,
                 build_event=build_event, flush_events=flush_events,
                 heartbeat_seconds=resolve_heartbeat_seconds(load_verification()),
+                outlook=functools.partial(
+                    progress_outlook_inputs, feature_dir.absolute()),
                 **run_identity())
 
         # Per-project cost-tracking toggle (top-level key in verification.yml,

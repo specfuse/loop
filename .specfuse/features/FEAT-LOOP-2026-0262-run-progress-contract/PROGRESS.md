@@ -10,3 +10,4 @@
 - **FEAT-LOOP-2026-0262/T04**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0262/T05**: Added specfuse/loop/stop_rules.py with select_gate, gate_entry_stop, pre_dispatch_stop (+budget_exceeded), blocked_stop (+ready_units), gate_end_arms, terminal_gate and next_stop; loop.run() now calls each at its T04 site (P1-P8), loop.ready and _should_halt_for_budget delegate to it, and stop_rules is in TestReportOnly's VERDICT_MODULES scan.
   - note: T06 should build halt_at from stop_rules.next_stop(gates, units_by_gate, plan_fm, done_ids=, arm_payload=, budget_usd=, spent_usd=), which returns a frozen Stop(kind, rc, gate, wu_ids, human_wu_ids, arms_next, needs_person, terminal, ...); units/gates may be WorkUnit/GateNode or front-matter dicts. arms_next is false at the terminal gate. One process-rule slip: the session ran `git diff --stat` once (read-only).
+- **FEAT-LOOP-2026-0262/T06**: attempt 1 outcome=passed

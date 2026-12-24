@@ -45,7 +45,7 @@ reads no file. Nothing in it may depend on what the report writes.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # Vocabulary shared with `loop` (a test asserts the two agree; the driver's
 # own copies stay where they are so nothing that imports them moves).
@@ -274,6 +274,12 @@ def gate_end_arms(plan_fm, arm_payload) -> bool:
 # --------------------------------------------------------------------------- #
 
 
+def _with_dispatched(stop: Stop, dispatched) -> Stop:
+    """`stop` with the ids `next_stop` dispatched before it, in `extra` (which
+    never takes part in equality): a count for the report, not a decision."""
+    return replace(stop, extra={**stop.extra, "dispatched": tuple(dispatched)})
+
+
 def next_stop(
     gates, units_by_gate, plan_fm, *, done_ids=(), arm_payload=None,
     budget_usd=None, spent_usd=None,
@@ -298,10 +304,12 @@ def next_stop(
 
     entry = gate_entry_stop(units, gate_number=number)
     if entry is not None:
-        return entry
+        return _with_dispatched(entry, ())
 
     status = {_unit_id(u): _unit_status(u) for u in units}
     done = set(done_ids) | {i for i, s in status.items() if s == DONE}
+    # Units this walk dispatches before the stop (for the report's count).
+    dispatched: list = []
 
     def _as_of_now(u):
         return {"id": _unit_id(u), "status": status[_unit_id(u)],
@@ -316,16 +324,19 @@ def next_stop(
                 wu["type"], gate_status=gstatus, budget_usd=budget_usd,
                 spent_usd=spent_usd, wu_id=wu["id"], gate_number=number)
             if stop is not None:
-                return stop
+                return _with_dispatched(stop, dispatched)
             status[wu["id"]] = DONE
             done.add(wu["id"])
+            dispatched.append(wu["id"])
 
     blocked = blocked_stop([_as_of_now(u) for u in units], done,
                            gate_number=number)
     if blocked is not None:
-        return blocked
+        return _with_dispatched(blocked, dispatched)
 
     terminal = terminal_gate(gate, gates)
     arms = gate_end_arms(plan_fm, arm_payload) and not terminal
-    return Stop(kind=STOP_GATE_END, rc=0, gate=number,
-                arms_next=arms, needs_person=not arms, terminal=terminal)
+    return _with_dispatched(
+        Stop(kind=STOP_GATE_END, rc=0, gate=number,
+             arms_next=arms, needs_person=not arms, terminal=terminal),
+        dispatched)
