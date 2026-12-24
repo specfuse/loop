@@ -33,8 +33,9 @@ gate commands, driven through `loop.run()`:
    otherwise `between`. `phase` keeps its current values and meanings. After `run()` returns,
    and when it raises, no thread started by `progress.py` is alive.
 4. **Durations on events.** `task_completed` carries `wall_seconds`: from the unit's first
-   dispatch (its front matter `started_at`) to completion, retries included, also when the
-   retries span two driver runs. `broad_run_result` and `judged` carry `duration_seconds`.
+   dispatch (its earliest `task_started` event at the unit's current `re_arm_count`; the front
+   matter `started_at` is rewritten on every dispatch) to completion, retries included, also
+   when the retries span two driver runs. `broad_run_result` and `judged` carry `duration_seconds`.
    All three still validate against the packaged `driver-event.schema.json`.
 5. **Report only, nothing else changes.** No module that decides a gate, arm, close or merge
    (`gate_eval.py`, `arm_eval.py`, the judge, the merge guardrails) reads STATUS.json or calls

@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T03
 type: implementation
-status: blocked_human
-attempts: 2
+status: pending
+attempts: 0
 planned_cost_usd: 2.50
 produces:
   - specfuse/loop/loop.py
@@ -28,8 +28,15 @@ output_tokens: 2865
 **Context.** `FEAT-LOOP-2026-0262/T03`.
 
 - `task_completed` is built at one site (`loop.py` ~15895); add `wall_seconds`, computed by a
-  `unit_wall_seconds(...)` helper in `loop.py`: the time from the unit's first dispatch to now. The unit's front matter `started_at` is written at its
-  first dispatch and survives retries and driver restarts; use it, not this run's clock.
+  `unit_wall_seconds(...)` helper in `loop.py`: the time from the unit's first dispatch to now.
+  **Source (operator decision after attempt 2's block, 2026-12-24):** the front matter
+  `started_at` is *not* usable: `loop.py` (~15094) rewrites it on every dispatch ("refreshes to
+  the latest dispatch"), so leave it and its readers as they are. Use the earliest
+  `task_started` event in the feature's `events.jsonl` whose `correlation_id` is the unit and
+  whose payload `re_arm_count` equals the unit's current `re_arm_count` (so a re-arm restarts
+  the clock). Events of the current run are buffered until the outcome, so when no such event
+  is on disk yet, use the timestamp of the current run's own buffered `task_started`. An
+  unreadable or missing `events.jsonl` falls back the same way; never raise.
 - `broad_run_result` (~14630) and `judged` (~15764) gain `duration_seconds`, measured around
   the broad run and the judge session with `time.monotonic()`.
 - Driver events have no per-type payload schema, so nothing under
@@ -53,6 +60,7 @@ status file (T01, T02).
 
 **Verification.** The narrow tier for `implementation`, plus AC3's command.
 
-**Escalation triggers.** If the unit's front matter `started_at` is rewritten on a retry (so
-it is not the first dispatch), block and say so rather than computing `wall_seconds` from
-another source.
+**Escalation triggers.** If a unit's earlier-run `task_started` event is not durable on disk
+by the time a later run completes it (so the two-run case cannot be measured from events),
+block and say so. Report a block as a fenced ```` ```result ```` block: attempt 2's block was
+plain text and the driver could not read it.
