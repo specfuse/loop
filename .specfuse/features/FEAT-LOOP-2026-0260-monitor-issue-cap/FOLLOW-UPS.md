@@ -12,21 +12,20 @@ the unmodified code behaving as the clause says (`GATE-01.md`, "How a mutation p
 
 **Tracked as #3827.**
 
+**Discharged by clause 7 (T04) in this close; nothing to do.** `LargeOverflowFitsTest`,
+`PagesUpdatedTest` and `ClosedPageReleasesOnlyItsOwnTest` (`tests/test_monitor_issue_cap_pages.py`)
+pass, the pages module run alone gives `OK`, and a measurement of the 410-fingerprint run shows two
+page bodies of 64,580 and 42,229 characters. The issue can be closed once this feature merges.
+
 **Criterion (clause 3, verbatim):** "A second run finding the same 15 overflow fingerprints again
 edits the open summary issue once (no new summary), with their counts increased and last-seen
-updated". No clause or test covers the summary's size.
+updated". No clause covered the summary's size until clause 7.
 
-**Evidence:** a scratch call to `_render_rollup_body` (`specfuse/monitor/issues.py`) with sha256
-fingerprints and 60-character titles: 300 entries render at 64,499 characters; 400 raise
+**Evidence (first close, now superseded):** `_render_rollup_body` with 400 entries raised
 `RuntimeError: summary meta for web-api is 73368 characters, too large for one GitHub issue body
-(65536)`. #3592's flood was 336 fingerprints for one component, so a flood of that size is at or
-past the limit. The error is caught as a summary error, so the component's environment holds its
-watermark on every run and the summary is never written.
+(65536)`. After T04, `record_rollup` splits the entries over pages and the same flood is written.
 
-**Re-run condition:** a test that rolls up more entries than fit (for example 400) and asserts a
-chosen outcome (a second summary, a truncated list that still advances the watermark, or a
-reported refusal), plus a decision on which. The 120-character title cap in the meta lowers the
-limit for long titles.
+**Re-run condition:** met; none.
 
 ### Closed summary is not exercised by a closed row (proof gap, clause 4)
 
@@ -84,3 +83,32 @@ component name and the key appear in the finding, not the prefix. The behaviour 
 
 **Re-run condition:** the clause is reworded to the linter's convention, or the linter gains an
 `ERROR:` prefix for all findings (a separate change); either way the test asserts what is chosen.
+
+### The 65,536 bound in the pages test is the code's own constant (proof gap, clause 7)
+
+**Criterion (clause 7, verbatim):** "every summary body the run writes is at most 65,536
+characters".
+
+**Evidence:** probe in a scratch copy: `ROLLUP_BODY_LIMIT = 65536` changed to `70000` in
+`specfuse/monitor/issues.py`; the four `tests.test_monitor_issue_cap*` modules exit 0, `OK`.
+`LargeOverflowFitsTest` imports the constant and asserts `len(body) <= ROLLUP_BODY_LIMIT`, so raising
+the constant raises the bound the test checks. The unmodified code uses 65,536 and its largest
+measured page is 64,580 characters, so it behaves as the clause says.
+
+**Re-run condition:** a test that asserts against the literal `65536`; the probe then fails.
+
+### Page titles and numbers are not asserted, and renumber when a page closes (proof gap and wording, clause 7)
+
+**Criterion (clause 7, verbatim):** "writes them across as many summary issues ("pages") as GitHub's
+65,536-character body limit needs".
+
+**Evidence:** probe in a scratch copy: the created page's title loses `(page N)`; the four modules
+exit 0, `OK` (the body's `(page 2)` is asserted, the title's is not). Read in the code only: a page is
+numbered by its place among the open pages (`index + 1` in `record_rollup`), so when page 1 closes the
+old page 2 is rewritten with `(page 1)` in its body while its title still reads page 2, and a new page
+created after it is titled with a number another open page's body also carries. Cosmetic: fingerprints
+are held and released correctly.
+
+**Re-run condition:** a test asserting a created page's title carries its page number, and a decision
+on whether an edit should keep the page's original number (a number stored in the meta) or the
+labels should stop claiming one.

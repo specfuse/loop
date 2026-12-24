@@ -19,3 +19,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   `__pycache__`) in the scratch copy. Restoring a mutated file within the same second as it was
   compiled can leave a stale `.pyc` that makes a caught mutation look like a survivor; two false
   survivors in this close vanished on the clean re-run.
+- [FEAT-LOOP-2026-0260/G1-CLOSE] A test that checks a limit against the code's own constant does not
+  test the limit. The pages test asserts `len(body) <= ROLLUP_BODY_LIMIT`, so changing the constant
+  from 65536 to 70000 left every test green. When a clause names a platform limit as a number, the
+  test should assert against that number written out, and import the constant only to size the input.
