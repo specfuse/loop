@@ -12,9 +12,9 @@ verdict: met
 driver_version: 0.37.2
 started_at: 2026-12-24T17:34:43.454743+00:00
 duration_seconds: 102.237
-cost_usd: 0.535284
-input_tokens: 38
-output_tokens: 13355
+cost_usd: 0.708138
+input_tokens: 42
+output_tokens: 13678
 re_arm_count: 3
 re_arm_history:
   -
