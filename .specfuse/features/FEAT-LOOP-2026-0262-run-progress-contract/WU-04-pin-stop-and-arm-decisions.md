@@ -1,21 +1,15 @@
 ---
 id: FEAT-LOOP-2026-0262/T04
 type: implementation
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 3.00
 produces:
   - tests/test_halt_decisions_pinned.py
+  - tests/test_status_plan_contract.py
 model: sonnet
 effort: medium
 gate_set: code
-escalation_reason: spinning_signature_repeat
-escalation_failure_class: other
-escalation_failure_signature: "ERROR: test_status_plan_contract (unittest.loader._FailedTest.test_status_plan_contract)"
-duration_seconds: 287.083
-cost_usd: 0.954819
-input_tokens: 54
-output_tokens: 23119
 ---
 
 # T04 — pin today's stop and arm decisions with characterization tests
@@ -64,6 +58,11 @@ afterwards, and the event types written (`gate_reached`, `gate_auto_armed`,
    says which pin and how. No pin asserts what the code "should" do.
 4. The module runs in under 60 s on this machine; the result block's `notes` gives the
    measured time (the broad `tests` gate ran 1730 s of its 1800 s ceiling in gate 1).
+5. `tests/test_status_plan_contract.py` exists as gate 2's oracle skeleton: a
+   `TestPlanAndHaltAt` class and a `TestEta` class, each with one placeholder test and
+   `unittest.skip` naming the unit that fills it (T06 and T07). Gate 2's `feature_oracle`
+   imports this module, so without it the oracle errors on every unit before T06 (attempts 1
+   and 2 of this unit were refused for exactly that; operator fix, 2026-12-24).
 
 **Do not touch.** Any file under `specfuse/`: this unit observes, it does not change. Other
 test modules.

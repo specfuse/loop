@@ -23,8 +23,8 @@ gate_set: code
 where this run stops, computed by the same functions the driver decides with (T05).
 
 **Context.** `FEAT-LOOP-2026-0262/T06`; PLAN decisions 2, 3 and 6; `GATE-02.md` clause 3.
-Every `produces:` path except `tests/test_status_plan_contract.py` exists already (gate 1
-or earlier); this unit edits them.
+Every `produces:` path exists already (gate 1 or earlier; T04 created the skeleton of
+`tests/test_status_plan_contract.py`); this unit edits them.
 
 - **`plan`**: `{gate, gates: [{gate, status, units: [{id, status, type}]}]}`, built from the
   driver's own `load_graph` and the units' front matter. `gate` is the gate this run entered.
@@ -53,8 +53,9 @@ or earlier); this unit edits them.
   removing gate 1's eight keys; it must also remove `plan` and `halt_at`, asserting each
   present first (LEARNINGS `[FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE]`, the "name the tests
   that pin the old shape" rule). Name the edit in the result block.
-- `tests/test_status_plan_contract.py` is gate 2's oracle module. This unit writes
-  `TestPlanAndHaltAt` and a `TestEta` class `unittest.skip`-ped naming T07.
+- `tests/test_status_plan_contract.py` is gate 2's oracle module; T04 left it as a skeleton
+  with both classes skipped. This unit writes `TestPlanAndHaltAt` (skip removed) and keeps
+  `TestEta` `unittest.skip`-ped naming T07.
 
 **Acceptance criteria.**
 
