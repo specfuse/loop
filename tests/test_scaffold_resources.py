@@ -46,6 +46,7 @@ _EXPECTED_RELPATHS = {
     "docs/getting-started.md",
     "docs/methodology.md",
     "docs/skills.md",
+    "docs/status-file.md",
     "docs/concepts/ralph-lineage.md",
     "docs/concepts/architecture-addendum-gates-and-iterative-planning.md",
     "docs/concepts/autonomy-stop-classes.md",

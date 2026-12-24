@@ -1347,9 +1347,21 @@ class TestObservable(_RunCase):
                 self.assertEqual(loop.run(None, dry_run=False), 0)
             os.chdir(self._cwd)
 
+        # FEAT-LOOP-2026-0262 adds the status contract's identity and
+        # `activity` keys to every write; with those set aside, a serial run's
+        # file is still exactly what it was before batching existed.
+        contract = ("schema_version", "pid", "host", "heartbeat_seconds",
+                    "branch", "repo_root", "run_id", "activity")
+        stripped = []
+        for data in seen:
+            status = json.loads(data)
+            for key in contract:
+                self.assertIn(key, status)
+                status.pop(key)
+            stripped.append((json.dumps(status) + "\n").encode())
         self.assertEqual(
             [re.sub(rb'"elapsed_seconds": [0-9.]+',
-                    b'"elapsed_seconds": 0', data) for data in seen],
+                    b'"elapsed_seconds": 0', data) for data in stripped],
             [('{"feature": "%s", "wu_id": "%s", "attempt": 1, '
               '"max_attempts": 3, "phase": "agent", "gate": null, '
               '"gates_running": [], "started_at": "%s", '
