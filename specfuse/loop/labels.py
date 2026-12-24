@@ -103,6 +103,16 @@ LABEL_REGISTRY: tuple[LabelSpec, ...] = (
         description="A failure artifact reported by specfuse monitor",
         consumer="monitor/issues.py",
     ),
+    # FEAT-LOOP-2026-0260 (#3593): the one summary issue per component that
+    # holds findings past the run's issue cap. Its own label, not FINDING_LABEL,
+    # so the per-fingerprint lookup, the quiet annotation and findings-diagnose
+    # never treat the summary as a finding.
+    LabelSpec(
+        name=issues.ROLLUP_LABEL,
+        colour="d4c5f9",
+        description="Findings past specfuse monitor's per-component issue cap",
+        consumer="monitor/issues.py",
+    ),
     # Registered ahead of its consumer (gate 2, FEAT-2026-0042) on purpose:
     # #300 was `gh issue create`/`--add-label` rejecting every call because
     # the label a module queried was never declared here.
