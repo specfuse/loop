@@ -131,6 +131,10 @@ JUDGE_MODULES = tuple(
         "_wu_sections.py",   # splits the WU body the closing guards read
         "triage.py",         # `parse_marker` decides REASON_UNTRACEABLE
         "rearm_migration.py",  # rewrites the cost fields budget_projection reads
+        # Where a run stops and whether a gate end arms the next gate
+        # (FEAT-LOOP-2026-0262/T05): `gate_end_arms` decides the arm that
+        # `loop.run()` performs, so an edit to it changes an arm decision.
+        "stop_rules.py",
         # The permissions a judge session runs under when an agent run launched
         # the driver (FEAT-LOOP-2026-0259): an edit can take away the tools the
         # judge needs to verify a criterion, which changes the verdict.
@@ -157,6 +161,10 @@ NON_JUDGE_MODULES = {
         "arm/close/merge judge path — T02/T03 own the lint that reads it",
     "driver_edit.py": "applies operator edits to a feature folder",
     "escalation.py": "renders and files needs-human records after a halt",
+    "eta.py": "estimates time left for the run-progress report from the "
+        "event trail; "
+        "reads halt_at as input, decides no stop, and no arm/close/merge "
+        "verdict reads it",
     "feature_tracking.py": "creates a feature's tracking issue and puts it on "
         "the open release milestone; changes no verdict",
     "events_stats.py": "aggregates the event trail for reporting",

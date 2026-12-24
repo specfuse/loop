@@ -14636,8 +14636,8 @@ def run(
                 feature_id, feature_dir, events_path,
                 build_event=build_event, flush_events=flush_events,
                 heartbeat_seconds=resolve_heartbeat_seconds(load_verification()),
-                outlook=functools.partial(
-                    progress_outlook_inputs, feature_dir.absolute()),
+                outlook=lambda: progress_outlook_inputs(
+                    feature_dir.absolute()),
                 **run_identity())
 
         # Per-project cost-tracking toggle (top-level key in verification.yml,
