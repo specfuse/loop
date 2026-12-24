@@ -1,8 +1,19 @@
 ---
 gate: 1
-status: open
+status: awaiting_review
 feature_oracle: "python3 -m unittest tests.test_monitor_issue_cap -v -b"
 cost_budget_usd: 26.00
+broad_run:
+  tree: 0e13e34ba74096f41af82cd0b4770e88412d6b2a:0e76633d208e8be024b11dd4b77f79603c4f6137:12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:94f0ae9e754336abeed1c19a1503d505fe4f22be:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:c5da5172b936da760e581296ec8c480a195d037e:caffe2d63ceacde448842a91bc7a12c206a67523:dddb31dce1ed1e2da0ddc9aae10d23518f2cc080:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:e84960f9c7b3194f758bda7693c079e9b714a8e0:f8952cb8448e1b69aef85dd38509a0a71d644cf6:fa2f4f88657587b6e3b560977858810846b1d366:fb41a38a6c91d2ed0a88769e82c9015b794e0aff
+  ran_at: 2026-12-24T13:32:03.721318+00:00
+  ok: false
+  failing:
+    - gate: tests
+      failure_class: tests
+      failure_signature: "(failures=3,"
+    - gate: coverage
+      failure_class: other
+      failure_signature: "no_gate_marker"
 ---
 
 # Gate 1 — a monitor run caps new issues per component and rolls the overflow up
