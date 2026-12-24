@@ -11,10 +11,10 @@ gate_set: plannext
 verdict: not_met
 driver_version: 0.37.2
 started_at: 2026-12-24T17:06:50.005618+00:00
-duration_seconds: 183.123
-cost_usd: 1.066369
-input_tokens: 70
-output_tokens: 25573
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_count: 2
 re_arm_history:
   -
@@ -31,12 +31,12 @@ re_arm_history:
     prior_cost_usd: 1.066369
     prior_duration_seconds: 183.123
     reason: "Second close met, judge lowered to not_met on clause 6: the clause said the linter reports an `ERROR:`, but lint_monitoring prints a `FAIL` header with one finding per line and has no `ERROR:` token (#3834, #3831). A drafting error in the clause, not the code: clause 6 now states the linter's real output and IssueCapLintCliTest runs the linter on a bad file. #3832 fixed too (pages test asserts the literal 65536; a probe raising the constant now fails). Then the close runs again."
-cumulative_cost_usd: 1.315917
-cumulative_duration_seconds: 238.148
-cumulative_input_tokens: 82
-cumulative_output_tokens: 32665
-cumulative_attempts: 1
-folded_through_re_arm: 1
+cumulative_cost_usd: 2.382286
+cumulative_duration_seconds: 421.271
+cumulative_input_tokens: 152
+cumulative_output_tokens: 58238
+cumulative_attempts: 2
+folded_through_re_arm: 2
 ---
 
 # G1-CLOSE — terminal close
