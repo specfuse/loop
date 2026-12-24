@@ -1,6 +1,6 @@
 ---
 gate: 2
-status: open
+status: awaiting_review
 feature_oracle: "python3 -m unittest tests.test_halt_decisions_pinned tests.test_status_plan_contract tests.test_status_contract -v -b"
 cost_budget_usd: 31.00
 broad_run:
