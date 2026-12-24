@@ -10,6 +10,8 @@ the unmodified code behaving as the clause says (`GATE-01.md`, "How a mutation p
 
 ### A summary of several hundred fingerprints cannot be written (limit past clause 1 and 3)
 
+**Tracked as #3827.**
+
 **Criterion (clause 3, verbatim):** "A second run finding the same 15 overflow fingerprints again
 edits the open summary issue once (no new summary), with their counts increased and last-seen
 updated". No clause or test covers the summary's size.
@@ -28,6 +30,8 @@ limit for long titles.
 
 ### Closed summary is not exercised by a closed row (proof gap, clause 4)
 
+**Tracked as #3828.**
+
 **Criterion (clause 4, verbatim):** "With the summary closed, the next run's overflow opens a new
 summary".
 
@@ -40,6 +44,8 @@ argument are never asserted.
 asserts a new summary is opened; the probe then fails.
 
 ### Summary entry's last-seen and first-seen columns are not asserted (proof gap, clauses 1 and 3)
+
+**Tracked as #3829.**
 
 **Criterion (clause 1 and 3, verbatim):** "lists the other 15 with title, occurrence count and
 first-seen time" and "last-seen updated".
@@ -54,6 +60,8 @@ same fingerprint's last-seen cell after the second.
 
 ### A dry run with a configured cap is not tested (proof gap, clause 6)
 
+**Tracked as #3830.**
+
 **Criterion (clause 6, verbatim):** "A dry run reports per component how many findings would be
 created and how many rolled up, with no `gh` call."
 
@@ -63,6 +71,8 @@ the default); all three modules exit 0 with `OK`. `DryRunReportsCapTest` uses th
 **Re-run condition:** a dry-run case with `issue_cap: 3` asserting `would create 3, would roll up 22`.
 
 ### Clause 6 says `ERROR:`; the linter prints no such token (wording)
+
+**Tracked as #3831.**
 
 **Criterion (clause 6, verbatim):** "reports an `ERROR:` naming the component for zero, a negative
 number, a boolean or a non-integer".
