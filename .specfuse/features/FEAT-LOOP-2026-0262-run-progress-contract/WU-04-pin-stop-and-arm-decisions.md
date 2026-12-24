@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 produces:
   - tests/test_halt_decisions_pinned.py
@@ -10,6 +10,12 @@ produces:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-24T21:17:46.859158+00:00
+duration_seconds: 173.235
+cost_usd: 0.537163
+input_tokens: 32
+output_tokens: 14205
 ---
 
 # T04 — pin today's stop and arm decisions with characterization tests

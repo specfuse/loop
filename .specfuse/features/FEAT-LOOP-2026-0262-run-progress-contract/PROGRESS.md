@@ -7,3 +7,4 @@
 - **FEAT-LOOP-2026-0262/G1-PLAN**: Drafted gate 2 (T04 pins, T05 stop_rules extraction, T06 plan/halt_at, T07 ETA + backtest, plus G2-CLOSE-INTERMEDIATE and G2-PLAN) as draft units in PLAN.md's graph, gave GATE-02.md its Definition of done and feature_oracle, and wrote GATE-02-REVIEW.md.
   - note: One `specfuse run` process runs one gate and returns even after an auto-arm (main() calls run() once), so halt_at reports this run's stop plus arms_next/needs_person rather than the hub's cross-gate count; the operator must acknowledge the run_id text amendment, the broad tests ceiling, and PLAN planned_cost_usd (25 vs 50 planned) at review.
 - **FEAT-LOOP-2026-0262/T04**: attempt 2 outcome=spinning_signature_repeat
+- **FEAT-LOOP-2026-0262/T04**: attempt 1 outcome=passed
