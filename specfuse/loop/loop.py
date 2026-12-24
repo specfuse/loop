@@ -3401,6 +3401,20 @@ def _current_branch() -> str:
     return git("branch", "--show-current")
 
 
+def run_identity() -> dict:
+    """Branch and repo root for the status file's identity, read once as the
+    run begins (FEAT-LOOP-2026-0262/T01). None for a value git cannot give."""
+    try:
+        branch = _current_branch() or None
+    except Exception:  # noqa: BLE001 — reporting never fails a run
+        branch = None
+    try:
+        root = git("rev-parse", "--show-toplevel") or None
+    except Exception:  # noqa: BLE001
+        root = None
+    return {"branch": branch, "repo_root": root}
+
+
 def _default_branch() -> "str | None":
     """The repo's default branch, or None if undeterminable.
 
@@ -14514,7 +14528,9 @@ def run(
         if not dry_run:
             _progress.begin_run(
                 feature_id, feature_dir, events_path,
-                build_event=build_event, flush_events=flush_events)
+                build_event=build_event, flush_events=flush_events,
+                heartbeat_seconds=resolve_heartbeat_seconds(load_verification()),
+                **run_identity())
 
         # Per-project cost-tracking toggle (top-level key in verification.yml,
         # default True). When True, the driver records cumulative cost / tokens

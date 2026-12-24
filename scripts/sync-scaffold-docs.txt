@@ -17,3 +17,4 @@ docs/concepts/monitoring-runners.md
 docs/concepts/running-under-herdr.md
 docs/lifecycles.md
 docs/flows.html
+docs/status-file.md

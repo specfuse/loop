@@ -45,6 +45,7 @@ import logging
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -58,6 +59,8 @@ from . import agent_policy, herdr, notify
 logger = logging.getLogger(__name__)
 
 STATUS_FILENAME = "STATUS.json"
+# Bump when a key's meaning changes or a key is removed; adding a key keeps it.
+SCHEMA_VERSION = 1
 
 PHASE_AGENT = "agent"
 PHASE_GATE = "gate"
@@ -88,9 +91,18 @@ class _Run:
     files_touched: "list[str]" = field(default_factory=list)
     # Running batched sessions: wu_id to start time, in start order.
     batch_sessions: "dict[str, str]" = field(default_factory=dict)
+    # Identity, computed once in `begin_run` and written on every status write.
+    pid: int = 0
+    host: str = ""
+    heartbeat_seconds: "int | None" = None
+    branch: "str | None" = None
+    repo_root: "str | None" = None
+    run_id: str = ""
 
 
 _run: "_Run | None" = None
+# Identity of the latest run that reached `begin_run`, for its stop write.
+_identity: "dict | None" = None
 _heartbeat: "tuple[threading.Thread, threading.Event] | None" = None
 # The heartbeat, the driver and parallel gate threads rewrite the status file
 # through the same temporary name, and gate threads append to `events.jsonl`.
@@ -131,6 +143,13 @@ def _rewrite_status(stop_reason: "str | None" = None) -> None:
     run = _run
     with _write_lock:
         status = {
+            "schema_version": SCHEMA_VERSION,
+            "pid": run.pid,
+            "host": run.host,
+            "heartbeat_seconds": run.heartbeat_seconds,
+            "branch": run.branch,
+            "repo_root": run.repo_root,
+            "run_id": run.run_id,
             "feature": run.feature,
             "wu_id": run.wu_id,
             "attempt": run.attempt,
@@ -174,11 +193,26 @@ def _say(text: str) -> None:
 def begin_run(
     feature: str, feature_dir: Path, events_path: Path, *,
     build_event: Callable, flush_events: Callable,
+    heartbeat_seconds: "int | None" = None,
+    branch: "str | None" = None, repo_root: "str | None" = None,
 ) -> None:
-    global _run
+    global _run, _identity
     _run = _Run(feature, Path(feature_dir), Path(events_path),
                 build_event, flush_events)
     _restart_clock(_run)
+    started = dt.datetime.fromisoformat(_run.started_at).astimezone(
+        dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    _run.pid = os.getpid()
+    _run.host = socket.gethostname()
+    _run.heartbeat_seconds = heartbeat_seconds
+    _run.branch = branch
+    _run.repo_root = repo_root
+    _run.run_id = f"{feature}@{started}-{_run.pid}"
+    _identity = {
+        "schema_version": SCHEMA_VERSION, "pid": _run.pid, "host": _run.host,
+        "heartbeat_seconds": heartbeat_seconds, "branch": branch,
+        "repo_root": repo_root, "run_id": _run.run_id,
+    }
     herdr.report(herdr.WORKING)
 
 
@@ -364,7 +398,8 @@ def remember_run(
     into whatever folder that is -- every test run wrote one into the loop
     checkout's own `.specfuse/` that way.
     """
-    global _stop
+    global _stop, _identity
+    _identity = None
     _stop = _Stop(feature, Path(feature_dir).absolute(),
                   Path(events_path).absolute(),
                   dt.datetime.now(dt.timezone.utc), load_graph)
@@ -525,6 +560,13 @@ def _write_stop_reason(stop: _Stop, reason: str) -> None:
         "max_attempts": None, "started_at": now, "elapsed_seconds": 0.0,
         "files_touched": [],
     }
+    # Identity: this run's when it reached `begin_run`, else null (never an
+    # earlier run's values left in the file).
+    status.update(_identity or {
+        "schema_version": SCHEMA_VERSION, "pid": os.getpid(),
+        "host": socket.gethostname(), "heartbeat_seconds": None, "branch": None, "repo_root": None,
+        "run_id": None,
+    })
     status.update(phase=PHASE_STOPPED, gate=None, gates_running=[],
                   updated_at=now, stop_reason=reason)
     write_status(stop.feature_dir, status)
