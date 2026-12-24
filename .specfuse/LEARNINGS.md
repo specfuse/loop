@@ -4663,3 +4663,37 @@ compaction counterpart — it merges duplicates, retires superseded entries into
   `_DRIVER_EVENT_TYPES_CACHE` empty, dropping every driver event type from the enum. Copy the
   pinning from `tests/test_event_gate_full_envelope.py` when writing the test, not after the broad
   run fails.
+
+- [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE] **A unit that packages a new doc, or adds a key to
+  a driver file that a test compares byte for byte, must name the tests that pin the old shape.**
+  T01 added `docs/status-file.md` to `scripts/sync-scaffold-docs.txt` and new keys to STATUS.json.
+  Every unit passed its narrow tier. The broad run then failed four tests no unit selected: the
+  expected scaffold trees in `tests/test_scaffold_init.py`, `tests/test_scaffold_resources.py` and
+  `tests/test_init_integration.py`, and the serial status-file byte oracle in
+  `tests/test_parallel_dispatch_oracle.py`. That cost a broad run of 18 minutes and a trip to a
+  person. Extends [FEAT-LOOP-2026-0224/G1-CLOSE] (seeds) and [FEAT-LOOP-2026-0250/T04] (edited
+  docs): when a plan adds a packaged file, list those three tree tests in the unit's `runs_tests:`;
+  when it adds a key to a driver-written file, grep `tests/` for the file's name and list each hit.
+
+- [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE] **A unit's escalation trigger must tell it to block
+  with a fenced ```` ```result ```` block (`status: blocked`), never plain prose.** T03 stopped,
+  correctly, on its trigger (the plan's time source was wrong) but wrote the block as plain text.
+  The driver could not read it, recorded `no_deliverable_files` twice, and escalated
+  `deterministic_refusal_repeat`: two attempts spent on a block it never saw. When drafting an
+  escalation trigger, end it with "report the block as a fenced `result` block".
+
+- [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE] **When a plan fixes an identifier's format and also
+  requires it to be unique, check that the format is unique under the oracle's own conditions.**
+  Gate 1 specified `run_id` as `<feature>@<UTC start to the second>-<pid>` and "different for two
+  runs"; the oracle starts two runs in one process, where that format can repeat within a second.
+  T01 silently added microseconds, against the gate's "no reading chosen silently" rule. Either
+  state that the ID is opaque and leave the format to the unit, or pick a format that holds in a
+  single-process test.
+
+- [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE] **A clause that asserts behaviour "while X runs,
+  driven through `loop.run()`" must name the test fixture that reaches X.** Gate 1's heartbeat
+  clause asked for STATUS.json read live during a broad run, a judge and a batch wait inside
+  `run()`. T02's fixture reached none of them, so it tested the helper directly plus an AST check of
+  the call sites. Meanwhile T03 used `tests.test_judge_close_path.JudgeClosePathCase`, which does
+  reach a broad run and a judge inside `run()`. Name such a fixture in the unit, or accept a
+  helper-plus-wiring proof explicitly in the clause.

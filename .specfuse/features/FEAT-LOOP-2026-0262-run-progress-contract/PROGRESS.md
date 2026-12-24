@@ -2,3 +2,5 @@
 - **FEAT-LOOP-2026-0262/T02**: Heartbeat now runs from begin_run to end_run, and STATUS.json has an `activity` field. The `broad_run`, `judge` and `batch_wait` beats are tested through the helper, not through `run()`.
 - **FEAT-LOOP-2026-0262/T03**: attempt 2 outcome=deterministic_refusal_repeat
 - **FEAT-LOOP-2026-0262/T03**: Added `unit_wall_seconds` helper and `wall_seconds` on `task_completed`. Added `duration_seconds` on `broad_run_result` and `judged`. Wrote `TestEventDurations`. Two-run case works from events on disk.
+- **FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE**: Closed gate 1. The RETROSPECTIVE.md Gate 1 section answers the report-only question (clean: nothing existing changed name or meaning), reconciles cost against events.jsonl, and lists 8 deferred checks. All 12 criteria re-measured green. Four lessons promoted to LEARNINGS.md, three changelog fragments written, closing lint exits 0.
+  - note: G1-PLAN should settle the run_id format deviation (microseconds, against PLAN decision 5; recommend amending the text). Gate 2's oracle should sample through JudgeClosePathCase rather than the helper. The broad tests gate ran 1730 s of its 1800 s ceiling.
