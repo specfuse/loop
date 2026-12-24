@@ -86,6 +86,8 @@ component name and the key appear in the finding, not the prefix. The behaviour 
 
 ### The 65,536 bound in the pages test is the code's own constant (proof gap, clause 7)
 
+**Tracked as #3832.**
+
 **Criterion (clause 7, verbatim):** "every summary body the run writes is at most 65,536
 characters".
 
@@ -98,6 +100,8 @@ measured page is 64,580 characters, so it behaves as the clause says.
 **Re-run condition:** a test that asserts against the literal `65536`; the probe then fails.
 
 ### Page titles and numbers are not asserted, and renumber when a page closes (proof gap and wording, clause 7)
+
+**Tracked as #3833.**
 
 **Criterion (clause 7, verbatim):** "writes them across as many summary issues ("pages") as GitHub's
 65,536-character body limit needs".
@@ -114,6 +118,8 @@ on whether an edit should keep the page's original number (a number stored in th
 labels should stop claiming one.
 
 ### Clause 6 (no per-criterion ID; covered by T03#2)
+
+**Tracked as #3834.**
 
 Clause 6 says `lint_monitoring` "reports an `ERROR:` naming the component" for a bad `issue_cap`. It doesn't. The linter has no `ERROR:` output anywhere. A bad value becomes a finding string, `component '<label>': 'issue_cap' must be an integer >= 1, got ...`, which the linter prints under a `FAIL - N finding(s):` header.
 
