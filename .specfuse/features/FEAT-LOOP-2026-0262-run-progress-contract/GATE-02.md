@@ -1,6 +1,6 @@
 ---
 gate: 2
-status: awaiting_review
+status: passed
 feature_oracle: "python3 -m unittest tests.test_halt_decisions_pinned tests.test_status_plan_contract tests.test_status_contract -v -b"
 cost_budget_usd: 31.00
 broad_run:
@@ -112,3 +112,9 @@ Armed 2026-12-24 as drafted. Open question 2: `halt_at` reports this run's stop 
 `arms_next` and `needs_person`, as drafted; the cross-gate "next person's turn" waits for the
 hub's reading of gate 2. Open questions 6 and 7 answered (decision 5 amended; `tests` timeout
 2700 s). `planned_cost_usd` raised to 50.00.
+
+Gate 2 reviewed 2026-12-24. The first broad run failed twice on registries, not behaviour: the
+caller-check ratchet matches `name(`, so `functools.partial(progress_outlook_inputs, ...)` read
+as test-only (now a direct call), and `stop_rules.py` / `eta.py` were unclassified
+(`stop_rules.py` decides the arm `loop.run()` performs, so it is a judge module; `eta.py`
+decides nothing). Fixed in 1f69c3a7; the re-run was clean.

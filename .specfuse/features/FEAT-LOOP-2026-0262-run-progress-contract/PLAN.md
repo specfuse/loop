@@ -6,7 +6,7 @@ branch: feat/FEAT-LOOP-2026-0262-run-progress-contract
 roadmap_goal: A coordinator (Herdr, the orchestrator, a CI dashboard, a chat bot) can tell from documented, versioned files whether a loop run is alive, what it has left, where it will next need a person, and roughly when, and hears about retries, gates and blocks as they happen, without re-implementing any of the driver's rules.
 autonomy_default: review
 status: active
-planned_cost_usd: 50.00
+planned_cost_usd: 70.00
 github_issue: 3836
 ---
 

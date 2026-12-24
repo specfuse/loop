@@ -125,3 +125,10 @@ New in gate 3:
    If H1 fails, the hub decides whether a relaunch or a Herdr change is worth a follow-up.
 8. **The policy key's spelling.** `escalation.event_command` instead of the sketch's
    `progress.event_command` (see `GATE-03-REVIEW.md`).
+
+## Reflection notes
+
+Armed 2026-12-24 as drafted. Open question 8: `escalation.event_command` accepted (the skill
+already owns `escalation`, and `notify_command` works the same way). `halt_at.units_left`
+counting the running unit accepted. T11 documents `hc run` rather than relaunching the driver
+(decision 3, report only). `planned_cost_usd` raised to 70.00.

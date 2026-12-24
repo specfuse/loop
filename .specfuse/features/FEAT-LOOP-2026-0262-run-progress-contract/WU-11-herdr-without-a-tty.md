@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0262/T11
 type: implementation
-status: draft
+status: pending
 attempts: 0
 planned_cost_usd: 2.50
 produces:
