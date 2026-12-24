@@ -1,0 +1,12 @@
+- **FEAT-LOOP-2026-0260/T01**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0260/T02**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0260/T03**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0260/G1-CLOSE**: Closed FEAT-LOOP-2026-0260 gate 1 — RETROSPECTIVE.md (per-clause proof, mutation probes, not-verified list, cost analysis), FOLLOW-UPS.md, LEARNINGS-pending.md, four changelog entries citing
+  - note: FOLLOW-UPS.md's first entry is a real limit — a summary of ~400 fingerprints raises on render and holds the watermark every run;
+- **FEAT-LOOP-2026-0260/T04**: A component's summary now spans pages; a flood of 410 fingerprints writes the 400 overflow ones across two summary issues, each at most 65,536 characters.
+  - note: find_rollup_issue now returns a list of (number, entries) pages ([] when none) and record_rollup returns (written_numbers, pages); cli.py updated. Test titles must be near the 120-char cap to overflow one page, so the new tests use a long type prefix.
+- **FEAT-LOOP-2026-0260/G1-CLOSE**: G1-CLOSE re-run for FEAT-LOOP-2026-0260; all 7 clauses (incl. new clause 7, pages) hold,
+  - note: Two new proof gaps (65,536 bound compared to the code's own constant; page title/number not asserted and renumbers after a page closes) are in FOLLOW-UPS.md;
+- **FEAT-LOOP-2026-0260/G1-CLOSE**: Re-closed gate 1 — all seven clauses re-run fresh and held (clause 6 now pinned by IssueCapLintCliTest, clause 7 bound by the literal 65536); RETROSPECTIVE.md, FOLLOW-UPS.md, GATE-01-CRITERIA.md and LEARNINGS-pending.md rewritten; lint_plan.py --closing exits 0.
+  - note: Four proof-gap follow-ups stay open (#3828,
+- **FEAT-LOOP-2026-0260/G1-CLOSE**: attempt 1 outcome=passed

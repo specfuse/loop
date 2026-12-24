@@ -214,6 +214,18 @@ def _check_components(components: object, source: str) -> list[str]:
                 f"{autofix!r} — must be one of {sorted(AUTOFIX_VALUES)}"
             )
 
+        if "issue_cap" in component:
+            issue_cap = component["issue_cap"]
+            if (
+                not isinstance(issue_cap, int)
+                or isinstance(issue_cap, bool)
+                or issue_cap < 1
+            ):
+                findings.append(
+                    f"component '{label}': 'issue_cap' must be an integer >= 1, "
+                    f"got {issue_cap!r}"
+                )
+
         checks = component.get("checks")
         if checks is not None:
             findings.extend(_check_checks(checks, label, source))

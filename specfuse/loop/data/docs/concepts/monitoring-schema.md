@@ -78,6 +78,7 @@ Each component is a mapping with five required fields:
 | `diagnose` | yes | one of `manual`, `auto` — whether a harvested finding is investigated automatically. `auto` takes effect through `specfuse-agent`, not `specfuse monitor run`; see [`monitoring-to-fix.md`](monitoring-to-fix.md) |
 | `autofix` | yes | one of `"off"`, `"on"` — whether a diagnosed finding may trigger an automated fix. Must be quoted in YAML; the bare `off`/`on` spellings are rejected (the "Norway problem"). Takes effect through `specfuse-agent`; the rules a diagnosis must pass before a fix fires are in [`monitoring-to-fix.md`](monitoring-to-fix.md) |
 | `checks` | yes | list of check mappings |
+| `issue_cap` | no | integer >= 1, default `10` — the most new issues one run files for this component. Findings past the cap go into one summary issue per component, labelled `monitoring-finding-rollup`, updated by later runs. The summary holds its fingerprints, so those findings are not re-filed while it is open; closing the summary releases its fingerprints. Once one issue body is full the summary continues on further pages (more summary issues for the same component); closing a page releases only that page's fingerprints, the other pages keep theirs. A dry run reports `would create N, would roll up M`. Lint rejects `0`, negatives, booleans, floats and strings |
 
 Recommended starting posture for a new component: `runner: local`,
 `diagnose: manual`, `autofix: "off"` — loosen one dial at a time as
