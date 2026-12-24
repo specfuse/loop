@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0260/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 produces:
   - specfuse/loop/lint_monitoring.py
@@ -11,6 +11,15 @@ produces:
   - specfuse/loop/data/monitoring.yml.example
   - docs/concepts/monitoring-schema.md
   - tests/test_monitor_issue_cap_config.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-24T13:07:52.925011+00:00
+duration_seconds: 38.155
+cost_usd: 0.231609
+input_tokens: 20
+output_tokens: 4891
 ---
 
 # T03 — `issue_cap` is linted, shown in a dry run, and documented

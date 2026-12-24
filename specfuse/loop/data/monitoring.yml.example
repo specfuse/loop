@@ -67,6 +67,9 @@ environments:
 #               one of: "off" | "on"  (quoted: bare `off` is not valid YAML
 #               here — see _miniyaml's rejection of the "off"/"on" spellings)
 #
+#   issue_cap — optional; max new issues one run files per component (default 10).
+#               Overflow goes into one `monitoring-finding-rollup` summary issue.
+#
 # Start every component at runner: local, diagnose: manual, autofix: "off".
 # Loosen one dial at a time as you build confidence in the checks below.
 # --------------------------------------------------------------------------
@@ -76,6 +79,7 @@ components:
     runner: local
     diagnose: manual
     autofix: "off"
+    # issue_cap: 10
     checks:
       # http-5xx: alerts when the rolling 5xx rate crosses a threshold.
       # Use for any component that serves HTTP traffic directly.

@@ -713,7 +713,14 @@ def run_cycle(
             seen_fingerprints.update(fingerprint_artifact(a) for a in findings)
 
             if dry_run:
-                summary.append(f"{env_name}/{component_name}: {len(findings)} finding(s) — would be filed")
+                dry_cap = component.get("issue_cap")
+                if not isinstance(dry_cap, int) or isinstance(dry_cap, bool) or dry_cap < 1:
+                    dry_cap = DEFAULT_ISSUE_CAP
+                dry_line = f"{env_name}/{component_name}: {len(findings)} finding(s) — would be filed"
+                if len(findings) > dry_cap:
+                    dry_line += (f" (would create {dry_cap}, "
+                                 f"would roll up {len(findings) - dry_cap})")
+                summary.append(dry_line)
                 for artifact in findings:
                     summary.append(f"  would file: {_describe(artifact)}")
             else:
