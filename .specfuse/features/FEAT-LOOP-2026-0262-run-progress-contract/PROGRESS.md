@@ -1,2 +1,3 @@
 - **FEAT-LOOP-2026-0262/T01**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0262/T02**: Heartbeat now runs from begin_run to end_run, and STATUS.json has an `activity` field. The `broad_run`, `judge` and `batch_wait` beats are tested through the helper, not through `run()`.
+- **FEAT-LOOP-2026-0262/T03**: attempt 2 outcome=deterministic_refusal_repeat
