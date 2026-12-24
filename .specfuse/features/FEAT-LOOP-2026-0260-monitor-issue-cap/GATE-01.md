@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: awaiting_review
+status: open
 feature_oracle: "python3 -m unittest tests.test_monitor_issue_cap -v -b"
 cost_budget_usd: 26.00
 broad_run:
@@ -41,8 +41,9 @@ recording stub runner and the transport returns fixture rows, as in
    on the component's line, holds the environment's watermark, and does not stop other
    components from filing. (`tests/test_monitor_issue_cap_summary.py`.)
 6. **Configured, linted, documented.** `lint_monitoring` accepts `components[].issue_cap` as a
-   positive integer and reports an `ERROR:` naming the component for zero, a negative number, a
-   boolean or a non-integer. A dry run reports per component how many findings would be created
+   positive integer and, for zero, a negative number, a boolean or a non-integer, reports one
+   finding naming the component and `issue_cap`; run on such a file, the linter prints its `FAIL`
+   header with that finding and exits 1. A dry run reports per component how many findings would be created
    and how many rolled up, with no `gh` call. `monitoring.yml.example` (canonical and packaged
    copy) shows a commented `issue_cap`, and `docs/concepts/monitoring-schema.md` describes the
    key, the default, the summary issue and its label. (`tests/test_monitor_issue_cap_config.py`.)

@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0260/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
@@ -15,7 +15,7 @@ duration_seconds: 183.123
 cost_usd: 1.066369
 input_tokens: 70
 output_tokens: 25573
-re_arm_count: 1
+re_arm_count: 2
 re_arm_history:
   -
     timestamp: 2026-12-24T14:10:00+00:00
@@ -24,6 +24,13 @@ re_arm_history:
     prior_cost_usd: 1.315917
     prior_duration_seconds: 238.148
     reason: "First close met, but its follow-up #3827 showed a summary of more than about 300 fingerprints cannot be written (GitHub's 65,536-character body limit), so #3592's flood would hold the watermark on every run. Operator chose several summary pages per component (decision 11): clause 7 added, T04 implements it, then the close runs again."
+  -
+    timestamp: 2026-12-24T17:25:00+00:00
+    prior_status: done
+    prior_attempts: 1
+    prior_cost_usd: 1.066369
+    prior_duration_seconds: 183.123
+    reason: "Second close met, judge lowered to not_met on clause 6: the clause said the linter reports an `ERROR:`, but lint_monitoring prints a `FAIL` header with one finding per line and has no `ERROR:` token (#3834, #3831). A drafting error in the clause, not the code: clause 6 now states the linter's real output and IssueCapLintCliTest runs the linter on a bad file. #3832 fixed too (pages test asserts the literal 65536; a probe raising the constant now fails). Then the close runs again."
 cumulative_cost_usd: 1.315917
 cumulative_duration_seconds: 238.148
 cumulative_input_tokens: 82
@@ -43,7 +50,9 @@ non-zero exit and the watermark advances (clause 2), one summary per component i
 watermark (clause 5), `issue_cap` is linted, dry-run visible and documented (clause 6), and a
 large overflow is written across summary pages (clause 7, added with T04 after the first close
 found #3827). Rerun every clause, rewrite `RETROSPECTIVE.md` and `FOLLOW-UPS.md` for the current
-code, and record #3827 as discharged when clause 7 holds.
+code, and record #3827 as discharged when clause 7 holds. Clause 6 was reworded after the second
+close to the linter's real output (`FAIL` header, exit 1; #3831, #3834), with `IssueCapLintCliTest`
+added; #3832 was fixed by asserting the literal 65536 in the pages test.
 Obligations: `.specfuse/rules/close-discipline.md`. `GATE-01.md` says how a mutation probe counts.
 
 **Acceptance criteria.**

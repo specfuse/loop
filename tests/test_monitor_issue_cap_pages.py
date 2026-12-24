@@ -10,7 +10,7 @@ import re
 import unittest
 from datetime import timedelta
 
-from specfuse.monitor.issues import ROLLUP_BODY_LIMIT, ROLLUP_LABEL, _parse_rollup_meta
+from specfuse.monitor.issues import ROLLUP_LABEL, _parse_rollup_meta
 
 from tests.test_monitor_issue_cap import _NOW, _component, _config, _rows as _rows_base
 from tests.test_monitor_issue_cap_summary import _Base, _Gh, _body
@@ -45,7 +45,8 @@ class LargeOverflowFitsTest(_Base):
         self.assertGreaterEqual(len(gh.rollup_creates()), 2)
         bodies = [_body(c) for c in gh.of("create") if ROLLUP_LABEL in c]
         for body in bodies:
-            self.assertLessEqual(len(body), ROLLUP_BODY_LIMIT)
+            # GitHub's own limit, written out: raising the constant must not raise the bound.
+            self.assertLessEqual(len(body), 65536)
         sets = _held(_page_rows(gh))
         union = set().union(*sets)
         self.assertEqual(sum(len(s) for s in sets), len(union))

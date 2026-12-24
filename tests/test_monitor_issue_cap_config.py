@@ -5,12 +5,16 @@ run, and documented."""
 
 from __future__ import annotations
 
+import contextlib
 import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import specfuse.monitor.cli as cli
+from specfuse.loop import lint_monitoring
 from specfuse.loop.lint_monitoring import _check_components
 
 from tests.test_monitor_issue_cap import _NOW, _Transport, _component, _config, _rows
@@ -33,6 +37,56 @@ class IssueCapLintTest(unittest.TestCase):
                 self.assertIn("web", found[0])
                 self.assertIn("issue_cap", found[0])
 
+
+_LINT_YAML = """\
+environments:
+  production:
+    telemetry:
+      provider: azure_app_insights
+      credentials:
+        api_key: ACME_API_KEY
+    broker:
+      provider: acme-broker
+      credentials:
+        connection_string: ACME_BROKER_CONNECTION_STRING
+components:
+  - name: web
+    type: api
+    runner: local
+    diagnose: manual
+    autofix: "off"
+    issue_cap: {cap}
+    checks:
+      - type: error-logs
+"""
+
+
+class IssueCapLintCliTest(unittest.TestCase):
+    """The linter's own output: a bad cap fails the run under its `FAIL` header."""
+
+    def lint(self, cap):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "monitoring.yml"
+            path.write_text(_LINT_YAML.format(cap=cap))
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["lint_monitoring.py", str(path)]), \
+                    contextlib.redirect_stdout(out):
+                code = lint_monitoring.main()
+        return code, out.getvalue()
+
+    def test_valid_cap_passes(self):
+        code, out = self.lint(5)
+        self.assertEqual(code, 0, out)
+        self.assertIn("OK", out)
+
+    def test_zero_cap_fails_naming_component_and_key(self):
+        code, out = self.lint(0)
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL", out)
+        lines = [line for line in out.splitlines() if line.startswith("  - ")]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("web", lines[0])
+        self.assertIn("issue_cap", lines[0])
 
 class DryRunReportsCapTest(unittest.TestCase):
     def test_dry_run_reports_create_and_rollup_counts_without_gh(self):
