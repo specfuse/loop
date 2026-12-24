@@ -52,7 +52,9 @@ from specfuse.loop.lint_monitoring import CHECK_TYPES, RUNNER_VALUES, validate_m
 from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.fingerprint import fingerprint_artifact
 from specfuse.monitor import issues as _issues
-from specfuse.monitor.issues import SeenThisRun, _render_title, record_finding, record_rollup
+from specfuse.monitor.issues import (
+    SeenThisRun, _render_title, find_rollup_issue, merge_rollup_entries, record_finding, record_rollup,
+)
 
 __all__ = ("main", "run_cycle", "load_monitoring_config", "MonitorCliError")
 
@@ -642,6 +644,8 @@ def run_cycle(
     # Issues created per component across the whole run (the issue cap).
     created_by_component: dict = {}
     any_rolled_up = False
+    # Each component's open summary issue, read once per run (None: no open one).
+    rollup_cache: dict = {}
 
     for env_name in sorted(selected_envs):
         env_errored = False
@@ -718,6 +722,21 @@ def run_cycle(
                 if not isinstance(issue_cap, int) or isinstance(issue_cap, bool) or issue_cap < 1:
                     issue_cap = DEFAULT_ISSUE_CAP
                 rollup_entries: list = []
+                rollup_failed = False
+                if findings and component_name not in rollup_cache:
+                    try:
+                        rollup_cache[component_name] = find_rollup_issue(
+                            component_name, repo, runner=gh_runner)
+                    except Exception as exc:  # noqa: BLE001 — isolation is the point
+                        rollup_failed = True
+                        env_errored = True
+                        errored_components.add(component_name)
+                        summary.append(
+                            f"{env_name}/{component_name}: summary issue errored — "
+                            f"{type(exc).__name__}: {exc}"
+                        )
+                existing_rollup = rollup_cache.get(component_name)
+                held = existing_rollup[1] if existing_rollup else {}
                 message_ids: dict = {}
                 for artifact in findings:
                     if artifact.message_id:
@@ -725,7 +744,9 @@ def run_cycle(
                         if artifact.message_id not in ids:
                             ids.append(artifact.message_id)
                 seen_by_fingerprint = _aggregate_seen(findings)
-                for artifact in findings:
+                # A failed summary read cannot say which fingerprints are held, so
+                # the component files nothing this run; the held watermark retries.
+                for artifact in () if rollup_failed else findings:
                     fingerprint = fingerprint_artifact(artifact)
                     if fingerprint in filed_fingerprints:
                         repeats += 1
@@ -743,7 +764,7 @@ def run_cycle(
                             fingerprint, artifact, repo, runner=recorder, now=now.timestamp(),
                             message_ids=tuple(message_ids.get(fingerprint, ())),
                             seen=seen_by_fingerprint.get(fingerprint), ensure_label=ensure_label,
-                            allow_create=not over_cap,
+                            allow_create=not over_cap and fingerprint not in held,
                         )
                     except Exception as exc:  # noqa: BLE001 — isolation is the point
                         errored_components.add(component_name)
@@ -793,6 +814,7 @@ def run_cycle(
                         summary_number = record_rollup(
                             component_name, rollup_entries, repo, runner=gh_runner,
                             now=now.timestamp(), ensure_label=ensure_label,
+                            existing=existing_rollup,
                         )
                     except Exception as exc:  # noqa: BLE001 — isolation is the point
                         env_errored = True
@@ -802,7 +824,12 @@ def run_cycle(
                             f"{type(exc).__name__}: {exc}"
                         )
                     else:
-                        any_rolled_up = True
+                        rollup_cache[component_name] = (
+                            summary_number,
+                            merge_rollup_entries(held, rollup_entries, now.timestamp()),
+                        )
+                        if any(e["fingerprint"] not in held for e in rollup_entries):
+                            any_rolled_up = True
                         line += f", rolled up {len(rollup_entries)} (summary #{summary_number})"
                 if repeats:
                     line += f", {repeats} repeat(s) of an already-filed fingerprint"

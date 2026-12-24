@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import specfuse.monitor.cli as cli
-from specfuse.monitor.issues import CLOSED_LOOKUP_DAYS, find_finding_issue
+from specfuse.monitor.issues import CLOSED_LOOKUP_DAYS, ROLLUP_LABEL, find_finding_issue
 
 _NOW = datetime(2026, 10, 17, 1, 0, 0, tzinfo=timezone.utc)
 _REPO = "acme-widget/repo"
@@ -53,13 +53,15 @@ class _Gh:
     def __call__(self, args, check=True):
         self.calls.append(list(args))
         if args[:3] == ["gh", "issue", "list"]:
+            if ROLLUP_LABEL in args:  # the component's summary listing (FEAT-LOOP-2026-0260)
+                return SimpleNamespace(returncode=0, stdout="[]", stderr="")
             return SimpleNamespace(returncode=0, stdout=json.dumps(self.listing), stderr="")
         if args[:3] == ["gh", "issue", "create"]:
             return SimpleNamespace(returncode=0, stdout=f"https://github.com/{_REPO}/issues/900\n", stderr="")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     def verbs(self):
-        return [c[2] for c in self.calls if c[:2] == ["gh", "issue"]]
+        return [c[2] for c in self.calls if c[:2] == ["gh", "issue"] and ROLLUP_LABEL not in c]
 
 
 def _fingerprint():
@@ -127,7 +129,7 @@ class ClosedFindingReopens(unittest.TestCase):
         fp = _fingerprint()
         gh = _Gh([_issue(fp, state="CLOSED", closed_at=_iso(_NOW - timedelta(days=CLOSED_LOOKUP_DAYS + 5)))])
         _drive(gh, [_ROW])
-        listing = next(c for c in gh.calls if c[:3] == ["gh", "issue", "list"])
+        listing = next(c for c in gh.calls if c[:3] == ["gh", "issue", "list"] and ROLLUP_LABEL not in c)
         bound = (_NOW - timedelta(days=CLOSED_LOOKUP_DAYS)).strftime("%Y-%m-%d")
         self.assertIn(bound, " ".join(listing))
         self.assertEqual(gh.verbs(), ["list", "create"])

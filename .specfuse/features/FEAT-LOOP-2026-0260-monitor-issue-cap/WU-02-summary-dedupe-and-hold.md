@@ -1,13 +1,22 @@
 ---
 id: FEAT-LOOP-2026-0260/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 6.00
 produces:
   - specfuse/monitor/cli.py
   - specfuse/monitor/issues.py
   - tests/test_monitor_issue_cap_summary.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-24T13:04:33.886022+00:00
+duration_seconds: 198.733
+cost_usd: 0.507472
+input_tokens: 32
+output_tokens: 18035
 ---
 
 # T02 — one summary per component: found, updated, holding its fingerprints until closed
