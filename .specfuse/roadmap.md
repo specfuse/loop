@@ -140,7 +140,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0259 | Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight | done | `.specfuse/features/FEAT-LOOP-2026-0259-agent-permission-profile/` | [→ archive](roadmap-archive.md#feat-loop-2026-0259) |
 | FEAT-LOOP-2026-0260 | Monitor: cap new issues per component per run and roll the overflow into one summary issue | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0260) |
 | FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0261) |
-| FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | planned | — | [→ detail](#feat-loop-2026-0262) |
+| FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | active | — | [→ detail](#feat-loop-2026-0262) |
 | FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | planned | — | [→ detail](#feat-loop-2026-0263) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
@@ -980,7 +980,9 @@ Sequenced after FEAT-LOOP-2026-0256, whose Container Insights queries it reuses.
 
 **Benefits.** Any coordinator, whether Herdr, the orchestrator, a CI dashboard or a chat bot, reads one documented file instead of rebuilding the driver's rules. A long broad run is no longer mistaken for a dead driver, or the reverse. The ETA has one implementation, measured on the loop's own data. Retries, gates reached and blocks reach a coordinator as they happen instead of only at the stop, and an agent-driven run shows its state in Herdr.
 
-**Status: planned.**
+**Status: active.**
+
+**Tracking issue.** #3836
 
 <a id="feat-loop-2026-0263"></a>
 ## FEAT-LOOP-2026-0263 — A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own
