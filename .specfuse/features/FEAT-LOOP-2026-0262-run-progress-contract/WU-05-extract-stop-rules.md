@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T05
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.50
 produces:
   - specfuse/loop/stop_rules.py
@@ -20,6 +20,12 @@ produces_driver_helper:
 model: opus
 effort: high
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-24T21:20:40.624963+00:00
+duration_seconds: 676.914
+cost_usd: 2.181132
+input_tokens: 70
+output_tokens: 36289
 ---
 
 # T05 — extract the pinned stop and arm decisions into `stop_rules.py`

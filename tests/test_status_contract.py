@@ -37,6 +37,7 @@ VERDICT_MODULES = (
     "judge", "gate_eval", "arm_eval", "arm_sweep", "arm_txn",
     "closing_requirements", "lint_closing", "lint_plan",
     "upgrade_merge_gate", "red_on_base", "promotion",
+    "stop_rules",  # FEAT-LOOP-2026-0262/T05: a decision module
 )
 
 

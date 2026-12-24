@@ -77,6 +77,7 @@ from . import ids as _ids
 from . import scaffold as _scaffold
 from . import scratch as _scratch
 from . import session_profile
+from . import stop_rules
 from .changelog import ENTRY_CLASSES
 from .closing_requirements import (
     CHANGELOG_PATH,
@@ -4475,7 +4476,9 @@ def _should_halt_for_budget(plan: dict, gate: dict, feature_dir: Path) -> bool:
     budget = gate_budget_usd(gate_file)
     if budget is None:
         return False
-    return gate_spent_usd(plan, gate, feature_dir) >= budget
+    # The comparison is P4's, in stop_rules (FEAT-LOOP-2026-0262/T05).
+    return stop_rules.budget_exceeded(
+        budget, gate_spent_usd(plan, gate, feature_dir))
 
 
 # Sanctioned name for the two-invocation-split halt (FEAT-2026-0075/T05).
@@ -14184,8 +14187,8 @@ def verify_post_pass_invariants(
 
 
 def ready(units: list[WorkUnit], done_ids: set[str]) -> list[WorkUnit]:
-    return [u for u in units
-            if u.status in DISPATCHABLE and all(d in done_ids for d in u.depends_on)]
+    # P5's frontier; one copy in stop_rules (FEAT-LOOP-2026-0262/T05).
+    return stop_rules.ready_units(units, done_ids)
 
 
 def reset_interrupted_units(units: "list[WorkUnit]", backend) -> "list[WorkUnit]":
@@ -14456,7 +14459,8 @@ def run(
     if not dry_run:
         backend.on_feature_start(feature_id, feat_fm)
 
-    gate = next((g for g in gates if g.status != "passed"), None)
+    # P1 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules.
+    gate = stop_rules.select_gate(gates)
     if gate is None:
         # Observation-only path (#276). This poll used to write PLAN.md
         # `status: complete` here — a value absent from
@@ -14631,8 +14635,10 @@ def run(
             print(_binding_note)
 
         # Arm check: a gate plan-next drafted starts with draft WUs. Don't execute drafts.
-        drafts = [u for u in units if u.status == "draft"]
-        if drafts and not dry_run:
+        # P2 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules.
+        _entry_stop = stop_rules.gate_entry_stop(units, gate_number=gate.number)
+        if _entry_stop is not None and not dry_run:
+            drafts = _entry_stop.wu_ids
             review = feature_dir / f"GATE-{gate.number:02d}-REVIEW.md"
             print(f"\nGate {gate.number} is drafted but not armed. {len(drafts)} work "
                   f"unit(s) are in `draft`.")
@@ -14757,10 +14763,21 @@ def run(
                 # overshoot via the spent vs budget numbers in the next review.
                 if not dry_run and gate.status != "awaiting_review":
                     gate_dict = {"file": gate.file.name, "work_units": gate.refs}
-                    if not in_batch and _should_halt_for_budget(
-                            feat_fm, gate_dict, feature_dir):
-                        budget = gate_budget_usd(gate.file)
-                        spent = gate_spent_usd(feat_fm, gate_dict, feature_dir)
+                    # P4 (FEAT-LOOP-2026-0262/T05): the brake's decision lives
+                    # in stop_rules.pre_dispatch_stop; this seat reads the
+                    # budget and the spend and acts on the answer.
+                    _budget_stop = None
+                    if not in_batch:
+                        budget = gate_budget_usd(
+                            feature_dir / gate_dict["file"])
+                        spent = (gate_spent_usd(feat_fm, gate_dict, feature_dir)
+                                 if budget is not None else None)
+                        _budget_stop = stop_rules.pre_dispatch_stop(
+                            None, gate_status=gate.status, budget_usd=budget,
+                            spent_usd=spent, wu_id=wu.wu_id,
+                            gate_number=gate.number)
+                    if (_budget_stop is not None
+                            and _budget_stop.kind == stop_rules.STOP_BUDGET):
                         backend.set_gate(gate, "awaiting_review")
                         flush_events(events_path, [build_event(
                             "human_escalation", feature_id, {
@@ -14840,7 +14857,15 @@ def run(
                 # guarantee is that no session is ever spawned for it, so the
                 # check has to precede the branch that would spawn one. Skipped
                 # in dry_run, which dispatches nothing anyway.
-                if not dry_run and wu.type == HUMAN_WU_TYPE:
+                # P3 (FEAT-LOOP-2026-0262/T05): the decision lives in
+                # stop_rules.pre_dispatch_stop (no budget here: the brake was
+                # decided at its own seat above).
+                _human_stop = (None if dry_run
+                               else stop_rules.pre_dispatch_stop(
+                                   wu.type, wu_id=wu.wu_id,
+                                   gate_number=gate.number))
+                if (_human_stop is not None
+                        and _human_stop.kind == stop_rules.STOP_HUMAN_UNIT):
                     _print_batch_summary()
                     return halt_for_human_unit(
                         wu=wu,
@@ -16669,7 +16694,11 @@ def run(
         # gate-complete path below and announces a closing sequence that never
         # ran. Refuse instead: "nothing left ready" and "the gate finished"
         # are different states and must not print the same message.
-        stranded = [u for u in units if u.status not in (DONE, "abandoned")]
+        # P5 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules.
+        _blocked_stop = stop_rules.blocked_stop(
+            units, done_ids, gate_number=gate.number)
+        stranded = ([u for u in units if u.wu_id in _blocked_stop.wu_ids]
+                    if _blocked_stop is not None else [])
         # A `human` unit already halted on in an earlier run sits at
         # `blocked_human` (FEAT-2026-0085/T04), which `ready()` never returns,
         # so the frontier goes empty and it lands here. Its cause is known and
@@ -16752,8 +16781,9 @@ def run(
         # never consult the dial.
         did_arm = False
         armed_paths: list = []
-        if (feat_fm.get("autonomy_default") == "auto"
-                and arm_event["payload"].get("would_arm")):
+        # P6/P7 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules;
+        # the predicate itself stays in arm_eval (its payload is read here).
+        if stop_rules.gate_end_arms(feat_fm, arm_event["payload"]):
             arm_timestamp = dt.datetime.now(dt.timezone.utc).isoformat()
             txn = plan_arm_transaction(
                 feature_dir, gate.number,
@@ -16794,7 +16824,8 @@ def run(
             [gate.file, events_path, *armed_paths],
             commit_message,
         )
-        is_terminal_gate = gate is gates[-1]
+        # P8 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules.
+        is_terminal_gate = stop_rules.terminal_gate(gate, gates)
         # FEAT-2026-0018/T11H: in-loop auto-close sets _terminal_auto_closed_wu;
         # fire terminal flips here after gate is at awaiting_review.
         if _terminal_auto_closed_wu is not None:
