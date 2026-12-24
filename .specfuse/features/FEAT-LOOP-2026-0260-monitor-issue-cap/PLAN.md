@@ -5,7 +5,7 @@ slug: monitor-issue-cap
 branch: feat/FEAT-LOOP-2026-0260-monitor-issue-cap
 roadmap_goal: A per-component cap on issues one `specfuse monitor run` creates, with findings past it rolled into one deduplicated summary issue per component that later runs update, reported in the run summary and the exit code, with the watermark advancing for rolled-up findings.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3593
 planned_cost_usd: 21.00
 ---
