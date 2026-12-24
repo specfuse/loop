@@ -3,3 +3,5 @@
 - **FEAT-LOOP-2026-0260/T03**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0260/G1-CLOSE**: Closed FEAT-LOOP-2026-0260 gate 1 — RETROSPECTIVE.md (per-clause proof, mutation probes, not-verified list, cost analysis), FOLLOW-UPS.md, LEARNINGS-pending.md, four changelog entries citing
   - note: FOLLOW-UPS.md's first entry is a real limit — a summary of ~400 fingerprints raises on render and holds the watermark every run;
+- **FEAT-LOOP-2026-0260/T04**: A component's summary now spans pages; a flood of 410 fingerprints writes the 400 overflow ones across two summary issues, each at most 65,536 characters.
+  - note: find_rollup_issue now returns a list of (number, entries) pages ([] when none) and record_rollup returns (written_numbers, pages); cli.py updated. Test titles must be near the 120-char cap to overflow one page, so the new tests use a long type prefix.

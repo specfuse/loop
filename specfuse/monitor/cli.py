@@ -53,7 +53,7 @@ from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.fingerprint import fingerprint_artifact
 from specfuse.monitor import issues as _issues
 from specfuse.monitor.issues import (
-    SeenThisRun, _render_title, find_rollup_issue, merge_rollup_entries, record_finding, record_rollup,
+    SeenThisRun, _render_title, find_rollup_issue, record_finding, record_rollup,
 )
 
 __all__ = ("main", "run_cycle", "load_monitoring_config", "MonitorCliError")
@@ -743,7 +743,7 @@ def run_cycle(
                             f"{type(exc).__name__}: {exc}"
                         )
                 existing_rollup = rollup_cache.get(component_name)
-                held = existing_rollup[1] if existing_rollup else {}
+                held = {fp: e for _, page in (existing_rollup or []) for fp, e in page.items()}
                 message_ids: dict = {}
                 for artifact in findings:
                     if artifact.message_id:
@@ -818,7 +818,7 @@ def run_cycle(
                 )
                 if rollup_entries:
                     try:
-                        summary_number = record_rollup(
+                        written, pages = record_rollup(
                             component_name, rollup_entries, repo, runner=gh_runner,
                             now=now.timestamp(), ensure_label=ensure_label,
                             existing=existing_rollup,
@@ -831,13 +831,11 @@ def run_cycle(
                             f"{type(exc).__name__}: {exc}"
                         )
                     else:
-                        rollup_cache[component_name] = (
-                            summary_number,
-                            merge_rollup_entries(held, rollup_entries, now.timestamp()),
-                        )
+                        rollup_cache[component_name] = pages
                         if any(e["fingerprint"] not in held for e in rollup_entries):
                             any_rolled_up = True
-                        line += f", rolled up {len(rollup_entries)} (summary #{summary_number})"
+                        line += (f", rolled up {len(rollup_entries)} (summary "
+                                 + ", ".join(f"#{n}" for n in written) + ")")
                 if repeats:
                     line += f", {repeats} repeat(s) of an already-filed fingerprint"
                 summary.append(line)

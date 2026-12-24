@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0260/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 produces:
   - specfuse/monitor/issues.py
@@ -10,6 +10,15 @@ produces:
   - tests/test_monitor_issue_cap_pages.py
   - docs/concepts/monitoring-schema.md
   - specfuse/loop/data/docs/concepts/monitoring-schema.md
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-24T16:48:55.042104+00:00
+duration_seconds: 108.128
+cost_usd: 0.629501
+input_tokens: 46
+output_tokens: 14633
 ---
 
 # T04 — a summary that outgrows one issue body continues on another page

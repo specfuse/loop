@@ -760,12 +760,13 @@ def _parse_rollup_meta(body: str) -> dict:
 
 
 def find_rollup_issue(component: str, repo: str, *, runner: Optional[Callable] = None):
-    """The component's open summary issue as ``(number, entries)``, or ``None``.
+    """The component's open summary pages as ``[(number, entries), ...]``.
 
-    Lists open issues labelled ``ROLLUP_LABEL`` and keeps the ones carrying the
-    component's marker (the oldest when several). ``entries`` maps each held
-    fingerprint to its title, occurrences, first and last seen. A failed or
-    unreadable listing raises ``FindingListingError``: not-found is not an error.
+    Lists open issues labelled ``ROLLUP_LABEL`` once and keeps the ones carrying
+    the component's marker, ordered by issue number (page 1 first). ``entries``
+    maps each fingerprint a page holds to its title, occurrences, first and last
+    seen. No page gives ``[]``. A failed or unreadable listing raises
+    ``FindingListingError``: not-found is not an error.
     """
     runner = runner if runner is not None else _default_runner
     result = runner(
@@ -799,8 +800,6 @@ def find_rollup_issue(component: str, repo: str, *, runner: Optional[Callable] =
         if isinstance(r, dict) and marker in (r.get("body") or "")
         and str(r.get("state") or "OPEN").upper() == "OPEN"
     ]
-    if not matches:
-        return None
 
     def _num(row: dict) -> int:
         try:
@@ -808,8 +807,8 @@ def find_rollup_issue(component: str, repo: str, *, runner: Optional[Callable] =
         except (TypeError, ValueError):
             return 1 << 60
 
-    chosen = min(matches, key=_num)
-    return str(chosen.get("number")), _parse_rollup_meta(chosen.get("body") or "")
+    matches.sort(key=_num)
+    return [(str(r.get("number")), _parse_rollup_meta(r.get("body") or "")) for r in matches]
 
 
 def merge_rollup_entries(held: Optional[dict], entries: Sequence[dict], now: float) -> dict:
@@ -831,32 +830,45 @@ def merge_rollup_entries(held: Optional[dict], entries: Sequence[dict], now: flo
     return merged
 
 
-def _render_rollup_body(component: str, merged: dict, now: float) -> str:
-    # The full list lives in the meta; only the rendered table is capped so the
-    # body stays under GitHub's limit. "--" is escaped so the comment holds.
+#: Room kept under ROLLUP_BODY_LIMIT for the rendered table and the page header.
+_ROLLUP_MARGIN = 1000
+
+
+def _rollup_head(component: str, merged: dict, now: float, page: int) -> list:
+    # "--" is escaped in the meta so the HTML comment holds.
     compact = {
         fp: [e["title"][:_ROLLUP_META_TITLE], e["occurrences"], e.get("first_seen"), e.get("last_seen")]
         for fp, e in merged.items()
     }
     meta = json.dumps(compact, sort_keys=True, separators=(",", ":")).replace("--", "-\\u002d")
-    head = [
+    return [
         _rollup_marker(component),
         f"{_ROLLUP_META_PREFIX}{meta} -->",
         "",
-        f"**Component:** {component}",
+        f"**Component:** {component} (page {page})",
         f"**Rolled-up findings:** {len(merged)}",
         f"**Last updated:** {_iso(now)}",
         "",
         "| Fingerprint | Title | Occurrences | First seen | Last seen |",
         "| --- | --- | --- | --- | --- |",
     ]
-    used = sum(len(line) + 1 for line in head)
-    if used > ROLLUP_BODY_LIMIT - 1000:
+
+
+def _rollup_head_size(head: list) -> int:
+    return sum(len(line) + 1 for line in head)
+
+
+def _render_rollup_body(component: str, merged: dict, now: float, page: int = 1) -> str:
+    # The full list lives in the meta; only the rendered table is capped so the
+    # body stays under GitHub's limit.
+    head = _rollup_head(component, merged, now, page)
+    used = _rollup_head_size(head)
+    if used > ROLLUP_BODY_LIMIT - _ROLLUP_MARGIN:
         raise RuntimeError(
             f"summary meta for {component} is {used} characters, too large for one "
             f"GitHub issue body ({ROLLUP_BODY_LIMIT})"
         )
-    budget = min(_ROLLUP_TABLE_BUDGET, ROLLUP_BODY_LIMIT - 1000 - used)
+    budget = min(_ROLLUP_TABLE_BUDGET, ROLLUP_BODY_LIMIT - _ROLLUP_MARGIN - used)
     rows: list = []
     shown = 0
     for fp, e in merged.items():
@@ -884,33 +896,74 @@ def record_rollup(
     now: Optional[float] = None,
     ensure_label: Optional[Callable[[str], None]] = None,
     existing=None,
-) -> str:
-    """Write the component's summary issue and return its number.
+):
+    """Write the component's summary pages; return ``(written, pages)``.
 
     Each entry is a dict with ``fingerprint``, ``title``, ``occurrences`` and
-    ``first_seen`` (ISO text or None). Without `existing` (the
-    ``find_rollup_issue`` result) one ``gh issue create`` opens the summary;
-    with it one ``gh issue edit`` rewrites that issue's body, merging the
-    entries (see ``merge_rollup_entries``).
+    ``first_seen`` (ISO text or None). `existing` is the ``find_rollup_issue``
+    result. A held fingerprint is updated in the page that holds it; new ones
+    fill the last page while its body stays under the limit, the rest open new
+    pages. Each touched page is written once (``gh issue edit`` or ``gh issue
+    create``); an untouched page is not edited. `written` lists the page issue
+    numbers written, in page order; `pages` is the component's pages after the run.
     """
     runner = runner if runner is not None else _default_runner
     now = time.time() if now is None else now
-    number, held = existing if existing is not None else (None, None)
-    merged = merge_rollup_entries(held, entries, now)
-    body = _render_rollup_body(component, merged, now)
-    if number is not None:
-        runner(["gh", "issue", "edit", str(number), "--repo", repo, "--body", body], check=True)
-        return str(number)
-    if ensure_label is not None:
-        ensure_label(ROLLUP_LABEL)
-    result = runner(
-        [
-            "gh", "issue", "create",
-            "--repo", repo,
-            "--title", f"{component}: {len(merged)} more finding(s) past the issue cap",
-            "--body", body,
-            "--label", ROLLUP_LABEL,
-        ],
-        check=True,
-    )
-    return _extract_issue_number(result.stdout)
+    pages: list = [[number, dict(held)] for number, held in (existing or [])]
+    touched: set = set()
+    owner = {fp: i for i, page in enumerate(pages) for fp in page[1]}
+
+    def fits(index: int) -> bool:
+        head = _rollup_head(component, pages[index][1], now, index + 1)
+        return _rollup_head_size(head) <= ROLLUP_BODY_LIMIT - _ROLLUP_MARGIN
+
+    for entry in entries:
+        fp = entry["fingerprint"]
+        if fp in owner:
+            index = owner[fp]
+            pages[index][1] = merge_rollup_entries(pages[index][1], [entry], now)
+            touched.add(index)
+            continue
+        if not pages:
+            pages.append([None, {}])
+        index = len(pages) - 1
+        for _ in range(2):
+            before = pages[index][1]
+            pages[index][1] = merge_rollup_entries(before, [entry], now)
+            if fits(index):
+                break
+            if not before:
+                raise RuntimeError(
+                    f"summary entry {fp} for {component} is too large for an empty "
+                    f"GitHub issue body ({ROLLUP_BODY_LIMIT})"
+                )
+            pages[index][1] = before
+            pages.append([None, {}])
+            index = len(pages) - 1
+        owner[fp] = index
+        touched.add(index)
+
+    written: list = []
+    labelled = False
+    for index in sorted(touched):
+        number, merged = pages[index]
+        body = _render_rollup_body(component, merged, now, index + 1)
+        if number is not None:
+            runner(["gh", "issue", "edit", str(number), "--repo", repo, "--body", body], check=True)
+        else:
+            if ensure_label is not None and not labelled:
+                ensure_label(ROLLUP_LABEL)
+                labelled = True
+            result = runner(
+                [
+                    "gh", "issue", "create",
+                    "--repo", repo,
+                    "--title", f"{component}: {len(merged)} more finding(s) past the issue cap (page {index + 1})",
+                    "--body", body,
+                    "--label", ROLLUP_LABEL,
+                ],
+                check=True,
+            )
+            pages[index][0] = _extract_issue_number(result.stdout)
+        written.append(str(pages[index][0]))
+    return written, [(str(n), m) for n, m in pages if n is not None]
