@@ -314,9 +314,178 @@ class TestRunWideHeartbeat(unittest.TestCase):
         self.assertTrue(values)
 
 
-@unittest.skip("T03 adds event durations")
+def _events_of(fdir: Path, event_type: str) -> list:
+    out = []
+    for raw in (fdir / "events.jsonl").read_text().splitlines():
+        if raw.strip():
+            evt = json.loads(raw)
+            if evt.get("event_type") == event_type:
+                out.append(evt)
+    return out
+
+
 class TestEventDurations(unittest.TestCase):
-    pass
+    """Clause 4: `task_completed.wall_seconds`, and `duration_seconds` on
+    `broad_run_result` and `judged`."""
+
+    SLEEP = 0.3
+
+    def _pin_validator(self):
+        import importlib.resources
+
+        from specfuse.loop import validate_event
+        root = importlib.resources.files("specfuse.loop").joinpath(
+            "data", "schemas")
+        for name, value in (
+            ("SCHEMA_ROOT", root),
+            ("SCHEMA_PATH", root / "event.schema.json"),
+            ("PER_TYPE_SCHEMA_DIR", root / "events"),
+            ("DRIVER_SCHEMA_PATH", root / "driver-event.schema.json"),
+        ):
+            patcher = mock.patch.object(validate_event, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        validate_event._PER_TYPE_CACHE.clear()
+        validate_event._DRIVER_EVENT_TYPES_CACHE = None
+        validate_event._DRIVER_CORRELATION_PATTERNS_CACHE = validate_event._UNSET
+        self.addCleanup(validate_event._PER_TYPE_CACHE.clear)
+        self.addCleanup(setattr, validate_event, "_DRIVER_EVENT_TYPES_CACHE",
+                        None)
+        self.addCleanup(setattr, validate_event,
+                        "_DRIVER_CORRELATION_PATTERNS_CACHE",
+                        validate_event._UNSET)
+        return validate_event, validate_event.load_validator()
+
+    def _assert_valid(self, fdir: Path):
+        ve, validator = self._pin_validator()
+        for n, raw in enumerate(
+                (fdir / "events.jsonl").read_text().splitlines()):
+            if raw.strip():
+                self.assertEqual(
+                    ve.validate_line(validator, "t", n, raw), [], raw)
+
+    def _run_once(self, session):
+        with mock.patch.object(loop, "dispatch", session), \
+                contextlib.redirect_stdout(io.StringIO()):
+            loop.run(None, dry_run=False)
+
+    def test_first_attempt_pass_and_two_run_unit(self):
+        with integration_workspace() as root, \
+                tempfile.TemporaryDirectory() as snapshots:
+            cwd = os.getcwd()
+            os.chdir(root)
+            try:
+                fdir = _scaffold(root, Path(snapshots))
+
+                def good(wu, failure_note, cost_tracking=True):
+                    write_stub_deliverable(wu)
+                    return "```result\nstatus: complete\n```\n"
+
+                self._run_once(good)
+                done = _events_of(fdir, "task_completed")
+                self.assertEqual(len(done), 1)
+                self.assertGreaterEqual(done[0]["payload"]["wall_seconds"], 0)
+                self._assert_valid(fdir)
+            finally:
+                os.chdir(cwd)
+
+    def test_two_run_unit_spans_both_runs(self):
+        with integration_workspace() as root, \
+                tempfile.TemporaryDirectory() as snapshots:
+            cwd = os.getcwd()
+            os.chdir(root)
+            try:
+                fdir = _scaffold(root, Path(snapshots))
+
+                def bad(wu, failure_note, cost_tracking=True):
+                    return "```result\nstatus: complete\n```\n"
+
+                def good(wu, failure_note, cost_tracking=True):
+                    write_stub_deliverable(wu)
+                    return "```result\nstatus: complete\n```\n"
+
+                self._run_once(bad)
+                self.assertTrue(_events_of(fdir, "task_started"))
+                self.assertFalse(_events_of(fdir, "task_completed"))
+                time.sleep(self.SLEEP)
+                wu_file = fdir / "WU-T01.md"
+                text = wu_file.read_text()
+                text = re.sub(r"(?m)^status: .*$", "status: pending", text, count=1)
+                text = re.sub(r"(?m)^attempts: .*$", "attempts: 0", text, count=1)
+                wu_file.write_text(text)
+                subprocess.run(["git", "-C", str(root), "commit", "-q", "-am",
+                                "reset"], check=True)
+                self._run_once(good)
+                done = _events_of(fdir, "task_completed")
+                self.assertEqual(len(done), 1)
+                self.assertGreaterEqual(
+                    done[0]["payload"]["wall_seconds"], self.SLEEP)
+                self._assert_valid(fdir)
+            finally:
+                os.chdir(cwd)
+
+    def test_helper_never_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "nope.jsonl"
+            self.assertEqual(
+                loop.unit_wall_seconds(missing, "X/T01", 0, []), 0.0)
+            bad = Path(tmp) / "bad.jsonl"
+            bad.write_text("not json\n")
+            self.assertGreaterEqual(
+                loop.unit_wall_seconds(bad, "X/T01", 0, [
+                    loop.build_event("task_started", "X/T01",
+                                     {"re_arm_count": 0})]), 0.0)
+
+    def test_broad_run_and_judged_durations(self):
+        from tests.test_judge_close_path import (
+            JudgeClosePathCase, _events, _judge_output)
+
+        sleep = self.SLEEP
+
+        class Case(JudgeClosePathCase):
+            def runTest(self):
+                with integration_workspace() as root:
+                    os.chdir(root)
+                    fdir = self._write_feature(
+                        root, "FEAT-2026-9911", close_verdict="met")
+
+                    def runner(prompt, *, timeout=None):
+                        time.sleep(sleep)
+                        return _judge_output("met"), None
+
+                    self._install_stubs(fdir, "met", runner)
+
+                    def broad(gate_file, feature_dir, cfg=None):
+                        time.sleep(sleep)
+                        return True, [], True
+
+                    self._patch("gate_broad_run_check", broad)
+                    self._run()
+                    self.fdir = fdir
+                    self.judged = _events(fdir, "judged")
+                    self.broad = _events(fdir, "broad_run_result")
+                    self.done = _events(fdir, "task_completed")
+                    self.text = (fdir / "events.jsonl").read_text()
+                    self.fdir_name = fdir.name
+
+        case = Case()
+        case.setUp()
+        try:
+            case.runTest()
+        finally:
+            case.tearDown()
+        for evts, key in ((case.judged, "duration_seconds"),
+                          (case.broad, "duration_seconds")):
+            self.assertEqual(len(evts), 1)
+            value = evts[0]["payload"][key]
+            self.assertGreaterEqual(value, sleep * 0.9)
+            self.assertLess(value, sleep + 5)
+        self.assertGreaterEqual(case.done[0]["payload"]["wall_seconds"], 0)
+        ve, validator = self._pin_validator()
+        for n, raw in enumerate(case.text.splitlines()):
+            if raw.strip():
+                self.assertEqual(ve.validate_line(validator, "t", n, raw), [],
+                                 raw)
 
 
 if __name__ == "__main__":

@@ -2370,6 +2370,45 @@ def _redact_home_paths(value):
     return value
 
 
+def unit_wall_seconds(events_path, wu_id: str, re_arm_count: int,
+                      buffered: list) -> float:
+    """Seconds from the unit's first dispatch (earliest `task_started` of the
+    current re-arm in events.jsonl, else this run's buffered one) to now.
+    Never raises; always >= 0."""
+    now = dt.datetime.now(dt.timezone.utc)
+    stamps = []
+
+    def _take(evt):
+        try:
+            if (evt.get("event_type") == "task_started"
+                    and evt.get("correlation_id") == wu_id
+                    and int((evt.get("payload") or {}).get("re_arm_count")
+                            or 0) == re_arm_count):
+                stamp = dt.datetime.fromisoformat(evt["timestamp"])
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=dt.timezone.utc)
+                stamps.append(stamp)
+        except Exception:  # noqa: BLE001
+            return
+
+    try:
+        with Path(events_path).open(encoding="utf-8") as fh:
+            for raw in fh:
+                try:
+                    _take(json.loads(raw))
+                except Exception:  # noqa: BLE001
+                    continue
+    except Exception:  # noqa: BLE001
+        stamps = []
+    if not stamps:
+        for evt in buffered or []:
+            if isinstance(evt, dict):
+                _take(evt)
+    if not stamps:
+        return 0.0
+    return round(max(0.0, (now - min(stamps)).total_seconds()), 3)
+
+
 def flush_events(events_path: Path, events: list) -> None:
     """Append a batch of buffered events to the JSONL log."""
     if not events:
@@ -14854,9 +14893,11 @@ def run(
                     _criteria_path = feature_dir / criteria_state.criteria_filename(gate.number)
                     _broad_bookkeeping = [gate.file, events_path] + (
                         [_criteria_path] if _criteria_path.is_file() else [])
+                    _broad_t0 = time.monotonic()
                     with set_run_activity("broad_run"):
                         _broad_ok, _broad_failing, _broad_ran = gate_broad_run_check(
                             gate.file, feature_dir, cfg)
+                    _broad_duration = round(time.monotonic() - _broad_t0, 3)
                     _broad_tree = _current_tree_hash() or "unresolvable"
                     _broad_events = []
                     if _broad_ran:
@@ -14870,6 +14911,7 @@ def run(
                                 "tree": _broad_tree,
                                 "ok": _broad_ok,
                                 "failing": _broad_failing,
+                                "duration_seconds": _broad_duration,
                             }))
                         _broad_events.extend(
                             build_phase_gate_events("broad", feature_id))
@@ -15979,6 +16021,7 @@ def run(
                             # its ceremony until its next-gate plan is itself
                             # judged.
                             _judged = None
+                            _judge_t0 = time.monotonic()
                             if gate is gates[-1]:
                                 try:
                                     _judged = judge_close(
@@ -16005,6 +16048,8 @@ def run(
                                 record_judge_cost_fold(
                                     backend, wu, attempts_usage[-1], cum_usage,
                                     _judged, feature_id)
+                                _judged = {**_judged, "duration_seconds": round(
+                                    time.monotonic() - _judge_t0, 3)}
                                 wu_events.append(build_event(
                                     "judged", wu.wu_id, _judged))
                             # Re-read frontmatter post-squash: the agent writes
@@ -16147,6 +16192,9 @@ def run(
                                 _prior_cost + cum_usage["cost_usd"], 6),
                             "attempts_lifetime": _prior_attempts + attempt,
                             "planned_cost_usd": _planned,
+                            "wall_seconds": unit_wall_seconds(
+                                events_path, wu.wu_id, re_arm_count,
+                                wu_events),
                         }))
                         done_ids.add(wu.wu_id)
                         dispatch_order.append(wu.wu_id)

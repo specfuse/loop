@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.50
 produces:
   - specfuse/loop/loop.py
@@ -13,12 +13,12 @@ model: sonnet
 effort: medium
 gate_set: code
 driver_version: 0.37.2
-started_at: 2026-12-24T17:49:21.994112+00:00
+started_at: 2026-12-24T17:51:21.860568+00:00
 escalation_reason: deterministic_refusal_repeat
-duration_seconds: 30.602
-cost_usd: 0.238667
-input_tokens: 18
-output_tokens: 2865
+duration_seconds: 180.075
+cost_usd: 0.357594
+input_tokens: 32
+output_tokens: 8538
 ---
 
 # T03 — durations on `task_completed`, `broad_run_result` and `judged`
