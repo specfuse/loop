@@ -1,12 +1,18 @@
 ---
 id: FEAT-LOOP-2026-0262/G2-PLAN
 type: plan-next
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 6.00
 model: opus
 effort: high
 gate_set: plannext
+driver_version: 0.37.2
+started_at: 2026-12-24T23:43:24.110121+00:00
+duration_seconds: 711.629
+cost_usd: 3.758639
+input_tokens: 108
+output_tokens: 56905
 ---
 
 # G2-PLAN — draft gate 3
