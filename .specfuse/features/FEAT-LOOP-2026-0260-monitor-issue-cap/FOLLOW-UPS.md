@@ -112,3 +112,20 @@ are held and released correctly.
 **Re-run condition:** a test asserting a created page's title carries its page number, and a decision
 on whether an edit should keep the page's original number (a number stored in the meta) or the
 labels should stop claiming one.
+
+### Clause 6 (no per-criterion ID; covered by T03#2)
+
+Clause 6 says `lint_monitoring` "reports an `ERROR:` naming the component" for a bad `issue_cap`. It doesn't. The linter has no `ERROR:` output anywhere. A bad value becomes a finding string, `component '<label>': 'issue_cap' must be an integer >= 1, got ...`, which the linter prints under a `FAIL - N finding(s):` header.
+
+`IssueCapLintTest` only asserts that the finding names the component and `issue_cap`. It never checks for an `ERROR:` marker, so the T03#2 pass doesn't cover that wording. I did not run the linter on a bad config; the sandbox blocked creating a temp file.
+
+The close's own report says the same: "the linter has no `ERROR:` prefix for any key", and it files the wording gap as #3831. Read literally, the clause isn't demonstrably true on this tree.
+
+- command: `grep -n "ERROR" specfuse/loop/lint_monitoring.py`
+- exit: 1 (no match)
+
+The other criteria held when I re-ran their oracles:
+
+- The four `tests.test_monitor_issue_cap*` modules each ended `OK`: 7, 8, 5 and 4 tests. The shell didn't capture exit codes, so those rest on the `OK` lines.
+- The `diff` of the two `monitoring.yml.example` copies exited 0.
+- The `diff` of the two `monitoring-schema.md` copies exited 0.

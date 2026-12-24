@@ -8,7 +8,7 @@ auto_close_disabled: true
 model: sonnet
 effort: high
 gate_set: plannext
-verdict: met
+verdict: not_met
 driver_version: 0.37.2
 started_at: 2026-12-24T17:06:50.005618+00:00
 duration_seconds: 183.123
