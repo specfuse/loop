@@ -4697,3 +4697,34 @@ compaction counterpart — it merges duplicates, retires superseded entries into
   the call sites. Meanwhile T03 used `tests.test_judge_close_path.JudgeClosePathCase`, which does
   reach a broad run and a judge inside `run()`. Name such a fixture in the unit, or accept a
   helper-plus-wiring proof explicitly in the clause.
+
+- [FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE] **Every module a gate's `feature_oracle` names
+  must exist from the gate's first unit on, as a skipped placeholder if a later unit fills it.**
+  The driver runs the `feature_oracle` as part of every attempt's exit check, not only at the
+  close. Gate 2's oracle named `tests.test_status_plan_contract`, which the plan had T06 create;
+  T04's first two attempts each died on `ModuleNotFoundError`, the driver escalated
+  `spinning_signature_repeat` ($0.95, plus a 20-minute baseline probe between them), and the
+  operator moved the skeleton into T04. When drafting a gate whose oracle is "red until the last
+  unit", give the first unit the job of creating each named module with `unittest.skip` naming
+  its owner.
+
+- [FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE] **A report that predicts the driver's next stop
+  must treat a unit that is running as one that will pass.** `halt_at` asks
+  `stop_rules.next_stop` about the tree as it is on disk, and the driver writes
+  `status: in_progress` to a unit's front matter at dispatch, which refreshes the report. The
+  stop rules count only `pending`/`ready` as dispatchable, so for the whole of every attempt
+  `halt_at` read `kind: blocked`, `needs_person: true`, `eta: null`, naming the running unit.
+  The oracle read STATUS.json only before the first dispatch and after the run, and missed it;
+  the close saw it in its own live STATUS.json. Any oracle for a status report should sample
+  at least one write taken while an attempt runs.
+
+- [FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE] **The registry rule of [FEAT-LOOP-2026-0247/G1-CLOSE]
+  recurred: a plan that creates a module under `specfuse/loop/` puts its classification in that
+  unit's criteria, or the broad run finds it.** T05 created `stop_rules.py` and T07 `eta.py`;
+  neither unit classified them in `arm_eval.py`'s `JUDGE_MODULES`/`NON_JUDGE_MODULES`, and T06's
+  `progress_outlook_inputs` had no caller outside `tests/` that the caller ratchet could see.
+  Every narrow tier was green; the broad run failed `test_judge_path_registry` and
+  `test_caller_check_ratchet` after 29 minutes and a person fixed both. The lesson existed in
+  LEARNINGS and the planner did not apply it: list `tests.test_judge_path_registry` and
+  `tests.test_caller_check_ratchet` in `runs_tests:` of any unit that adds a module or a public
+  driver function.
