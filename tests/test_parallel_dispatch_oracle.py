@@ -1348,12 +1348,12 @@ class TestObservable(_RunCase):
             os.chdir(self._cwd)
 
         # FEAT-LOOP-2026-0262 adds the status contract's identity and
-        # `activity` keys to every write, and gate 2 the `plan` and `halt_at`
-        # outlook; with those set aside, a serial run's file is still exactly
+        # `activity` keys to every write, and gate 2 the `plan`, `halt_at` and
+        # `eta` outlook; with those set aside, a serial run's file is still exactly
         # what it was before batching existed.
         contract = ("schema_version", "pid", "host", "heartbeat_seconds",
                     "branch", "repo_root", "run_id", "activity",
-                    "plan", "halt_at")
+                    "plan", "halt_at", "eta")
         stripped = []
         for data in seen:
             status = json.loads(data)

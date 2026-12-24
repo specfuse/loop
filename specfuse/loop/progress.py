@@ -62,7 +62,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import agent_policy, herdr, notify, stop_rules
+from . import agent_policy, eta as eta_mod, herdr, notify, stop_rules
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +118,11 @@ class _Run:
     entered_gate: "int | None" = None
     plan: "dict | None" = None
     halt_at: "dict | None" = None
+    # What `eta` keeps between beats (`eta.base`), the repo's interval history
+    # (read once per run) and when the run began.
+    eta_fixed: "dict | None" = None
+    eta_repo: "list[float] | None" = None
+    run_started: "dt.datetime | None" = None
 
 
 _run: "_Run | None" = None
@@ -188,6 +193,11 @@ def _rewrite_status(stop_reason: "str | None" = None) -> None:
             status["plan"] = run.plan
         if run.halt_at is not None:
             status["halt_at"] = run.halt_at
+        if run.halt_at is not None:
+            status["eta"] = eta_mod.render(
+                run.eta_fixed, run.run_started,
+                dt.datetime.now(dt.timezone.utc),
+                live=stop_reason is None and run.phase != PHASE_STOPPED)
         if run.batch_sessions:
             status["batch_sessions"] = [
                 {"wu_id": wu_id, "started_at": started_at}
@@ -278,6 +288,22 @@ def _compute_outlook(inputs: dict) -> "tuple[dict, dict]":
             _halt_view(stop, inputs))
 
 
+def _eta_fixed(run: _Run, plan: dict, halt_at: dict) -> "dict | None":
+    """`eta.base` over this feature's events and the repo's. A failed reading
+    gives no ETA."""
+    try:
+        if run.eta_repo is None:
+            run.eta_repo = eta_mod.repo_samples(
+                eta_mod.load_feature_times(run.feature_dir.parent),
+                exclude=run.feature_dir.name)
+        own = eta_mod.completion_times(eta_mod.read_events(run.events_path))
+        numbers = [g["gate"] for g in plan["gates"]]
+        return eta_mod.base(halt_at, own, run.eta_repo,
+                            max(numbers) if numbers else None)
+    except Exception:  # noqa: BLE001 — reporting never fails a run
+        return None
+
+
 def refresh_outlook(write: bool = True) -> None:
     """Recompute `plan` and `halt_at` from the driver's inputs; the next
     status write carries them. A failed reading keeps the last value:
@@ -298,6 +324,7 @@ def refresh_outlook(write: bool = True) -> None:
         if run.entered_gate is None:
             run.entered_gate = plan["gate"]
         run.plan, run.halt_at = plan, halt_at
+        run.eta_fixed = _eta_fixed(run, plan, halt_at)
         if write:
             _rewrite_status()
 
@@ -333,6 +360,7 @@ def begin_run(
     _run = _Run(feature, Path(feature_dir), Path(events_path),
                 build_event, flush_events)
     _restart_clock(_run)
+    _run.run_started = dt.datetime.now(dt.timezone.utc)
     started = dt.datetime.fromisoformat(_run.started_at).astimezone(
         dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     _run.pid = os.getpid()
@@ -774,6 +802,9 @@ def _watch_line(status: dict, stale_age: "float | None") -> str:
     line = (f"{status.get('wu_id') or status.get('feature')}  "
             f"attempt {attempt}  phase {status.get('phase')}  "
             f"gate {status.get('gate') or '-'}  elapsed {elapsed}")
+    estimate = eta_mod.format_eta(status.get("eta"))
+    if estimate:
+        line = f"{line}  {estimate}"
     if stale_age is not None:
         # First, so cutting the line to the terminal width keeps it.
         line = f"no update for {int(stale_age)}s  {line}"

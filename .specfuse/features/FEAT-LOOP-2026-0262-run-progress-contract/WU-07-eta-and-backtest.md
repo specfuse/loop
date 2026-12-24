@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T07
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 2
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/eta.py
@@ -17,6 +17,12 @@ produces:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-24T21:43:35.032317+00:00
+duration_seconds: 872.825
+cost_usd: 0.934346
+input_tokens: 74
+output_tokens: 27294
 ---
 
 # T07 — `eta` in STATUS.json: the hub's estimator, re-measured on this repo

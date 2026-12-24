@@ -104,7 +104,7 @@ class TestDocumentedKeys(unittest.TestCase):
 
     def test_keys_the_gate_adds_are_written_in_the_collecting_run(self):
         # The reverse direction: a documented key this gate adds is written.
-        for key in ("plan", "halt_at"):
+        for key in ("plan", "halt_at", "eta"):
             self.assertTrue(
                 any(key in status for status in self.writes), key)
             self.assertIn(key, documented_keys())

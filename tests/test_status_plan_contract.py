@@ -415,12 +415,79 @@ def _literal_comparisons(func: ast.AST, forbidden: set) -> list:
     return found
 
 
-class TestEta(unittest.TestCase):
-    """Definition-of-done clause 2: STATUS.json carries an ETA."""
+def seed_completions(fdir: Path, count: int, step: int = 600) -> None:
+    """*count* `task_completed` events *step* seconds apart, ending a day ago,
+    appended to the feature's `events.jsonl`."""
+    import datetime as dt
+    import json
+    end = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
+    path = fdir / "events.jsonl"
+    with path.open("a", encoding="utf-8") as handle:
+        for i in range(count):
+            when = end - dt.timedelta(seconds=step * (count - 1 - i))
+            handle.write(json.dumps({
+                "timestamp": when.isoformat(),
+                "correlation_id": f"{FID}/OLD{i}",
+                "event_type": "task_completed", "source": "driver",
+                "source_version": "0", "payload": {"attempts": 1}}) + "\n")
 
-    @unittest.skip("filled by FEAT-LOOP-2026-0262/T07")
-    def test_placeholder(self):
-        self.fail("placeholder")
+
+class TestEta(_Base):
+    """Definition-of-done clause 4: STATUS.json carries an ETA."""
+
+    def test_three_gate_fixture_with_history_estimates_to_gate_2(self):
+        with integration_workspace() as root:
+            fdir = write_three_gate_feature(root, "review")
+            seed_completions(fdir, 5)
+            _commit(root, "history")
+            self.run_loop(root)
+            eta = self.writes[0]["eta"]
+            self.assertEqual(eta["to"], "gate 2")
+            self.assertEqual(eta["basis"], "feature")
+            self.assertEqual(eta["samples"], 4)
+            self.assertLessEqual(eta["lo_seconds"], eta["mid_seconds"])
+            self.assertLessEqual(eta["mid_seconds"], eta["hi_seconds"])
+            self.assertGreater(eta["mid_seconds"], 0)
+            for key in ("mid_seconds", "lo_seconds", "hi_seconds", "to",
+                        "basis", "samples"):
+                self.assertIn(key, eta)
+            self.assertIsNone(self.writes[-1]["eta"])
+
+    def test_two_samples_give_no_eta(self):
+        with integration_workspace() as root:
+            fdir = write_three_gate_feature(root, "review")
+            seed_completions(fdir, 3)
+            _commit(root, "history")
+            self.run_loop(root)
+            self.assertIn("eta", self.writes[0])
+            self.assertIsNone(self.writes[0]["eta"])
+
+    def _no_eta(self, gate1, expected_kind, setup=None):
+        with integration_workspace() as root:
+            fdir = write_armable_feature(
+                root, FID, "kinds", "review",
+                [(f"{FID}/{t}", ty, st) for t, ty, st in gate1])
+            if setup:
+                setup(fdir)
+            seed_completions(fdir, 6)
+            _commit(root, "history")
+            self.run_loop(root)
+            self.assertEqual(self.writes[0]["halt_at"]["kind"], expected_kind)
+            self.assertIn("eta", self.writes[0])
+            self.assertIsNone(self.writes[0]["eta"])
+
+    def test_arm_halt_gives_no_eta(self):
+        self._no_eta([("T01", "implementation", "done")], "arm",
+                     lambda fdir: _set_fm(fdir / "GATE-01.md", "status",
+                                          "passed"))
+
+    def test_human_halt_gives_no_eta(self):
+        self._no_eta([("T01", "implementation", "done"),
+                      ("T02", "human", "pending")], "human")
+
+    def test_blocked_halt_gives_no_eta(self):
+        self._no_eta([("T01", "implementation", "blocked_human"),
+                      ("T02", "implementation", "pending")], "blocked")
 
 
 if __name__ == "__main__":
