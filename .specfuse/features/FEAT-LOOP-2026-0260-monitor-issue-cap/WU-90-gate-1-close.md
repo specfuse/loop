@@ -10,10 +10,10 @@ effort: high
 gate_set: plannext
 driver_version: 0.37.2
 started_at: 2026-12-24T17:30:44.514769+00:00
-duration_seconds: 167.363
-cost_usd: 0.966903
-input_tokens: 68
-output_tokens: 24086
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_count: 3
 re_arm_history:
   -
@@ -37,12 +37,12 @@ re_arm_history:
     prior_cost_usd: 0.966903
     prior_duration_seconds: 167.363
     reason: "Third close found every clause held and recorded met in RETROSPECTIVE.md (the judge agreed met), but the re-arm had left the second run's judge-lowered `verdict: not_met` in this frontmatter and the close did not rewrite it, so not_met stood. Re-armed with the stale verdict removed so the close records its own."
-cumulative_cost_usd: 2.382286
-cumulative_duration_seconds: 421.271
-cumulative_input_tokens: 152
-cumulative_output_tokens: 58238
-cumulative_attempts: 2
-folded_through_re_arm: 2
+cumulative_cost_usd: 3.349189
+cumulative_duration_seconds: 588.634
+cumulative_input_tokens: 220
+cumulative_output_tokens: 82324
+cumulative_attempts: 3
+folded_through_re_arm: 3
 ---
 
 # G1-CLOSE — terminal close
