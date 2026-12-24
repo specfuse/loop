@@ -3248,6 +3248,18 @@ def _paths_differing_from(head: str, *,
     return {p for p in (tracked + untracked).split("\0") if p}
 
 
+@contextlib.contextmanager
+def set_run_activity(activity: str):
+    """Report *activity* in the status file for the block, then restore the
+    previous one. Reports only; never changes control flow."""
+    previous = _progress.set_activity(activity)
+    try:
+        yield
+    finally:
+        if previous is not None:
+            _progress.set_activity(previous)
+
+
 def heartbeat_files_touched(head: str,
                             bookkeeping: "tuple[Path, ...]") -> "list | None":
     """`_paths_differing_from(head)` less the driver's *bookkeeping* files,
@@ -13234,7 +13246,8 @@ def judge_close(
           f"{gate_number} (diff from {sha_source})")
     run = runner or run_judge_session
     try:
-        raw, usage = run(prompt, timeout=JUDGE_TIMEOUT_SECONDS)
+        with set_run_activity("judge"):
+            raw, usage = run(prompt, timeout=JUDGE_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         payload["reason"] = (
             f"the judge session timed out after {JUDGE_TIMEOUT_SECONDS}s"
@@ -14841,8 +14854,9 @@ def run(
                     _criteria_path = feature_dir / criteria_state.criteria_filename(gate.number)
                     _broad_bookkeeping = [gate.file, events_path] + (
                         [_criteria_path] if _criteria_path.is_file() else [])
-                    _broad_ok, _broad_failing, _broad_ran = gate_broad_run_check(
-                        gate.file, feature_dir, cfg)
+                    with set_run_activity("broad_run"):
+                        _broad_ok, _broad_failing, _broad_ran = gate_broad_run_check(
+                            gate.file, feature_dir, cfg)
                     _broad_tree = _current_tree_hash() or "unresolvable"
                     _broad_events = []
                     if _broad_ran:
@@ -15220,6 +15234,9 @@ def run(
                     _progress.begin_attempt(wu.wu_id, attempt, wu_max_attempts)
                     t0 = time.monotonic()
                     wu.last_gate_results = []
+                    _progress.set_activity(
+                        "close" if wu.type in {"close", "close-intermediate"}
+                        else "attempt")
                     _progress.start_heartbeat(heartbeat_seconds, functools.partial(
                         heartbeat_files_touched, head_before,
                         (wu.file, events_path, feature_dir / PROGRESS_FILENAME)))
@@ -15230,7 +15247,8 @@ def run(
                         wu_events))
                         if session_batch and attempt == 1 else None)
                     if session_batch and not batched:
-                        session_batch.wait()
+                        with set_run_activity("batch_wait"):
+                            session_batch.wait()
                     try:
                         outcome, payload, usage = execute_unit_attempt(
                             wu, feature_dir, failure_note,
@@ -15242,6 +15260,7 @@ def run(
                         )
                     finally:
                         _progress.stop_heartbeat()
+                        _progress.set_activity("between")
                     wu_events.extend(build_attempt_gate_events(wu, attempt))
                     duration = round(time.monotonic() - t0, 3)
                     attempt_record: dict = {"attempt": attempt,

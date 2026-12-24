@@ -7,8 +7,10 @@
 One function per phase change. Each appends its event to `events.jsonl` at
 once (never through a unit's buffered `wu_events`), rewrites the status file
 `<feature>/work/STATUS.json`, and prints one plain line: no carriage return,
-no ANSI. While an attempt runs, a heartbeat thread also rewrites the status
-file, so its elapsed time and touched files stay current.
+no ANSI. While an attempt runs, a heartbeat thread, started by `begin_run` and stopped by `end_run`, also
+rewrites the status file, so its elapsed time stays current through gates,
+judges, closes and batch waits; during an attempt it also refreshes the
+touched files.
 
 While batched sessions run ahead of the serial walk
 (FEAT-LOOP-2026-0105/T07), the status file also lists them in
@@ -67,6 +69,8 @@ PHASE_GATE = "gate"
 PHASE_BETWEEN = "between"
 PHASE_STOPPED = "stopped"
 
+ACTIVITIES = ("attempt", "broad_run", "judge", "close", "batch_wait", "between")
+
 # `work/` is gitignored by the scaffold. This keeps the status file out of git
 # in a project whose ignore rules do not cover it, and ignores nothing else.
 _WORK_IGNORE = f"/.gitignore\n/{STATUS_FILENAME}*\n"
@@ -98,6 +102,9 @@ class _Run:
     branch: "str | None" = None
     repo_root: "str | None" = None
     run_id: str = ""
+    activity: str = "between"
+    # Set while an attempt runs; the beat then refreshes `files_touched`.
+    files_cb: "Callable[[], list[str] | None] | None" = None
 
 
 _run: "_Run | None" = None
@@ -155,6 +162,7 @@ def _rewrite_status(stop_reason: "str | None" = None) -> None:
             "attempt": run.attempt,
             "max_attempts": run.max_attempts,
             "phase": run.phase,
+            "activity": run.activity,
             "gate": run.gate,
             "gates_running": list(run.gates_running),
             "started_at": run.started_at,
@@ -214,6 +222,20 @@ def begin_run(
         "repo_root": repo_root, "run_id": _run.run_id,
     }
     herdr.report(herdr.WORKING)
+    if heartbeat_seconds:
+        _ensure_beat(heartbeat_seconds)
+
+
+def set_activity(activity: str) -> "str | None":
+    """Record what the run is doing; returns the previous activity (None when
+    no run). The next write carries it."""
+    if _run is None:
+        return None
+    with _write_lock:
+        previous = _run.activity
+        _run.activity = activity
+        _rewrite_status()
+    return previous
 
 
 def end_run(stop_reason: "str | None" = None) -> None:
@@ -222,7 +244,7 @@ def end_run(stop_reason: "str | None" = None) -> None:
     global _run
     if _run is None:
         return
-    stop_heartbeat()
+    _end_beat()
     _run.phase = PHASE_STOPPED
     _clear_gates(_run)
     _rewrite_status(stop_reason)
@@ -242,29 +264,30 @@ def begin_attempt(wu_id: str, attempt: int, max_attempts: int) -> None:
     _rewrite_status()
 
 
-def start_heartbeat(
-    interval_seconds: float,
-    files_touched: "Callable[[], list[str] | None]",
-) -> None:
-    """Rewrite the status file every *interval_seconds* until
-    `stop_heartbeat`. *files_touched* returning None, or raising, keeps the
-    last list: a failed reading never stops the beat or the run."""
+def _ensure_beat(interval_seconds: float) -> None:
+    """Start the run-wide beat thread unless one runs. It rewrites the status
+    file every *interval_seconds* until `end_run`."""
     global _heartbeat
-    if _run is None:
+    if _run is None or _heartbeat is not None:
         return
-    stop_heartbeat()
     run = _run
     stop = threading.Event()
 
     def beat() -> None:
         while not stop.wait(interval_seconds):
-            try:
-                touched = files_touched()
-            except Exception:  # noqa: BLE001 — reporting never fails a run
-                touched = None
-            if touched is not None:
-                run.files_touched = touched
-            _rewrite_status()
+            callback = run.files_cb
+            touched = None
+            if callback is not None:
+                try:
+                    touched = callback()
+                except Exception:  # noqa: BLE001 — reporting never fails a run
+                    touched = None
+            with _write_lock:
+                if stop.is_set() or _run is not run:
+                    return
+                if touched is not None and run.files_cb is callback:
+                    run.files_touched = touched
+                _rewrite_status()
 
     thread = threading.Thread(
         target=beat, name="specfuse-heartbeat", daemon=True)
@@ -272,15 +295,35 @@ def start_heartbeat(
     _heartbeat = (thread, stop)
 
 
+def start_heartbeat(
+    interval_seconds: float,
+    files_touched: "Callable[[], list[str] | None]",
+) -> None:
+    """An attempt began: the run-wide beat also refreshes `files_touched`
+    from *files_touched* until `stop_heartbeat`. It returning None, or
+    raising, keeps the last list: a failed reading never stops the beat."""
+    if _run is None:
+        return
+    _run.files_cb = files_touched
+    _ensure_beat(interval_seconds)
+
+
 def stop_heartbeat() -> None:
-    """Stop the heartbeat and wait for its thread to end."""
+    """The attempt ended: the beat keeps running, without `files_touched`."""
+    if _run is not None:
+        _run.files_cb = None
+
+
+def _end_beat() -> None:
+    """Stop the beat thread and wait for it to end."""
     global _heartbeat
     if _heartbeat is None:
         return
     thread, stop = _heartbeat
     stop.set()
-    thread.join()
     _heartbeat = None
+    if thread is not threading.current_thread():
+        thread.join()
 
 
 def clear_unit() -> None:
@@ -567,7 +610,7 @@ def _write_stop_reason(stop: _Stop, reason: str) -> None:
         "host": socket.gethostname(), "heartbeat_seconds": None, "branch": None, "repo_root": None,
         "run_id": None,
     })
-    status.update(phase=PHASE_STOPPED, gate=None, gates_running=[],
+    status.update(phase=PHASE_STOPPED, activity="between", gate=None, gates_running=[],
                   updated_at=now, stop_reason=reason)
     write_status(stop.feature_dir, status)
 

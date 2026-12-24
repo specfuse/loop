@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 produces:
   - specfuse/loop/progress.py
@@ -15,6 +15,12 @@ produces_driver_helper:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-24T17:46:59.828158+00:00
+duration_seconds: 141.867
+cost_usd: 0.408274
+input_tokens: 34
+output_tokens: 10346
 ---
 
 # T02 — a heartbeat for the whole run, and the `activity` field

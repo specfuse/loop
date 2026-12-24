@@ -15,7 +15,10 @@ import io
 import json
 import os
 import re
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -176,9 +179,139 @@ class TestReportOnly(unittest.TestCase):
         self.assertIn("progress", [a.name for a in node.names])
 
 
-@unittest.skip("T02 adds the run-wide heartbeat and `activity`")
-class TestRunWideHeartbeat(unittest.TestCase):
+class _Boom(Exception):
     pass
+
+
+def _sample(root_status: Path, seconds: float) -> list:
+    samples = []
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        samples.append(json.loads(root_status.read_text()))
+        time.sleep(0.05)
+    return samples
+
+
+class TestRunWideHeartbeat(unittest.TestCase):
+    """Clause 3: the beat covers the whole run and reports `activity`."""
+
+    def _run(self, patches, session_body=None):
+        before = set(threading.enumerate())
+        seen = {}
+        with integration_workspace() as root, \
+                tempfile.TemporaryDirectory() as snapshots:
+            cwd = os.getcwd()
+            os.chdir(root)
+            try:
+                fdir = _scaffold(root, Path(snapshots))
+                with (root / ".specfuse/verification.yml").open("a") as fh:
+                    fh.write("defaults:\n  heartbeat_seconds: 1\n")
+                subprocess.run(["git", "commit", "-q", "-am", "heartbeat"],
+                               check=True)
+                status = fdir.relative_to(root) / "work" / "STATUS.json"
+
+                def session(wu, failure_note, cost_tracking=True):
+                    if session_body:
+                        session_body(wu)
+                    write_stub_deliverable(wu)
+                    return "```result\nstatus: complete\n```\n"
+
+                def hook(name, real):
+                    def wrapped(*a, **k):
+                        seen[name] = _sample(status, 3.0)
+                        return real(*a, **k)
+                    return wrapped
+
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(
+                        mock.patch.object(loop, "dispatch", session))
+                    for name, real in patches(hook):
+                        stack.enter_context(mock.patch.object(
+                            loop, name, real))
+                    stack.enter_context(
+                        contextlib.redirect_stdout(io.StringIO()))
+                    try:
+                        loop.run(None, dry_run=False)
+                    except _Boom:
+                        pass
+            finally:
+                os.chdir(cwd)
+        self.assertEqual(
+            [t for t in set(threading.enumerate()) - before
+             if t.name == "specfuse-heartbeat"], [])
+        return seen
+
+    def _assert_beats(self, samples, activity):
+        self.assertTrue(samples)
+        self.assertEqual({s["activity"] for s in samples}, {activity})
+        updates = list(dict.fromkeys(s["updated_at"] for s in samples))
+        self.assertGreaterEqual(len(updates) - 1, 2, updates)
+
+    def _beats_under(self, activity):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp) / "feat"
+            progress.begin_run("F-1", fdir, fdir / "events.jsonl",
+                               build_event=lambda *a, **k: {},
+                               flush_events=lambda *a, **k: None,
+                               heartbeat_seconds=1)
+            try:
+                with loop.set_run_activity(activity):
+                    samples = _sample(progress.status_path(fdir), 3.0)
+                after = json.loads(progress.status_path(fdir).read_text())
+            finally:
+                progress.end_run()
+        self._assert_beats(samples, activity)
+        self.assertEqual(after["activity"], "between")
+
+    def test_broad_run_beats(self):
+        self._beats_under("broad_run")
+
+    def test_judge_beats(self):
+        self._beats_under("judge")
+
+    def test_batch_wait_beats(self):
+        self._beats_under("batch_wait")
+
+    def test_call_sites_are_wrapped(self):
+        """The fixture feature reaches no close, so assert the wiring: each
+        call runs inside `with set_run_activity(<activity>)`."""
+        tree = ast.parse(
+            (REPO / "specfuse/loop/loop.py").read_text(encoding="utf-8"))
+        wrapped = {}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.With):
+                continue
+            for item in node.items:
+                call = item.context_expr
+                if (isinstance(call, ast.Call)
+                        and getattr(call.func, "id", "") == "set_run_activity"):
+                    inner = {getattr(n.func, "id", getattr(n.func, "attr", ""))
+                             for b in node.body for n in ast.walk(b)
+                             if isinstance(n, ast.Call)}
+                    wrapped.setdefault(call.args[0].value, set()).update(inner)
+        self.assertIn("gate_broad_run_check", wrapped["broad_run"])
+        self.assertIn("run", wrapped["judge"])
+        self.assertIn("wait", wrapped["batch_wait"])
+
+    def test_no_thread_after_a_raising_session(self):
+        def body(wu):
+            raise _Boom()
+
+        self._run(lambda hook: [], session_body=body)
+
+    def test_attempt_and_close_activity_values(self):
+        values = set()
+
+        def body(wu):
+            values.add(json.loads(Path(
+                loop_status_path(wu)).read_text())["activity"])
+
+        def loop_status_path(wu):
+            return progress.status_path(progress._run.feature_dir)
+
+        self._run(lambda hook: [], session_body=body)
+        self.assertTrue(values <= {"attempt", "close"}, values)
+        self.assertTrue(values)
 
 
 @unittest.skip("T03 adds event durations")
