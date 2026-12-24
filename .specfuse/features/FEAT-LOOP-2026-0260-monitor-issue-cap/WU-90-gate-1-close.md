@@ -11,10 +11,10 @@ gate_set: plannext
 verdict: met
 driver_version: 0.37.2
 started_at: 2026-12-24T13:50:50.154438+00:00
-duration_seconds: 238.148
-cost_usd: 1.315917
-input_tokens: 82
-output_tokens: 32665
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_count: 1
 re_arm_history:
   -
@@ -24,6 +24,12 @@ re_arm_history:
     prior_cost_usd: 1.315917
     prior_duration_seconds: 238.148
     reason: "First close met, but its follow-up #3827 showed a summary of more than about 300 fingerprints cannot be written (GitHub's 65,536-character body limit), so #3592's flood would hold the watermark on every run. Operator chose several summary pages per component (decision 11): clause 7 added, T04 implements it, then the close runs again."
+cumulative_cost_usd: 1.315917
+cumulative_duration_seconds: 238.148
+cumulative_input_tokens: 82
+cumulative_output_tokens: 32665
+cumulative_attempts: 1
+folded_through_re_arm: 1
 ---
 
 # G1-CLOSE — terminal close
