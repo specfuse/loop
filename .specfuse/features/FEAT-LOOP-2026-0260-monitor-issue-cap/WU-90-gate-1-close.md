@@ -1,21 +1,20 @@
 ---
 id: FEAT-LOOP-2026-0260/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
 effort: high
 gate_set: plannext
-verdict: not_met
 driver_version: 0.37.2
 started_at: 2026-12-24T17:30:44.514769+00:00
 duration_seconds: 167.363
 cost_usd: 0.966903
 input_tokens: 68
 output_tokens: 24086
-re_arm_count: 2
+re_arm_count: 3
 re_arm_history:
   -
     timestamp: 2026-12-24T14:10:00+00:00
@@ -31,6 +30,13 @@ re_arm_history:
     prior_cost_usd: 1.066369
     prior_duration_seconds: 183.123
     reason: "Second close met, judge lowered to not_met on clause 6: the clause said the linter reports an `ERROR:`, but lint_monitoring prints a `FAIL` header with one finding per line and has no `ERROR:` token (#3834, #3831). A drafting error in the clause, not the code: clause 6 now states the linter's real output and IssueCapLintCliTest runs the linter on a bad file. #3832 fixed too (pages test asserts the literal 65536; a probe raising the constant now fails). Then the close runs again."
+  -
+    timestamp: 2026-12-24T17:45:00+00:00
+    prior_status: done
+    prior_attempts: 1
+    prior_cost_usd: 0.966903
+    prior_duration_seconds: 167.363
+    reason: "Third close found every clause held and recorded met in RETROSPECTIVE.md (the judge agreed met), but the re-arm had left the second run's judge-lowered `verdict: not_met` in this frontmatter and the close did not rewrite it, so not_met stood. Re-armed with the stale verdict removed so the close records its own."
 cumulative_cost_usd: 2.382286
 cumulative_duration_seconds: 421.271
 cumulative_input_tokens: 152
