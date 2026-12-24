@@ -23,3 +23,9 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   test the limit. The pages test asserts `len(body) <= ROLLUP_BODY_LIMIT`, so changing the constant
   from 65536 to 70000 left every test green. When a clause names a platform limit as a number, the
   test should assert against that number written out, and import the constant only to size the input.
+- [FEAT-LOOP-2026-0260/G1-CLOSE] A clause that names a token another tool prints (`ERROR:`, a header,
+  an exit code) must be checked at plan time by running that tool once on a bad input and quoting its
+  real output. Clause 6 promised an `ERROR:` the linter never prints; the unit test asserted only the
+  finding string, so it passed, and the mismatch surfaced two closes later as a judge-lowered
+  `not_met`. A test that drives the tool's own `main()` and asserts the header and exit code is what
+  pins such a clause.

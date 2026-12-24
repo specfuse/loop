@@ -7,3 +7,5 @@
   - note: find_rollup_issue now returns a list of (number, entries) pages ([] when none) and record_rollup returns (written_numbers, pages); cli.py updated. Test titles must be near the 120-char cap to overflow one page, so the new tests use a long type prefix.
 - **FEAT-LOOP-2026-0260/G1-CLOSE**: G1-CLOSE re-run for FEAT-LOOP-2026-0260; all 7 clauses (incl. new clause 7, pages) hold,
   - note: Two new proof gaps (65,536 bound compared to the code's own constant; page title/number not asserted and renumbers after a page closes) are in FOLLOW-UPS.md;
+- **FEAT-LOOP-2026-0260/G1-CLOSE**: Re-closed gate 1 — all seven clauses re-run fresh and held (clause 6 now pinned by IssueCapLintCliTest, clause 7 bound by the literal 65536); RETROSPECTIVE.md, FOLLOW-UPS.md, GATE-01-CRITERIA.md and LEARNINGS-pending.md rewritten; lint_plan.py --closing exits 0.
+  - note: Four proof-gap follow-ups stay open (#3828,

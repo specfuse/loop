@@ -85,30 +85,42 @@
 ### T03#2
 
 - **criterion:** `IssueCapLintTest`: `issue_cap: 5` gives no finding; `0`, `-1`, `true`, `2.5` and `"10"` each
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_monitor_issue_cap_config -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `d1f1b0e1`
+- **attempt:** `2`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/cli.py, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, docs/concepts/monitoring-schema.md, tests/test_monitor_issue_cap_config.py
-- **invalidated_by:** tests/test_monitor_issue_cap_config.py
 
 ### T03#3
 
 - **criterion:** `DryRunReportsCapTest`: a dry run with 25 findings and the default cap prints, for the
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_monitor_issue_cap_config -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `d1f1b0e1`
+- **attempt:** `2`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/cli.py, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, docs/concepts/monitoring-schema.md, tests/test_monitor_issue_cap_config.py
-- **invalidated_by:** tests/test_monitor_issue_cap_config.py
 
 ### T03#4
 
 - **criterion:** `DocumentedTest`: both example files carry the same commented `issue_cap` line, and the
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_monitor_issue_cap_config -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `d1f1b0e1`
+- **attempt:** `2`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/cli.py, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, docs/concepts/monitoring-schema.md, tests/test_monitor_issue_cap_config.py
-- **invalidated_by:** tests/test_monitor_issue_cap_config.py
 
 ### T03#5
 
 - **criterion:** The packaged copy is produced by `bash scripts/sync-scaffold.sh` (it lists
-- **state:** `unverified`
+- **oracle:** diff .specfuse/monitoring.yml.example specfuse/loop/data/monitoring.yml.example
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `d1f1b0e1`
+- **attempt:** `2`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/cli.py, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, docs/concepts/monitoring-schema.md, tests/test_monitor_issue_cap_config.py
-- **invalidated_by:** tests/test_monitor_issue_cap_config.py
 
 ### T04#1
 
@@ -119,27 +131,39 @@
 ### T04#2
 
 - **criterion:** `LargeOverflowFitsTest`: one component, 410 new fingerprints, default cap. The run creates 10
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_monitor_issue_cap_pages -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `d1f1b0e1`
+- **attempt:** `2`
 - **covers:** specfuse/monitor/issues.py, specfuse/monitor/cli.py, tests/test_monitor_issue_cap_pages.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md
-- **invalidated_by:** tests/test_monitor_issue_cap_pages.py
 
 ### T04#3
 
 - **criterion:** `PagesUpdatedTest`: a second run seeing the same 400 overflow fingerprints, with the first
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_monitor_issue_cap_pages -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `d1f1b0e1`
+- **attempt:** `2`
 - **covers:** specfuse/monitor/issues.py, specfuse/monitor/cli.py, tests/test_monitor_issue_cap_pages.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md
-- **invalidated_by:** tests/test_monitor_issue_cap_pages.py
 
 ### T04#4
 
 - **criterion:** `ClosedPageReleasesOnlyItsOwnTest`: with page 1 absent from the open listing, a fingerprint
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_monitor_issue_cap_pages -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `d1f1b0e1`
+- **attempt:** `2`
 - **covers:** specfuse/monitor/issues.py, specfuse/monitor/cli.py, tests/test_monitor_issue_cap_pages.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md
-- **invalidated_by:** tests/test_monitor_issue_cap_pages.py
 
 ### T04#5
 
 - **criterion:** `docs/concepts/monitoring-schema.md` says a component's summary continues on further pages
-- **state:** `unverified`
+- **oracle:** diff docs/concepts/monitoring-schema.md specfuse/loop/data/docs/concepts/monitoring-schema.md
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `d1f1b0e1`
+- **attempt:** `2`
 - **covers:** specfuse/monitor/issues.py, specfuse/monitor/cli.py, tests/test_monitor_issue_cap_pages.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md
-- **invalidated_by:** tests/test_monitor_issue_cap_pages.py

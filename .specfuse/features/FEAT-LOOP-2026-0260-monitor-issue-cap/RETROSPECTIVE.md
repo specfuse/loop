@@ -10,50 +10,55 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 ## Verdict
 
 `met` (advisory; the judge settles it). Each of the seven clauses has a test class that asserts it,
-all 27 tests in the feature's four modules and the neighbouring `test_monitor_one_issue_per_fingerprint`
-pass, and no `unittest.skip` survives. Reading the code against each clause found nothing that
-contradicts one. Clause 7 (summary pages, added with T04) holds: 410 fingerprints give 10 finding
-issues and two summary pages of 64,580 and 42,229 characters, each of the 400 overflow fingerprints on
-exactly one page. #3827, the limit the first close found, is discharged by it. Probes found five proof
-gaps and one wording mismatch, all in `FOLLOW-UPS.md`; none changes a clause's outcome under
-`GATE-01.md`.
+all 29 tests in the feature's four modules and the neighbouring `test_monitor_one_issue_per_fingerprint`
+pass, and no `unittest.skip` survives. Production code (`specfuse/`, `docs/`, the example file) is
+byte-identical to the second close's tree; only two tests changed since (`IssueCapLintCliTest` added, the
+pages test now asserts the literal 65536) and two changelog fragments were reworded. Reading the code
+against each clause found nothing that contradicts one. The second close was lowered to `not_met` because
+clause 6 promised an `ERROR:` the linter never prints; clause 6 now states the linter's real output
+(`FAIL` header, one finding, exit 1) and a test runs the linter to check it. Clause 7 (summary pages)
+still holds, and #3827 stays discharged by it. Four proof gaps remain open in `FOLLOW-UPS.md`
+(#3828, #3829, #3830, #3833); none changes a clause's outcome under `GATE-01.md`.
 
 ## Measurements
 
-Run in this close, fresh. The probe script and the scratch copy of the tree lived under `$TMPDIR`
-and were not committed; no source or test file in the checkout was edited. No git command changed
-anything; the earlier read-only ones (`diff`, `log`, `show`) only read history.
+Run in this close, fresh. The probe scratch copy lived under `$TMPDIR` and was not committed; no source or
+test file in the checkout was edited. No git command changed anything.
 
-carried forward: 0 criteria, re-measured: 14
+carried forward: 6 criteria, re-measured: 12
 
-The worklist carried nothing forward: ten criteria were invalidated by the T04 change to
-`specfuse/monitor/cli.py` and were re-measured, and the four T04 criteria (#2 to #5) were measured
-for the first time. All 14 are recorded `pass`, `narrow`, against `cef2f3c8` in `GATE-01-CRITERIA.md`.
-The four "red, then green" criteria (T01#1, T02#1, T03#1, T04#1) were re-measured only for their
-passing half; that the tests failed before the change was not re-run, and they stay `unverified`.
+The six carried criteria are T01#2, T01#3 and T02#2 to T02#5, proved on attempt 1 and not invalidated
+(none of their covered paths changed). The twelve re-measured are T03#2 to T03#5 (the config test file
+changed) and T04#2 to T04#5 (the pages test file changed), all eight recorded `pass`, `narrow`, against
+`d1f1b0e1` in `GATE-01-CRITERIA.md`, plus the four "red, then green" criteria (T01#1, T02#1, T03#1, T04#1).
+Those four were re-examined and cannot be re-measured: the test files they name now exist and pass, and
+that they failed before the change cannot be reproduced without reverting the production code, which this
+close may not touch. They stay `unverified` and are listed under what the loop did not verify. The close's own feature-level question was
+re-run in full below, regardless of the carried criteria.
 
 ### feature_oracle: PASS
 
 `python3 -m unittest tests.test_monitor_issue_cap -v -b`: exit 0, `Ran 7 tests`, `OK`, no skips.
 That module covers clauses 1 and 2; clauses 3 to 7 are covered by the three other modules below.
-This oracle does not reach clause 7, so the pages module was also run on its own (next table).
+This oracle does not reach clauses 3 to 7, so each other module was also run on its own.
 
 ### Other oracles
 
 | Command | Result |
 |---|---|
-| `python3 -m unittest tests.test_monitor_issue_cap tests.test_monitor_issue_cap_summary tests.test_monitor_issue_cap_config tests.test_monitor_issue_cap_pages tests.test_monitor_one_issue_per_fingerprint -v -b` | exit 0, `Ran 27 tests`, `OK` |
-| `python3 -m unittest tests.test_monitor_issue_cap_summary -b`, `..._config -b`, `..._pages -b` | each `OK` |
+| `python3 -m unittest tests.test_monitor_issue_cap tests.test_monitor_issue_cap_summary tests.test_monitor_issue_cap_config tests.test_monitor_issue_cap_pages tests.test_monitor_one_issue_per_fingerprint -b` | exit 0, `Ran 29 tests`, `OK` |
+| `python3 -m unittest tests.test_monitor_issue_cap_summary -b`, `..._config -b`, `..._pages -b` | each exit 0, `OK` (8, 7 and 4 tests) |
 | `grep -nE "skip" tests/test_monitor_issue_cap*.py` | exit 1, no match: no `unittest.skip`, `skipIf`, `skipUnless` or `skipTest` survives |
 | `diff .specfuse/monitoring.yml.example specfuse/loop/data/monitoring.yml.example` | exit 0, identical |
 | `diff docs/concepts/monitoring-schema.md specfuse/loop/data/docs/concepts/monitoring-schema.md` | exit 0, identical; the text says the summary continues on "further pages" |
 | `python3 .specfuse/scripts/lint_plan.py <feature dir>` | exit 0 |
-| `python3 -m specfuse.loop.changelog_fragments check` | exit 0, after the two edits below |
-| `python3 -m specfuse.loop.loop --show-narrow FEAT-LOOP-2026-0260/G1-CLOSE` | exit 0, prints no test selection (a close has none) |
+| `python3 -m specfuse.loop.changelog_fragments check` | exit 0 |
+| `PYTHONPATH=. python3 -m specfuse.loop.lint_monitoring <file with issue_cap: 0>` | exit 1; output `FAIL — 1 finding(s):` then `  - component 'web': 'issue_cap' must be an integer >= 1, got 0` |
+| the same with `issue_cap: 5` | exit 0; `OK — monitoring config is structurally valid (or absent).` |
 
 The full suite, coverage, the bats suites and the other `tier: broad` gates were not run by this
-session. The driver's broad run of 2026-12-24 17:06:49 UTC (`GATE-01.md` `broad_run`,
-`events.jsonl` index 294) reports `ok: true` with no failing gate.
+session. The driver's broad run of 2026-12-24 17:30:44 UTC (`GATE-01.md` `broad_run`, `events.jsonl`
+index 367) reports `ok: true` with no failing gate.
 
 ### Per clause
 
@@ -64,56 +69,46 @@ session. The driver's broad run of 2026-12-24 17:06:49 UTC (`GATE-01.md` `broad_
 | 3, one summary per component, updated | `SummaryUpdatedTest` (`tests/test_monitor_issue_cap_summary.py`): the second run makes one edit to the open summary, no create, `\| 2 \|` and the later time in the body, exit 0 | yes; a held entry's own last-seen cell is not asserted (#3829) |
 | 4, held while open, released when closed | `HeldWhileOpenTest`, `ReleasedWhenClosedTest`, `OwnIssueWinsTest` (`tests/test_monitor_issue_cap_summary.py`) | yes; a closed summary is modelled as an empty listing, not a `CLOSED` row (#3828) |
 | 5, summary errors hold the watermark | `SummaryErrorHoldsWatermarkTest` (`tests/test_monitor_issue_cap_summary.py`): a failing list, create and edit each give exit 1, `web-api: summary issue errored`, the marker file unchanged; on a create failure the other component still files | yes |
-| 6, configured, linted, documented | `IssueCapLintTest`, `DryRunReportsCapTest`, `DocumentedTest` (`tests/test_monitor_issue_cap_config.py`) | yes; `ERROR:` wording (#3831) and a dry run with a configured cap (#3830) are not asserted |
-| 7, a large overflow fits on pages | `LargeOverflowFitsTest`, `PagesUpdatedTest`, `ClosedPageReleasesOnlyItsOwnTest` (`tests/test_monitor_issue_cap_pages.py`) | yes; the 65,536 bound in the test is the code's own constant (follow-up) |
+| 6, configured, linted, documented | `IssueCapLintTest` (the finding), `IssueCapLintCliTest` (the `FAIL` header, exit 1, one finding naming `web` and `issue_cap`; exit 0 for a valid cap), `DryRunReportsCapTest`, `DocumentedTest` (`tests/test_monitor_issue_cap_config.py`) | yes; a dry run with a configured cap is not asserted (#3830) |
+| 7, a large overflow fits on pages | `LargeOverflowFitsTest`, `PagesUpdatedTest`, `ClosedPageReleasesOnlyItsOwnTest` (`tests/test_monitor_issue_cap_pages.py`); the 65,536 bound is the literal | yes; page titles are not asserted (#3833) |
 
-Clause 7, measured with the test's fixture (410 fingerprints, 90-character titles): 10 finding creates,
-2 summary creates, page bodies 64,580 and 42,229 characters, 302 and 98 fingerprints held, exit 1, the
-line `rolled up 400 (summary #111, #112)`, the watermark rewritten.
+Clause 7, measured with the test's fixture in the second close (the pages code is unchanged): 410
+fingerprints, 10 finding creates, 2 summary creates, page bodies 64,580 and 42,229 characters, 302 and 98
+fingerprints held, exit 1, the line `rolled up 400 (summary #111, #112)`, the watermark rewritten.
 
-Clause 6, read in the code (unchanged since the first close): `lint_monitoring._check_components`
-appends one finding per bad value and prints it as `FAIL - 1 finding(s):` with exit 1; the linter has
-no `ERROR:` prefix for any key. The dry run prints `would create C, would roll up R` only for a
-component over its cap and makes no `gh` call.
-
-Clauses read in the code: order per finding in `cli.py` is own-issue first, then held in any open page
-(`held` is the union over the pages), then under the cap, then a new summary entry; the summary is
-written once per component per environment after its findings; exit 1 is set by `any_rolled_up`,
-which only a fingerprint new to every page sets. `record_rollup` places a held fingerprint on the page
-that holds it, fills the last page while the head stays under `ROLLUP_BODY_LIMIT - 1000`, then opens
-a page, and writes only the pages it touched. Nothing in this reading contradicts a clause.
+Clauses read in the code, which `git diff cef2f3c8 HEAD -- specfuse docs .specfuse/monitoring.yml.example`
+shows unchanged: order per finding in `cli.py` is own-issue first, then held in any open page, then under
+the cap, then a new summary entry; the summary is written once per component per environment after its
+findings; exit 1 is set by `any_rolled_up`, which only a fingerprint new to every page sets. The dry run
+prints `would create C, would roll up R` only for a component over its cap and makes no `gh` call.
+Nothing in this reading contradicts a clause.
 
 ### Mutation probe
 
-One text substitution each in a scratch copy of `specfuse/`, `tests/`, `docs/` and the example file,
-then the four `tests.test_monitor_issue_cap*` modules with `PYTHONDONTWRITEBYTECODE=1`. "Caught" means
-the run exited non-zero. The first group is the clause 7 / pages code, probed new this close; the second
-repeats the earlier close's probes that touch code T04 changed.
+One text substitution each in a scratch copy of `specfuse/`, `tests/`, `docs/` and the example file, then
+the four `tests.test_monitor_issue_cap*` modules with `PYTHONDONTWRITEBYTECODE=1`. "Caught" means the run
+exited non-zero; the unmodified scratch copy exited 0 before and after.
 
 | Substitution | Result |
 |---|---|
-| page fit check always true (no margin) | caught |
-| a held fingerprint re-added to the last page instead of its own | caught |
-| every page edited, not only touched ones | caught |
-| only the first open page read back | caught |
-| a full page never continues on a new page | caught |
-| page header `(page N)` dropped | caught |
-| summary line names only the first page written | caught |
-| default cap 10 changed to 11 | caught |
-| cap check `>=` to `>` | caught |
+| `ROLLUP_BODY_LIMIT = 65536` changed to `70000` | caught (survived in the second close; #3832 fixed by the literal) |
+| lint accepts `0` (`issue_cap < 1` to `< 0`) | caught |
+| lint accepts a boolean | caught |
+| lint finding drops the key name | caught |
+| lint finding drops the component name | caught |
+| lint `FAIL` header changed | caught |
+| lint returns 0 when it has findings | caught |
+| `DEFAULT_ISSUE_CAP` 10 changed to 11 | caught |
 | overflow no longer sets exit 1 | caught |
-| `rolled up` reworded | caught |
-| body limit constant `65536` changed to `70000` | survives, `OK`; the test compares to the imported constant; proof gap (follow-up) |
-| created page's title loses `(page N)` | survives, `OK`; proof gap (follow-up) |
-| `find_rollup_issue` returns a closed summary | survives, `OK`; proof gap, #3828 |
-| a held entry's `last_seen` not moved on edit | survives, `OK`; proof gap, #3829 |
-| table row's first-seen cell emptied | survives, `OK`; proof gap, #3829 |
-| dry run ignores a configured cap | survives, `OK`; proof gap, #3830 |
 
-The earlier close's other substitutions (lint accepting `0`, a boolean or a float, a live run ignoring
-a configured cap, the label dropped, the occurrence count replaced, a summary error not holding the
-watermark, `record_finding` skipping the lookup) were not repeated: the code they touch is unchanged
-since, and the tests still pass unedited.
+The second close's other substitutions (page fit check, held fingerprint placement, pages edited only when
+touched, first page only read back, no continuation page, page header, summary line naming one page, cap
+check `>=` to `>`, `rolled up` reworded, label dropped, occurrence count replaced, a summary error not
+holding the watermark, `record_finding` skipping the lookup) were not repeated: the code they touch is
+unchanged and the tests they hit are unedited. The five proof gaps that survived then survive now, because
+no test that bears on them was added: `find_rollup_issue` returning a closed summary (#3828), a held
+entry's `last_seen` not moving and the first-seen cell emptied (#3829), a dry run ignoring a configured cap
+(#3830), a created page's title losing `(page N)` (#3833). They were not re-run this close.
 
 ## What the loop did NOT verify
 
@@ -139,21 +134,21 @@ since, and the tests still pass unedited.
   body while its title still says page 2. Cosmetic; in the follow-up on page labels.
 - That the "red" half of each "red, then green" criterion held (see Measurements).
 - The full broad tier in this session (see Measurements).
+- The five surviving proof-gap probes in this close (see Mutation probe): their state rests on the second close.
 
 ## Consumer-visible contract changes
 
-All changed or added; one changelog entry each in `changelog.d/`, tracing to
-`FEAT-LOOP-2026-0260`. The first entry says plainly that a run now creates at most 10 new issues per
-component by default.
+All changed or added; one changelog entry each in `changelog.d/`, tracing to `FEAT-LOOP-2026-0260`
+(four fragments, no duplicates; `python3 -m specfuse.loop.changelog_fragments check` exits 0). The first
+entry says plainly that a run now creates at most 10 new issues per component by default. No fragment
+needed an edit in this close: the clause 6 reword changed no consumer-visible behaviour.
 
 1. A run creates at most 10 new issues per component by default; the rest are rolled up (changed;
    #3593).
 2. The `monitoring-finding-rollup` summary issue per component, its further pages once one body is
-   full, and its hold-until-closed rule (added; #3593 and #3827; entry edited this close to describe the
-   pages).
-3. The `rolled up N (summary #M)` text on the component's line, now listing every page written, and
-   exit code 1 on a run that newly rolled up a fingerprint (changed; #3593; entry edited this close
-   for the page list).
+   full, and its hold-until-closed rule (added; #3593 and #3827).
+3. The `rolled up N (summary #M)` text on the component's line, listing every page written, and exit
+   code 1 on a run that newly rolled up a fingerprint (changed; #3593).
 4. The `components[].issue_cap` key, its lint rule, its dry-run line and its documentation (added;
    #3593).
 
@@ -166,8 +161,9 @@ No separate acknowledgment of this final list is recorded.
 
 ## Cost analysis
 
-Actuals are `attempt_outcome.cost_usd` from `events.jsonl` (events 31, 63, 95, 256 for T01 to T04 and
-220 for the first close) and the units' frontmatter `cost_usd`, which agree.
+Actuals are the `cost_usd` in `events.jsonl`'s `task_completed` `attempts_usage` (events 31, 63, 95, 257
+for T01 to T04; 221 and 326 for the first two closes) and the units' frontmatter `cost_usd` and
+`re_arm_history[].prior_cost_usd`, which agree.
 
 | Unit | Planned USD | Actual USD | Attempts |
 |---|---|---|---|
@@ -176,16 +172,18 @@ Actuals are `attempt_outcome.cost_usd` from `events.jsonl` (events 31, 63, 95, 2
 | T03 | 4.00 | 0.23 | 1 |
 | T04 | 4.00 | 0.63 | 1 |
 | G1-CLOSE, first run | 5.00 | 1.32 | 1 |
-| G1-CLOSE, this re-run | (same unit) | not yet recorded | 1 (this one) |
-| **Total** | **25.00** | **3.04 before this re-run** | |
+| G1-CLOSE, second run | (same unit) | 1.07 | 1 |
+| G1-CLOSE, this third run | (same unit) | not yet recorded | 1 (this one) |
+| **Total** | **25.00** | **4.11 before this run** | |
 
 The unit plans add up to 25.00, matching `planned_cost_usd` in `PLAN.md`; the gate budget is 26.00.
-Spend so far is 3.04, 12% of the plan. The re-run's own cost is not in `events.jsonl` at the time of
-writing, so the total after it is unknown; even at the close's full 5.00 again the feature stays
-under both figures. The only off-plan spend is the re-arm itself: T04 and the second close
-(4.00 planned for T04) were added after the first close found #3827, and `PLAN.md` decision 11
-records the operator choosing them. The first broad run failed once, after T03 (`events.jsonl` index
-151), and was fixed outside any unit in `04b8f867`; the two later broad runs (13:50 and 17:06) were `ok`.
+Spend so far is 4.11, 16% of the plan (`cumulative_cost_usd` in the close's frontmatter, 2.38, covers only
+the first two closes, 1.32 + 1.07). This run's own cost is not in `events.jsonl` at the time of writing; even
+at the close's full 5.00 the feature stays under both figures. The off-plan spend is the two re-arms of
+the close: the first for T04 and the pages (#3827, `PLAN.md` decision 11), the second because the judge
+lowered the second close on clause 6's `ERROR:` wording (#3831, #3834), which cost one more close run
+(1.07) and a test-only change outside any unit. The broad runs: 13:32 failed once (below), 13:50 `ok`,
+17:06 `ok`, 17:30 `ok` (events 132, 190, 294, 367).
 
 ### Failure-class breakdown
 
@@ -193,8 +191,10 @@ records the operator choosing them. The first broad run failed once, after T03 (
 |---|---|---|
 | broad-run `tests` and `coverage` | 1 | 13:32 UTC run: `tests` failed (`failures=3`), `coverage` failed with `no_gate_marker`; `human_escalation` `broad_run_gate_failure`, no unit's attempt count charged. Fixed in `04b8f867` (`ROLLUP_LABEL` unregistered in `LABEL_REGISTRY`; packaged `monitoring-schema.md` copy behind the canonical one) |
 | design limit found by the first close | 1 | a summary of several hundred fingerprints cannot fit one issue body (#3827); no unit failed, the clauses held, and the first close filed it as a follow-up; the operator re-armed the gate for T04 |
+| clause wording contradicted by the code's real output | 1 | clause 6 said the linter reports an `ERROR:`; it prints a `FAIL` header (#3831, #3834). The second close read it and recorded it as a wording follow-up; the judge lowered the verdict because a clause the code contradicts is `not_met`. Fixed by rewording the clause and adding `IssueCapLintCliTest`, no production change |
 
 The narrow tier could not see the first class's defects: both live outside the files the units' tests
 cover, which is what the once-per-gate broad run is for. The second class is a gap in the clauses
-themselves, not in a unit: no clause named the body limit until clause 7 did. The driver's staleness
-notice (`driver_restart_required`, after T03 touched `lint_monitoring.py`) did not halt the run.
+themselves, not in a unit: no clause named the body limit until clause 7 did. The third is the same kind of
+gap in a clause's drafting: the clause named a token nobody had checked against the linter's output, and no
+test ran the linter, so the unit tests passed over it until a close read the clause literally.
