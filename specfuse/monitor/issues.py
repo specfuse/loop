@@ -61,6 +61,11 @@ from specfuse.monitor.redaction import redact_artifact
 # own label lets `gh issue list` scope to exactly this lifecycle's issues.
 FINDING_LABEL = "monitoring-finding"
 
+# The per-component summary issue that holds findings rolled up past the
+# issue cap. Its own label keeps it out of the finding lookups, which list by
+# FINDING_LABEL.
+ROLLUP_LABEL = "monitoring-finding-rollup"
+
 # GitHub rejects a label name longer than this (HTTP 422, #3656).
 _LABEL_MAX = 50
 
@@ -482,7 +487,8 @@ def record_finding(
     message_ids: Sequence[str] = (),
     seen: Optional[SeenThisRun] = None,
     ensure_label: Optional[Callable[[str], None]] = None,
-) -> str:
+    allow_create: bool = True,
+) -> Optional[str]:
     """Find-or-create the one issue for `fingerprint` and return its number.
 
     On the first sighting, files a new issue carrying the marker and an
@@ -500,6 +506,9 @@ def record_finding(
     artifact's own) are recorded in the meta's ``messages``. A closed ``dlq``
     issue whose recorded messages already cover every id stays closed with no
     ``gh`` write; an unseen id reopens it with a comment naming that id.
+
+    With ``allow_create=False`` a fingerprint that has no issue makes no ``gh``
+    write and returns ``None``; an existing issue is handled as usual.
     """
     runner = runner if runner is not None else _default_runner
     now = time.time() if now is None else now
@@ -508,6 +517,9 @@ def record_finding(
         ids = tuple(dict.fromkeys(i for i in (*message_ids, artifact.message_id) if i))
 
     existing = find_finding_issue(runner, repo, fingerprint, limit=limit, now=now)
+
+    if existing is None and not allow_create:
+        return None
 
     if existing is None:
         # The first occurrence the rows show, not the harvest time: a cycle can
@@ -693,3 +705,65 @@ def annotate_if_quiet(
         check=True,
     )
     return number
+
+_ROLLUP_MARKER_TEMPLATE = "<!-- specfuse:finding-rollup component={component} -->"
+
+
+def _rollup_marker(component: str) -> str:
+    return _ROLLUP_MARKER_TEMPLATE.format(component=component)
+
+
+def _cell(text: object) -> str:
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def record_rollup(
+    component: str,
+    entries: Sequence[dict],
+    repo: str,
+    *,
+    runner: Optional[Callable] = None,
+    now: Optional[float] = None,
+    ensure_label: Optional[Callable[[str], None]] = None,
+) -> str:
+    """Create the summary issue for `component`'s overflow and return its number.
+
+    Each entry is a dict with ``fingerprint``, ``title``, ``occurrences`` and
+    ``first_seen`` (ISO text or None). The body carries the rollup marker, a
+    machine-readable meta block and a table of the entries.
+    """
+    runner = runner if runner is not None else _default_runner
+    now = time.time() if now is None else now
+    if ensure_label is not None:
+        ensure_label(ROLLUP_LABEL)
+    meta = json.dumps(
+        {e["fingerprint"]: [e["occurrences"], e.get("first_seen"), _iso(now)] for e in entries},
+        sort_keys=True,
+    ).replace("--", "- -")
+    lines = [
+        _rollup_marker(component),
+        f"<!-- specfuse:finding-rollup-meta {meta} -->",
+        "",
+        f"**Component:** {component}",
+        f"**Rolled-up findings:** {len(entries)}",
+        f"**Last updated:** {_iso(now)}",
+        "",
+        "| Fingerprint | Title | Occurrences | First seen | Last seen |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for e in entries:
+        lines.append(
+            f"| {_cell(e['fingerprint'])} | {_cell(e['title'])} | {e['occurrences']} "
+            f"| {_cell(e.get('first_seen') or _iso(now))} | {_iso(now)} |"
+        )
+    result = runner(
+        [
+            "gh", "issue", "create",
+            "--repo", repo,
+            "--title", f"{component}: {len(entries)} more finding(s) past the issue cap",
+            "--body", "\n".join(lines),
+            "--label", ROLLUP_LABEL,
+        ],
+        check=True,
+    )
+    return _extract_issue_number(result.stdout)

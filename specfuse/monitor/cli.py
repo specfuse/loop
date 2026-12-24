@@ -52,11 +52,14 @@ from specfuse.loop.lint_monitoring import CHECK_TYPES, RUNNER_VALUES, validate_m
 from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.fingerprint import fingerprint_artifact
 from specfuse.monitor import issues as _issues
-from specfuse.monitor.issues import SeenThisRun, record_finding
+from specfuse.monitor.issues import SeenThisRun, _render_title, record_finding, record_rollup
 
 __all__ = ("main", "run_cycle", "load_monitoring_config", "MonitorCliError")
 
 DEFAULT_CONFIG_PATH = Path(".specfuse/monitoring.yml")
+#: New issues one component may create per run; the rest roll into a summary.
+DEFAULT_ISSUE_CAP = 10
+
 DEFAULT_WATERMARK_DIR = Path(".specfuse/monitor-watermarks")
 DEFAULT_LOOKBACK = timedelta(hours=24)
 
@@ -636,6 +639,9 @@ def run_cycle(
     checked_components: set = set()
     errored_components: set = set()
     seen_fingerprints: set = set()
+    # Issues created per component across the whole run (the issue cap).
+    created_by_component: dict = {}
+    any_rolled_up = False
 
     for env_name in sorted(selected_envs):
         env_errored = False
@@ -708,6 +714,10 @@ def run_cycle(
                     summary.append(f"  would file: {_describe(artifact)}")
             else:
                 created = updated = throttled = repeats = 0
+                issue_cap = component.get("issue_cap")
+                if not isinstance(issue_cap, int) or isinstance(issue_cap, bool) or issue_cap < 1:
+                    issue_cap = DEFAULT_ISSUE_CAP
+                rollup_entries: list = []
                 message_ids: dict = {}
                 for artifact in findings:
                     if artifact.message_id:
@@ -727,11 +737,13 @@ def run_cycle(
                     # is isolated like a check error (#3478): reported, the
                     # watermark held so the window is retried, other
                     # components still filed.
+                    over_cap = created_by_component.get(component_name, 0) >= issue_cap
                     try:
-                        record_finding(
+                        number = record_finding(
                             fingerprint, artifact, repo, runner=recorder, now=now.timestamp(),
                             message_ids=tuple(message_ids.get(fingerprint, ())),
                             seen=seen_by_fingerprint.get(fingerprint), ensure_label=ensure_label,
+                            allow_create=not over_cap,
                         )
                     except Exception as exc:  # noqa: BLE001 — isolation is the point
                         errored_components.add(component_name)
@@ -755,9 +767,19 @@ def run_cycle(
                             )
                         continue
                     filing_failures.pop(fingerprint, None)
+                    if number is None:
+                        seen_run = seen_by_fingerprint.get(fingerprint)
+                        rollup_entries.append({
+                            "fingerprint": fingerprint,
+                            "title": _render_title(artifact),
+                            "occurrences": seen_run.count if seen_run else 1,
+                            "first_seen": seen_run.first if seen_run else None,
+                        })
+                        continue
                     outcome = _classify(recorder)
                     if outcome == "created":
                         created += 1
+                        created_by_component[component_name] = created_by_component.get(component_name, 0) + 1
                     elif outcome == "updated":
                         updated += 1
                     else:
@@ -766,6 +788,22 @@ def run_cycle(
                     f"{env_name}/{component_name}: {len(findings)} finding(s) — "
                     f"created {created}, updated {updated}, throttled {throttled}"
                 )
+                if rollup_entries:
+                    try:
+                        summary_number = record_rollup(
+                            component_name, rollup_entries, repo, runner=gh_runner,
+                            now=now.timestamp(), ensure_label=ensure_label,
+                        )
+                    except Exception as exc:  # noqa: BLE001 — isolation is the point
+                        env_errored = True
+                        errored_components.add(component_name)
+                        summary.append(
+                            f"{env_name}/{component_name}: summary issue errored — "
+                            f"{type(exc).__name__}: {exc}"
+                        )
+                    else:
+                        any_rolled_up = True
+                        line += f", rolled up {len(rollup_entries)} (summary #{summary_number})"
                 if repeats:
                     line += f", {repeats} repeat(s) of an already-filed fingerprint"
                 summary.append(line)
@@ -816,7 +854,7 @@ def run_cycle(
     for line in summary:
         print(line, file=out)
 
-    return 1 if any_errored else 0
+    return 1 if (any_errored or any_rolled_up) else 0
 
 
 # ---------------------------------------------------------------------------
