@@ -12,9 +12,9 @@ verdict: not_met
 driver_version: 0.37.2
 started_at: 2026-12-24T17:06:50.005618+00:00
 duration_seconds: 183.123
-cost_usd: 0.853963
-input_tokens: 62
-output_tokens: 23873
+cost_usd: 1.066369
+input_tokens: 70
+output_tokens: 25573
 re_arm_count: 1
 re_arm_history:
   -
