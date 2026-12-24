@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0262/T04
 type: implementation
-status: pending
+status: blocked_human
 attempts: 0
 planned_cost_usd: 3.00
 produces:
@@ -9,6 +9,13 @@ produces:
 model: sonnet
 effort: medium
 gate_set: code
+escalation_reason: spinning_signature_repeat
+escalation_failure_class: other
+escalation_failure_signature: "ERROR: test_status_plan_contract (unittest.loader._FailedTest.test_status_plan_contract)"
+duration_seconds: 287.083
+cost_usd: 0.954819
+input_tokens: 54
+output_tokens: 23119
 ---
 
 # T04 — pin today's stop and arm decisions with characterization tests
