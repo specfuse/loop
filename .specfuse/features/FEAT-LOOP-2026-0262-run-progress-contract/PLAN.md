@@ -140,7 +140,26 @@ gates:
         depends_on: [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE]
   - gate: 2
     file: GATE-02.md
-    work_units: []
+    work_units:
+      - id: FEAT-LOOP-2026-0262/T04
+        file: WU-04-pin-stop-and-arm-decisions.md
+        depends_on: []
+      - id: FEAT-LOOP-2026-0262/T05
+        file: WU-05-extract-stop-rules.md
+        depends_on: [FEAT-LOOP-2026-0262/T04]
+      - id: FEAT-LOOP-2026-0262/T06
+        file: WU-06-plan-and-halt-at.md
+        depends_on: [FEAT-LOOP-2026-0262/T05]
+      - id: FEAT-LOOP-2026-0262/T07
+        file: WU-07-eta-and-backtest.md
+        depends_on: [FEAT-LOOP-2026-0262/T06]
+      # --- closing sequence: non-terminal gate ---
+      - id: FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE
+        file: WU-90-gate-2-close-intermediate.md
+        depends_on: [FEAT-LOOP-2026-0262/T04, FEAT-LOOP-2026-0262/T05, FEAT-LOOP-2026-0262/T06, FEAT-LOOP-2026-0262/T07]
+      - id: FEAT-LOOP-2026-0262/G2-PLAN
+        file: WU-91-gate-2-plan-next.md
+        depends_on: [FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE]
   - gate: 3
     file: GATE-03.md
     work_units:
