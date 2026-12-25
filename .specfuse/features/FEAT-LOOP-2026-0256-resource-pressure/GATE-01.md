@@ -1,8 +1,19 @@
 ---
 gate: 1
-status: open
+status: awaiting_review
 feature_oracle: "python3 -m unittest tests.test_resource_pressure -v -b"
 cost_budget_usd: 31.00
+broad_run:
+  tree: 0e76633d208e8be024b11dd4b77f79603c4f6137:12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:5591e372fa48b46bfbfb3739120cff353aedaeed:5b24f1240a63caa5d76c837c291e141d56bc5603:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:b64b5bb7ac8f64a69a48ab9fe13146787dd6587b:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:c5da5172b936da760e581296ec8c480a195d037e:caffe2d63ceacde448842a91bc7a12c206a67523:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:e6dac2a119f8b353af9cc264de20c25e12eeaf22:f8952cb8448e1b69aef85dd38509a0a71d644cf6:fa2f4f88657587b6e3b560977858810846b1d366:fb41a38a6c91d2ed0a88769e82c9015b794e0aff
+  ran_at: 2026-12-25T00:27:54.399215+00:00
+  ok: false
+  failing:
+    - gate: tests
+      failure_class: tests
+      failure_signature: "#207: surefire failures name Class.method, not 'FAIL: test_*' — ... ok"
+    - gate: coverage
+      failure_class: other
+      failure_signature: "no_gate_marker"
 ---
 
 # Gate 1 — the resource-pressure check files OOM, memory and restart findings
