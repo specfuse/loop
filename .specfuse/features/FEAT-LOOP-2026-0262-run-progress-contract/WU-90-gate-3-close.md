@@ -1,13 +1,22 @@
 ---
 id: FEAT-LOOP-2026-0262/G3-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 auto_close_disabled: true
 planned_cost_usd: 5.00
 model: opus
 effort: high
 gate_set: plannext
+judge_edit_acknowledged:
+  paths:
+    - .specfuse/verification.yml
+    - produces_driver_helper
+    - specfuse/loop/agent_policy.py
+    - specfuse/loop/arm_eval.py
+    - specfuse/loop/loop.py
+    - specfuse/loop/stop_rules.py
+  reason: "I am fine with the information provided and the proposed plan"
 ---
 
 # G3-CLOSE — close the feature
