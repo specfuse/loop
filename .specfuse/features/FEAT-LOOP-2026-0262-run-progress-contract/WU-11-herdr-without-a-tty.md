@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T11
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 2
 planned_cost_usd: 2.50
 produces:
   - specfuse/loop/herdr.py
@@ -16,6 +16,12 @@ runs_tests:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-25T01:53:05.152791+00:00
+duration_seconds: 1835.646
+cost_usd: 0.525408
+input_tokens: 14
+output_tokens: 1310
 ---
 
 # T11 — Herdr state when an agent runs the driver: a documented `hc run` command

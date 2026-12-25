@@ -487,11 +487,57 @@ class TestWatchJson(unittest.TestCase):
 
 
 class TestHerdrWithoutTty(unittest.TestCase):
-    """Clause owned by T11."""
+    """T11: a driver with no terminal says so once, and writes nothing else."""
 
-    @unittest.skip("owned by FEAT-LOOP-2026-0262/T11")
-    def test_placeholder(self):
-        pass
+    def setUp(self):
+        from specfuse.loop import herdr
+        self.herdr = herdr
+        herdr.reset()
+        self.addCleanup(herdr.reset)
+
+    @staticmethod
+    def _raise():
+        raise OSError("no tty")
+
+    def _report(self, env, opener=None):
+        err = io.StringIO()
+        with mock.patch.object(sys, "stderr", err):
+            first = self.herdr.report("working", env=env,
+                                      opener=opener or self._raise)
+            second = self.herdr.report("working", env=env,
+                                       opener=opener or self._raise)
+        return first, second, err.getvalue()
+
+    def test_hint_once_when_terminal_id_set(self):
+        first, second, err = self._report({"HC_TERMINAL_ID": "t1"})
+        self.assertFalse(first)
+        self.assertFalse(second)
+        self.assertEqual(err, self.herdr.NO_TTY_HINT + "\n")
+        self.assertEqual(err.count("no terminal"), 1)
+
+    def test_working_tty_no_hint_and_bytes_unchanged(self):
+        sink = []
+
+        class _T(io.StringIO):
+            def close(inner):
+                sink.append(inner.getvalue())
+                super().close()
+
+        first, _second, err = self._report(
+            {"HC_TERMINAL_ID": "t1"}, opener=lambda: _T())
+        self.assertTrue(first)
+        self.assertEqual(err, "")
+        self.assertEqual(sink, [self.herdr.sequence("working")])
+
+    def test_forced_without_terminal_id_no_hint(self):
+        _f, _s, err = self._report({"SPECFUSE_HERDR": "1"})
+        self.assertEqual(err, "")
+
+    def test_other_owner_no_hint(self):
+        other = str(os.getpid() + 1)
+        _f, _s, err = self._report(
+            {"HC_TERMINAL_ID": "t1", "SPECFUSE_HERDR_OWNER": other})
+        self.assertEqual(err, "")
 
 
 if __name__ == "__main__":

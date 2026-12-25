@@ -9,7 +9,6 @@ produces:
   - specfuse/loop/loop.py
   - docs/status-file.md
   - specfuse/loop/data/docs/status-file.md
-  - tests/test_run_progress.py
   - tests/test_progress_push_contract.py
 runs_tests:
   - tests/test_caller_check_ratchet.py
@@ -24,6 +23,9 @@ duration_seconds: 495.987
 cost_usd: 0.559128
 input_tokens: 48
 output_tokens: 15415
+produces_dropped:
+  - path: tests/test_run_progress.py
+    reason: "TestWatchJson lives in tests/test_progress_push_contract.py. The text --watch output is unchanged, so the existing TestWatch cases in test_run_progress.py pass unedited and need no edit."
 ---
 
 # T10 — `specfuse-loop --watch --json`: one JSON line per status change
