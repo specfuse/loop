@@ -1,16 +1,26 @@
 ---
 id: FEAT-LOOP-2026-0256/G1-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 auto_close_disabled: true
+verdict: met
 judge_edit_acknowledged:
   paths:
     - .specfuse/rules/design-for-diagnosis.md
     - .specfuse/verification.yml
     - specfuse/loop/data/rules/design-for-diagnosis.md
   reason: "I am fine with the information provided and the proposed plan"
+model: sonnet
+effort: high
+gate_set: plannext
+driver_version: 0.37.2
+started_at: 2026-12-25T23:44:57.219981+00:00
+duration_seconds: 322.757
+cost_usd: 1.33519
+input_tokens: 110
+output_tokens: 33324
 ---
 
 # G1-CLOSE — terminal close

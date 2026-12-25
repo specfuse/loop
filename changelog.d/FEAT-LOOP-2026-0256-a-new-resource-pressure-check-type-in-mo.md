@@ -1,0 +1,5 @@
+---
+class: added
+trace: FEAT-LOOP-2026-0256
+---
+A new `resource-pressure` check type in `monitoring.yml` (Azure, read from Container Insights in the component's existing workspace, no new credential) turns a container workload that runs out of memory into a finding. Each target is a `{namespace, name}` workload (a Deployment's ReplicaSet pods match). It files three failure classes, each with its own fingerprint (`resource-pressure:{namespace}/{name}`): `oom-killed` (a container last terminated with `OOMKilled` inside `window`), `memory-near-limit` (every working-set sample over `sustain` at or above `memory_ratio` of the memory limit) and `restart-loop` (`max_restarts` restarts inside `window`, or `CrashLoopBackOff`). Four optional keys, set on the check and overridable per target: `window` (default `1h`), `sustain` (default `30m`), `memory_ratio` (default `0.85`, a number in (0, 1]) and `max_restarts` (default `3`, an integer >= 1); `monitor-lint` reports a malformed value naming the key. The check assigns no severity. (#3729)

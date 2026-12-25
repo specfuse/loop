@@ -7,25 +7,41 @@
 ### T01#2
 
 - **criterion:** `DispatchTest`: the monitor CLI resolves `resource-pressure` to `ResourcePressureAdapter` for the
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/artifact.py, specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T01#3
 
 - **criterion:** `OomKilledTest`: rows with `ContainerLastStatus.reason == "OOMKilled"` and `finishedAt` 10 minutes
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/artifact.py, specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T01#4
 
 - **criterion:** `ArtifactShapeTest`: the finding's `failure_class` is `oom-killed`, its signature
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/artifact.py, specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T01#5
 
 - **criterion:** `python3 -m unittest tests.test_resource_pressure -b` passes, and so do, by name:
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure tests.test_app_insights_query_schema_check tests.test_app_insights_workspace_schema tests.test_app_insights_adapters tests.test_monitor_cli tests.test_lint_monitoring tests.test_backlog_stalled_adapter tests.test_heartbeat_adapter -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/artifact.py, specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T02#1
@@ -37,25 +53,41 @@
 ### T02#2
 
 - **criterion:** `MemoryNearLimitTest`: samples at 0.90 × limit for the whole 30 minutes file one
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T02#3
 
 - **criterion:** `RestartLoopTest`: restart count rising 2 → 5 within `window` files one `restart-loop` with the
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T02#4
 
 - **criterion:** `ThresholdOverrideTest`: a check-level `memory_ratio: 0.95` stops the 0.90 case; a target-level
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T02#5
 
 - **criterion:** `python3 -m unittest tests.test_resource_pressure -b` passes, and so do, by name:
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure tests.test_app_insights_query_schema_check tests.test_app_insights_workspace_schema tests.test_app_insights_adapters tests.test_monitor_cli tests.test_lint_monitoring tests.test_backlog_stalled_adapter tests.test_heartbeat_adapter -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T03#1
@@ -67,19 +99,31 @@
 ### T03#2
 
 - **criterion:** A `resource-pressure` check without `targets`, a target without `namespace` or `name`, `window:
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_lint_monitoring_resource_pressure -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, tests/test_lint_monitoring_resource_pressure.py
 
 ### T03#3
 
 - **criterion:** The schema doc (both copies) names `resource-pressure`, the three failure classes and the four
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_monitoring_example tests.test_scaffold_data_in_sync -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, tests/test_lint_monitoring_resource_pressure.py
 
 ### T03#4
 
 - **criterion:** `python3 -m unittest tests.test_lint_monitoring_resource_pressure tests.test_resource_pressure -b`
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_lint_monitoring_resource_pressure tests.test_resource_pressure tests.test_lint_monitoring tests.test_lint_monitoring_heartbeat_keys tests.test_scaffold_data_in_sync -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, tests/test_lint_monitoring_resource_pressure.py
 
 ### T04#1
@@ -91,13 +135,21 @@
 ### T04#2
 
 - **criterion:** Both copies are identical (`tests.test_scaffold_data_in_sync` passes).
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_scaffold_data_in_sync -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** .specfuse/rules/design-for-diagnosis.md, specfuse/loop/data/rules/design-for-diagnosis.md, tests/test_runtime_metrics_rule.py
 
 ### T04#3
 
 - **criterion:** `python3 -m unittest tests.test_runtime_metrics_rule tests.test_scaffold_data_in_sync -b` passes,
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_runtime_metrics_rule tests.test_scaffold_data_in_sync tests.test_heartbeat_emission_contract -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** .specfuse/rules/design-for-diagnosis.md, specfuse/loop/data/rules/design-for-diagnosis.md, tests/test_runtime_metrics_rule.py
 
 ### T06#1
@@ -109,13 +161,21 @@
 ### T06#2
 
 - **criterion:** `DeploymentTargetTest`: with target `{namespace: prod, name: api}`, an OOM row with
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py
 
 ### T06#3
 
 - **criterion:** `python3 -m unittest tests.test_resource_pressure -b` passes, and so do, by name:
-- **state:** `unverified`
+- **oracle:** python3 -m unittest tests.test_resource_pressure tests.test_app_insights_query_schema_check tests.test_app_insights_workspace_schema tests.test_app_insights_adapters tests.test_monitor_cli tests.test_lint_monitoring tests.test_backlog_stalled_adapter tests.test_heartbeat_adapter -b
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `8d39480a`
+- **attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py
 
 ### T05#1

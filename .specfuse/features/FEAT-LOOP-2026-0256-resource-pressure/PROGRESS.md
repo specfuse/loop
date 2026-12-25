@@ -4,3 +4,5 @@
 - **FEAT-LOOP-2026-0256/T03**: monitor-lint now validates resource-pressure keys at check and target level. Schema doc, packaged copy and example updated. Red-first not observed: the lint code and test were written together.
 - **FEAT-LOOP-2026-0256/T04**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0256/T06**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0256/G1-CLOSE**: Wrote the G1 close — RETROSPECTIVE.md with a per-clause test map, measurements, probes, not-verified list and cost analysis, plus FOLLOW-UPS.md, LEARNINGS-pending.md, two changelog fragments citing
+  - note: Operator should read FOLLOW-UPS.md (3 proof gaps) and the clause 6 caveat — T05 evidence is undated and doesn't quote the unittest line.
