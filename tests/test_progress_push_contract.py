@@ -325,12 +325,165 @@ _STATUS_LITERALS = {
 }
 
 
-class TestWatchJson(unittest.TestCase):
-    """Clause owned by T10."""
+class _Out(io.StringIO):
+    def isatty(self):
+        return False
 
-    @unittest.skip("owned by FEAT-LOOP-2026-0262/T10")
-    def test_placeholder(self):
-        pass
+
+def _status(**over):
+    base = {"feature": FID, "wu_id": f"{FID}/T11", "attempt": 1,
+            "phase": "running", "activity": "agent", "gate": None,
+            "gates_running": [], "stop_reason": None,
+            "halt_at": {"gate": 2}, "plan": {"gates": []},
+            "updated_at": "", "elapsed_seconds": 0,
+            "eta": {"mid_seconds": 10}}
+    base.update(over)
+    return base
+
+
+def _now():
+    import datetime as dt
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+class TestWatchJson(unittest.TestCase):
+    """Clause 3 (T10): `--watch --json` prints one JSON line per change."""
+
+    def _watch_during(self, fdir, driver, hb=30.0):
+        """Run `progress.watch(json_lines=True)` in a thread, `driver()` in
+        this one; returns (rc, stdout lines)."""
+        import threading
+        buf = _Out()
+        result = {}
+
+        def target():
+            result["rc"] = progress.watch(fdir, hb, json_lines=True)
+
+        with mock.patch.object(sys, "stdout", buf), \
+                mock.patch.object(progress, "_WATCH_POLL_SECONDS", 0.01):
+            thread = threading.Thread(target=target)
+            thread.start()
+            try:
+                driver()
+            finally:
+                thread.join(timeout=30)
+        self.assertFalse(thread.is_alive())
+        return result["rc"], buf.getvalue().splitlines()
+
+    def test_live_through_a_real_run(self):
+        cwd = os.getcwd()
+        try:
+            with integration_workspace() as root:
+                fdir = write_three_gate_feature(root, "review")
+                os.chdir(root)
+                dispatched = []
+
+                def session(wu, failure_note="", cost_tracking=True):
+                    dispatched.append(wu.wu_id)
+                    write_stub_deliverable(wu)
+                    return "```result\nstatus: complete\n```\n"
+
+                def drive():
+                    quiet = io.StringIO()
+                    with mock.patch.object(loop, "dispatch", session), \
+                            mock.patch.object(
+                                sys, "argv",
+                                ["specfuse-loop", "--no-baseline-probe"]), \
+                            mock.patch.object(
+                                loop, "_reexec_pinned", lambda _a: None), \
+                            mock.patch.object(loop, "auto_sync"), \
+                            contextlib.redirect_stdout(quiet), \
+                            contextlib.redirect_stderr(quiet):
+                        loop.main()
+
+                # The watcher needs the file to exist when it first looks.
+                progress.write_status(fdir, _status(phase="starting"))
+                rc, lines = self._watch_during(fdir, drive)
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(rc, 0)
+        objs = [json.loads(line) for line in lines]
+        for obj in objs:
+            self.assertEqual(set(obj), {"status", "stale", "age_seconds"})
+        seen = []
+        for obj in objs:
+            wu = obj["status"].get("wu_id")
+            if wu and wu in dispatched and wu not in seen:
+                seen.append(wu)
+        self.assertEqual(seen, dispatched)
+        self.assertTrue(dispatched)
+        self.assertEqual(objs[-1]["status"]["phase"], "stopped")
+        self.assertTrue(objs[-1]["status"]["stop_reason"])
+
+    def test_no_line_per_beat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+
+            def drive():
+                import time
+                time.sleep(0.1)
+                for i in range(10):
+                    progress.write_status(fdir, _status(
+                        updated_at=_now(), elapsed_seconds=i + 1,
+                        eta={"mid_seconds": 10 - i}))
+                    time.sleep(0.05)
+                progress.write_status(fdir, _status(
+                    updated_at=_now(), halt_at={"gate": 3}))
+                time.sleep(0.1)
+                progress.write_status(fdir, _status(
+                    phase="stopped", updated_at=_now(), halt_at={"gate": 3},
+                    stop_reason="gate_end"))
+
+            (fdir / "work").mkdir()
+            progress.write_status(fdir, _status(updated_at=_now()))
+            rc, lines = self._watch_during(fdir, drive)
+        self.assertEqual(rc, 0)
+        halts = [json.loads(ln)["status"]["halt_at"]["gate"] for ln in lines]
+        # first status, halt_at change (positive control), stopped
+        self.assertEqual(halts, [2, 3, 3])
+        self.assertEqual(len(lines), 3)
+
+    def test_stale_then_fresh(self):
+        import datetime as dt
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            (fdir / "work").mkdir()
+            old = (dt.datetime.now(dt.timezone.utc)
+                   - dt.timedelta(seconds=100)).isoformat()
+            progress.write_status(fdir, _status(updated_at=old))
+
+            def drive():
+                time.sleep(0.2)
+                progress.write_status(fdir, _status(updated_at=_now()))
+                time.sleep(0.2)
+                progress.write_status(fdir, _status(
+                    phase="stopped", updated_at=_now(), stop_reason="x"))
+
+            rc, lines = self._watch_during(fdir, drive, hb=1.0)
+        self.assertEqual(rc, 0)
+        objs = [json.loads(ln) for ln in lines]
+        self.assertEqual([o["stale"] for o in objs], [True, False, False])
+        self.assertGreater(objs[0]["age_seconds"], 3)
+
+    def test_no_status_file_exits_1_with_empty_stdout(self):
+        buf, err = _Out(), io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(sys, "stdout", buf), \
+                mock.patch.object(sys, "stderr", err):
+            rc = progress.watch(Path(tmp), 30.0, json_lines=True)
+        self.assertEqual(rc, 1)
+        self.assertEqual(buf.getvalue(), "")
+        self.assertIn("No status file", err.getvalue())
+
+    def test_json_without_watch_exits_2(self):
+        err = io.StringIO()
+        with mock.patch.object(sys, "argv", ["specfuse-loop", "--json"]), \
+                mock.patch.object(sys, "stderr", err), \
+                self.assertRaises(SystemExit) as ctx:
+            loop.main()
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("--watch", err.getvalue())
 
 
 class TestHerdrWithoutTty(unittest.TestCase):

@@ -887,6 +887,9 @@ def _write_stop_reason(stop: _Stop, reason: str) -> None:
 # A watcher is stale after this many heartbeat intervals without a rewrite.
 _STALE_INTERVALS = 3
 _WATCH_POLL_SECONDS = 1.0
+# `end_run` writes `stopped`; `notify_stop` adds `stop_reason` a moment later.
+# `--watch --json` waits this long for it, so the last line carries the reason.
+_WATCH_REASON_GRACE_SECONDS = 5.0
 
 
 def _read_status(path: Path) -> "dict | None":
@@ -923,8 +926,58 @@ def _watch_line(status: dict, stale_age: "float | None") -> str:
     return _plain(line)
 
 
-def watch(feature_dir: Path, heartbeat_seconds: float) -> int:
+# A change in any of these prints a `--watch --json` line. `updated_at`,
+# `elapsed_seconds` and `eta` move on every beat and are left out on purpose.
+_JSON_WATCH_KEYS = ("wu_id", "attempt", "phase", "activity", "gate",
+                    "gates_running", "stop_reason", "halt_at", "plan")
+
+
+def _watch_json_line(status: dict, stale: bool, age: "float | None") -> str:
+    return json.dumps({"status": status, "stale": stale, "age_seconds": age},
+                      separators=(",", ":"), ensure_ascii=False)
+
+
+def _watch_json(path: Path, heartbeat_seconds: float) -> int:
+    """`watch` with `json_lines`: one compact JSON object per status change."""
+    out = sys.stdout
+    shown = None
+    stopped_since = None
+    try:
+        while True:
+            status = _read_status(path)
+            if status is None:
+                if not path.is_file():
+                    print(f"No status file at {path}. `specfuse-loop` writes "
+                          f"it while it runs this feature.", file=sys.stderr)
+                    return 1
+                time.sleep(_WATCH_POLL_SECONDS)
+                continue
+            stopped = status.get("phase") == PHASE_STOPPED
+            age = _age_seconds(status)
+            stale = bool(not stopped and age is not None
+                         and age > _STALE_INTERVALS * heartbeat_seconds)
+            key = (tuple(status.get(k) for k in _JSON_WATCH_KEYS), stale)
+            if key != shown:
+                out.write(_watch_json_line(status, stale, age) + "\n")
+                out.flush()
+                shown = key
+            if stopped:
+                if stopped_since is None:
+                    stopped_since = time.monotonic()
+                if (status.get("stop_reason") is not None
+                        or time.monotonic() - stopped_since
+                        >= _WATCH_REASON_GRACE_SECONDS):
+                    return 0
+            time.sleep(_WATCH_POLL_SECONDS)
+    except KeyboardInterrupt:
+        return 130
+
+
+def watch(feature_dir: Path, heartbeat_seconds: float,
+          json_lines: bool = False) -> int:
     """Follow the status file of *feature_dir* until its phase is `stopped`.
+
+    With *json_lines*, print one JSON line per change (see `_watch_json`).
 
     On a terminal one line is redrawn in place. Otherwise a line is printed
     when the unit, attempt, phase or gate changes, and once each time the file
@@ -932,6 +985,8 @@ def watch(feature_dir: Path, heartbeat_seconds: float) -> int:
     130 on Ctrl-C.
     """
     path = status_path(feature_dir)
+    if json_lines:
+        return _watch_json(path, heartbeat_seconds)
     out = sys.stdout
     tty = out.isatty()
     shown = None

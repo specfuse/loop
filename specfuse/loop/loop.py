@@ -17437,6 +17437,11 @@ def main() -> int:
                     help="Follow a running driver's progress from a second "
                     "terminal, for --feature or the single active feature. "
                     "Reads the status file only; runs and writes nothing.")
+    ap.add_argument("--json", action="store_true",
+                    help="With --watch: print one compact JSON line "
+                    "({status, stale, age_seconds}) per status change "
+                    "instead of text. Exits 0 after the line whose phase "
+                    "is stopped.")
     ap.add_argument("--show-narrow", metavar="WU_ID",
                     help="Print the command each narrow-tier gate declaring "
                     "narrow_command would run for this work unit on the current "
@@ -17479,6 +17484,8 @@ def main() -> int:
                     "refuses on a verdict retired by FEAT-2026-0085 and names "
                     "the migration note.")
     args = ap.parse_args()
+    if args.json and not args.watch:
+        ap.error("--json is only valid with --watch")
     if not FEATURES_DIR.exists():
         sys.exit(f"No {FEATURES_DIR}. Run from your repo root.")
 
@@ -17490,7 +17497,8 @@ def main() -> int:
     if args.watch:
         return _progress.watch(
             find_feature(args.feature),
-            resolve_heartbeat_seconds(load_verification()))
+            resolve_heartbeat_seconds(load_verification()),
+            json_lines=args.json)
 
     # Build-pin re-entry (FEAT-2026-0109/T08): after argparse (so `--help`
     # and a bad flag exit here, in-process, without ever touching a pin) and

@@ -89,6 +89,30 @@ inside it half the time, below it a quarter of the time and above it a quarter.
 something that has no duration to estimate. `specfuse-loop --watch` shows it as
 `~42m (28m–60m) to gate 2`.
 
+## `--watch --json`
+
+`specfuse-loop --watch --json` follows the file for a reader with no terminal (a script, an agent's
+shell tool, a CI step). It reads the file only, takes no lock and writes nothing. `--json` without
+`--watch` exits 2.
+
+Each stdout line is one compact UTF-8 JSON object, newline-terminated, with no ANSI codes:
+
+```json
+{"status": {"...": "STATUS.json as read"}, "stale": false, "age_seconds": 3.2}
+```
+
+- `status`: the file's object, unchanged. No key is added to it.
+- `stale`: `true` when the file has not been rewritten for more than three heartbeat intervals.
+- `age_seconds`: seconds since `updated_at`, or `null` when it cannot be read.
+
+A line is printed for the first readable status, then whenever `wu_id`, `attempt`, `phase`,
+`activity`, `gate`, `gates_running`, `stop_reason`, `halt_at` or `plan` changes, and when the file
+goes stale or stops being stale. `updated_at`, `elapsed_seconds` and `eta` move on every beat and
+print nothing on their own. It never redraws, on a terminal or off one.
+
+Exit codes: 0 after the line whose `phase` is `stopped`; 1 when there is no status file (the message
+is on stderr, stdout is empty); 2 for `--json` without `--watch`; 130 on Ctrl-C.
+
 ## Events as they happen
 
 A coordinator that should hear about a run while it runs, instead of polling this file, sets

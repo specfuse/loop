@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T10
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 2
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/progress.py
@@ -18,6 +18,12 @@ runs_tests:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-25T01:44:48.211451+00:00
+duration_seconds: 495.987
+cost_usd: 0.559128
+input_tokens: 48
+output_tokens: 15415
 ---
 
 # T10 — `specfuse-loop --watch --json`: one JSON line per status change
