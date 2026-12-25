@@ -46,3 +46,19 @@ the adapter's own filtering.
 
 **Re-run condition:** a test with a target named `api.v2` and a ReplicaSet controller `apixv2-5c4b3a2d1`
 expects no finding.
+
+### T05#1
+
+Clause 6 (live parse) is not demonstrably true on this tree. T05 criterion 1 requires `evidence` to record that the `resource-pressure` query ran without error, with the class not skipped, and with the date. T05's `evidence` reads only "Operation ran successfully with my az account". It has no date. It does not say that `TestBuiltInQueriesRunAgainstLiveWorkspace` ran and was not skipped. It does not mention the `resource-pressure` query. I could not run the live check myself, because no Log Analytics workspace or `SPECFUSE_LIVE_TESTS` environment is available to me. The opt-in class is skipped here, so the live parse is unproven.
+
+The offline oracles all pass: 217 tests in the narrow module list, OK with 1 skip, the skip being the live class. The lint, rule, schema-sync and monitoring-example modules also pass, 152 tests OK.
+
+- command: `python3 -m unittest tests.test_resource_pressure tests.test_app_insights_query_schema_check tests.test_app_insights_workspace_schema tests.test_app_insights_adapters tests.test_monitor_cli tests.test_lint_monitoring tests.test_backlog_stalled_adapter tests.test_heartbeat_adapter -b`
+- exit: 0 (`Ran 217 tests`, `OK (skipped=1)`; the skip is the live class)
+
+### T05#2
+
+Not evaluable. Its precondition (a recorded T05 failure) is not shown, and no reliable T05 evidence exists to show the query passed.
+
+- command: `grep -n -A12 "T05\|evidence" .specfuse/features/FEAT-LOOP-2026-0256-resource-pressure/WU-05-live-query-parse.md`
+- exit: 0
