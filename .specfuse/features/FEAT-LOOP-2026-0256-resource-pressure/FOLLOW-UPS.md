@@ -10,6 +10,8 @@ behaving as the clause says (`GATE-01.md`, "How a mutation probe counts").
 
 ### The schema doc's class names and four keys are not asserted (clause 5)
 
+**Tracked as #3843.**
+
 **Criterion (clause 5, verbatim):** "`docs/concepts/monitoring-schema.md` (and its packaged copy) documents
 the check".
 
@@ -24,6 +26,8 @@ fails when any is removed.
 
 ### The lint's boolean refusal is not asserted (clause 5)
 
+**Tracked as #3844.**
+
 **Criterion (clause 5, verbatim):** "a `memory_ratio` that is not a number in (0, 1], and a `max_restarts`
 that is not an integer ≥ 1".
 
@@ -35,6 +39,8 @@ left `tests.test_lint_monitoring_resource_pressure` green: `ResourcePressureLint
 naming the key each.
 
 ### The in-process controller match does not test metacharacter escaping (clause 1)
+
+**Tracked as #3845.**
 
 **Criterion (clause 1, verbatim):** "`api` does not match `api-worker-<hash>` or another namespace".
 
@@ -49,6 +55,8 @@ expects no finding.
 
 ### T05#1
 
+**Tracked as #3846.**
+
 Clause 6 (live parse) is not demonstrably true on this tree. T05 criterion 1 requires `evidence` to record that the `resource-pressure` query ran without error, with the class not skipped, and with the date. T05's `evidence` reads only "Operation ran successfully with my az account". It has no date. It does not say that `TestBuiltInQueriesRunAgainstLiveWorkspace` ran and was not skipped. It does not mention the `resource-pressure` query. I could not run the live check myself, because no Log Analytics workspace or `SPECFUSE_LIVE_TESTS` environment is available to me. The opt-in class is skipped here, so the live parse is unproven.
 
 The offline oracles all pass: 217 tests in the narrow module list, OK with 1 skip, the skip being the live class. The lint, rule, schema-sync and monitoring-example modules also pass, 152 tests OK.
@@ -57,6 +65,8 @@ The offline oracles all pass: 217 tests in the narrow module list, OK with 1 ski
 - exit: 0 (`Ran 217 tests`, `OK (skipped=1)`; the skip is the live class)
 
 ### T05#2
+
+**Tracked as #3847.**
 
 Not evaluable. Its precondition (a recorded T05 failure) is not shown, and no reliable T05 evidence exists to show the query passed.
 
