@@ -1,10 +1,16 @@
 ---
 id: FEAT-LOOP-2026-0256/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
+judge_edit_acknowledged:
+  paths:
+    - .specfuse/rules/design-for-diagnosis.md
+    - .specfuse/verification.yml
+    - specfuse/loop/data/rules/design-for-diagnosis.md
+  reason: "I am fine with the information provided and the proposed plan"
 ---
 
 # G1-CLOSE — terminal close
