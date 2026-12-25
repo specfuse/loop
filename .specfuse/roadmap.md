@@ -142,6 +142,9 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0261) |
 | FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | planned | — | [→ detail](#feat-loop-2026-0262) |
 | FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | planned | — | [→ detail](#feat-loop-2026-0263) |
+| FEAT-LOOP-2026-0264 | `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it | planned | — | [→ detail](#feat-loop-2026-0264) |
+| FEAT-LOOP-2026-0265 | Arming warns when a gate's `feature_oracle` cannot pass after its first unit | planned | — | [→ detail](#feat-loop-2026-0265) |
+| FEAT-LOOP-2026-0266 | A re-close at an unchanged code tree reuses the broad run and the full-suite result | planned | — | [→ detail](#feat-loop-2026-0266) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -990,6 +993,39 @@ Sequenced after FEAT-LOOP-2026-0256, whose Container Insights queries it reuses.
 **Goal.** A unit declares what it waits on, for example `waits: {not_before: <ISO time>, check: <command>, every: <minutes>}`. The driver parks it as `waiting` (not `blocked_human`), re-runs `check` on its own or waits out `not_before`, and continues when the check passes. STATUS.json and the events say what it waits on and until when. Nothing that decides a gate, arm or close treats a `waiting` unit as a human block or as done, and lint validates `waits:`. A unit like the infra example splits into a human "release" unit and an automatic "soak, collect the evidence" unit. Settle in drafting how a run that only has waiting units left behaves: it exits and a later run resumes, or it sleeps until the earliest `not_before`/`every` tick, and how this interacts with the run-level budgets. Herdr's stopgap until then is front matter `waiting:` and `wait_until:` read only by Herdr; checked 2026-12-19: `lint_plan` output is identical with and without those keys, and the driver's `read_frontmatter` / `write_frontmatter_field` read them and keep them when it rewrites `status` and `attempts`.
 
 **Benefits.** Coordinators stop reporting a person as needed when nobody is. A soak or a scheduled check no longer needs a human to come back and re-arm the unit when the world is ready. The evidence of the wait (what was checked, when, and with what result) lands in the event log instead of in someone's memory.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0264"></a>
+## FEAT-LOOP-2026-0264 — `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it
+
+**Why.** Re-arming a work unit is a hand edit of frontmatter guided by `/unblock-wu`'s prose: `status`, `attempts: 0`, `re_arm_count`, a six-field `re_arm_history` entry, the gate's `awaiting_review` back to `open`, and for a close, clearing `verdict:`. Each step is a chance to get it wrong, and the skill itself missed the last one (#3826, fixed in the driver's re-arm fold). Observed 2026-12-25 on a consumer: a hand re-arm kept a judge-lowered verdict and cost an hour and a third close; a second hand edit matched `status: done` inside `re_arm_history` (`prior_status: done`) and only an assertion stopped it corrupting the history. The v0.38.0 dogfood re-armed by hand about eight times. Tracks #3837.
+
+**Goal.** `specfuse rearm <WU-ID> --reason "<operator's words>"` refuses an empty reason, a `type: human` unit, and a spinning-escalated unit without `--reproduced`/`--override` (the rules the skill already states); writes status, attempts, `re_arm_count` and the history entry in one frontmatter write; clears `verdict:` on close units; reopens the gate if it is `awaiting_review`; lints the feature and prints the resume command. `/unblock-wu` calls it instead of describing the edit. Settle in drafting whether the `--unsandboxed --rationale` path and the `type: human` `--done --evidence` path belong in the same command.
+
+**Benefits.** The re-arm rules live in tested code, not in prose an agent re-implements each time. A re-arm can no longer leave a stale verdict, a malformed history entry or a gate stuck in `awaiting_review`. The operator's reason is still the operator's: the command records it and never drafts it.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0265"></a>
+## FEAT-LOOP-2026-0265 — Arming warns when a gate's `feature_oracle` cannot pass after its first unit
+
+**Why.** The driver runs a gate's `feature_oracle` after every attempt, so the oracle must be passable after each unit, not only at the close. Planning discipline says so, but nothing checks it, and the author finds out when a correct first unit fails. Observed twice: on a consumer 2026-12-25 (four functional cases only T03 and T04 could turn green failed T01's attempt 1), and in this repo's FEAT-LOOP-2026-0262 gate 2 (the oracle imported a module only T06 created, and T04 spun twice). Tracks #3839.
+
+**Goal.** At arming (`/arm-gate`, or `specfuse lint --arming-run`), map each case the oracle runs red-first to the unit whose `produces:` names its file. Warn, or with a flag refuse, when a red case belongs to a unit later than the first ready unit in the gate graph, listing the cases and the fix (a skipped skeleton created by the first unit, the pattern FEAT-LOOP-2026-0262 used). Candidate for the #209 family of draft- and arm-time checks.
+
+**Benefits.** A first unit no longer fails on an oracle it could never satisfy. The lesson becomes a check, and a wasted attempt plus an operator round-trip per occurrence goes away.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0266"></a>
+## FEAT-LOOP-2026-0266 — A re-close at an unchanged code tree reuses the broad run and the full-suite result
+
+**Why.** Every close attempt re-runs the gate's broad tier and the close's own full-suite run, even when the only change since the last attempt is under `.specfuse/` (a re-arm, a verdict clear, a FOLLOW-UPS write). For a long suite that is the dominant cost of a re-close. Observed 2026-12-25 on a consumer whose functional suite takes 56 to 80 minutes: three closes of one feature, only the first after a code change, about 3 hours of suite time. In this repo each re-close re-ran a 25-minute suite. Tracks #3840.
+
+**Goal.** Key broad-run and close full-suite results by the tree SHA of the code excluding `.specfuse/`. On a re-close at the same key the driver skips the broad run (`broad_run_reused`, naming the event it reuses), and the close is told the prior full-suite result and may cite it instead of re-running. Any code change invalidates the key. The judge keeps its own right to reproduce; this only spares the redundant suite. Settle in drafting what counts as code (the `.specfuse/verification.yml` gate set itself must invalidate the key) and how the reuse is shown in the event trail and the judge bundle.
+
+**Benefits.** A re-close after a bookkeeping-only change costs minutes, not a full suite. Consumers with long suites stop paying hours per re-close, and the evidence trail still says which run proved the tree.
 
 **Status: planned.**
 
