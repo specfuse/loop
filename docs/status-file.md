@@ -56,7 +56,7 @@ predicted.
   can never finish: it is `blocked_human`, or depends on one), `gate_end` (every unit of the
   gate is done), `done` (the terminal gate ends, or every gate has passed).
 - `unit`: the unit the run stops before, for `human`, `budget` and `blocked`; otherwise null.
-- `units_left`: units this run still dispatches before the stop.
+- `units_left`: units still to finish before the stop, including any running now.
 - `arms_next`: for `gate_end` only. `false` when `autonomy_default` is not `auto`; under
   `auto`, whether the arm predicate would arm the next gate, or null when that gate's drafts do
   not exist yet (plan-next writes them at the gate end). Null for every other kind.

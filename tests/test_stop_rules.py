@@ -381,5 +381,69 @@ class TestNextStop(unittest.TestCase):
         self.assertEqual(stop.kind, sr.STOP_FEATURE_COMPLETE)
 
 
+
+class TestNextStopWithRunningUnits(unittest.TestCase):
+    """T08: `next_stop` (the report's composer) treats an `in_progress` unit
+    as dispatched and passing; the driver's own view does not move."""
+
+    TWO = [g(1), g(2)]
+    REVIEW = {"autonomy_default": "review"}
+
+    def test_running_unit_is_counted_and_passes(self):
+        units = {1: [u("T01", "done"), u("T02", "in_progress", deps=["T01"]),
+                     u("T03", deps=["T02"])],
+                 2: [u("T11", "draft")]}
+        stop = sr.next_stop(self.TWO, units, self.REVIEW, arm_payload=CLEAN)
+        self.assertEqual(
+            (stop.kind, stop.gate, stop.arms_next, stop.needs_person),
+            (sr.STOP_GATE_END, 1, False, True))
+        self.assertEqual(stop.extra["dispatched"], ("T02", "T03"))
+
+    def test_running_unit_does_not_hide_a_real_block(self):
+        units = {1: [u("T01", "in_progress"),
+                     u("T02", "blocked_human", deps=["T01"])]}
+        stop = sr.next_stop(self.TWO, units, self.REVIEW, arm_payload=CLEAN)
+        self.assertEqual((stop.kind, stop.wu_ids),
+                         (sr.STOP_BLOCKED, ("T02",)))
+        self.assertEqual(stop.extra["dispatched"], ("T01",))
+
+    def test_parallel_batch_of_running_units(self):
+        units = {1: [u("T01", "in_progress"), u("T02", "in_progress"),
+                     u("T03", deps=["T01", "T02"])],
+                 2: [u("T11", "draft")]}
+        stop = sr.next_stop(self.TWO, units, self.REVIEW, arm_payload=CLEAN)
+        self.assertEqual((stop.kind, stop.gate), (sr.STOP_GATE_END, 1))
+        self.assertEqual(set(stop.extra["dispatched"][:2]), {"T01", "T02"})
+        self.assertEqual(len(stop.extra["dispatched"]), 3)
+
+    def test_only_running_units_left(self):
+        units = {1: [u("T01", "in_progress"), u("T02", "in_progress")],
+                 2: [u("T11", "draft")]}
+        stop = sr.next_stop(self.TWO, units, self.REVIEW, arm_payload=CLEAN)
+        self.assertEqual(stop.kind, sr.STOP_GATE_END)
+        self.assertEqual(set(stop.extra["dispatched"]), {"T01", "T02"})
+
+    def test_running_unit_skips_the_budget_brake_it_already_passed(self):
+        units = {1: [u("T01", "in_progress"), u("T02", deps=["T01"])]}
+        stop = sr.next_stop(self.TWO, units, self.REVIEW, arm_payload=CLEAN,
+                            budget_usd=1.0, spent_usd=2.0)
+        self.assertEqual((stop.kind, stop.wu_ids), (sr.STOP_BUDGET, ("T02",)))
+        self.assertEqual(stop.extra["dispatched"], ("T01",))
+
+    def test_does_not_mutate_running_inputs(self):
+        units = {1: [u("T01", "in_progress")]}
+        sr.next_stop([g(1)], units, {})
+        self.assertEqual(units[1][0]["status"], "in_progress")
+
+    def test_driver_view_still_excludes_running_units(self):
+        self.assertNotIn("in_progress", sr.DISPATCHABLE)
+        units = [u("T01", "in_progress"), u("T02", deps=["T01"])]
+        self.assertEqual(sr.ready_units(units, set()), [])
+        stop = sr.blocked_stop(units, set(), gate_number=1)
+        self.assertIsNotNone(stop)
+        self.assertEqual((stop.kind, stop.wu_ids),
+                         (sr.STOP_BLOCKED, ("T01", "T02")))
+
+
 if __name__ == "__main__":
     unittest.main()

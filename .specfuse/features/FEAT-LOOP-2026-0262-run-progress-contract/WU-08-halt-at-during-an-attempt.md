@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T08
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 produces:
   - specfuse/loop/stop_rules.py
@@ -18,6 +18,12 @@ runs_tests:
 model: opus
 effort: high
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-25T01:25:25.618059+00:00
+duration_seconds: 293.615
+cost_usd: 1.007601
+input_tokens: 34
+output_tokens: 10411
 ---
 
 # T08 — `halt_at` and `eta` stay right while a unit runs

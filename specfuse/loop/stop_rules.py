@@ -53,6 +53,7 @@ DONE = "done"
 ABANDONED = "abandoned"
 DRAFT = "draft"
 BLOCKED_HUMAN = "blocked_human"
+IN_PROGRESS = "in_progress"
 PASSED = "passed"
 AWAITING_REVIEW = "awaiting_review"
 HUMAN_WU_TYPE = "human"
@@ -314,6 +315,19 @@ def next_stop(
     def _as_of_now(u):
         return {"id": _unit_id(u), "status": status[_unit_id(u)],
                 "type": _unit_type(u), "depends_on": _unit_deps(u)}
+
+    # A unit `in_progress` is running now (T08): the walk counts it as
+    # dispatched and passing. Its dependencies were met and P3/P4 were checked
+    # when the driver dispatched it, so no pre-dispatch rule applies to it
+    # again. Only this walk does so: `ready_units` and `blocked_stop` keep
+    # excluding it (the driver's dispatch loop reads them), and an
+    # `in_progress` unit at run start is the driver-restart halt, which this
+    # function does not predict.
+    for u in units:
+        if status[_unit_id(u)] == IN_PROGRESS:
+            status[_unit_id(u)] = DONE
+            done.add(_unit_id(u))
+            dispatched.append(_unit_id(u))
 
     while True:
         pending = ready_units([_as_of_now(u) for u in units], done)
