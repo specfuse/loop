@@ -88,3 +88,63 @@ inside it half the time, below it a quarter of the time and above it a quarter.
 `halt_at.kind` is `arm`, `human`, `budget` or `blocked`: the stop then waits on a person or on
 something that has no duration to estimate. `specfuse-loop --watch` shows it as
 `~42m (28m–60m) to gate 2`.
+
+## Events as they happen
+
+A coordinator that should hear about a run while it runs, instead of polling this file, sets
+`escalation.event_command` in `.specfuse/agent-policy.yml`:
+
+```yaml
+escalation:
+  event_command: "notify-coordinator --source specfuse"
+```
+
+The command is split into an argument list and never run through a shell (no pipes, `;` or
+`$VAR` expansion; for anything that needs them, name a script). The event's name is appended
+as its last argument. It runs on:
+
+| Event | When |
+| --- | --- |
+| `unit_started` | Attempt 1 of a unit begins. |
+| `retry` | Attempt 2 or later of a unit begins. |
+| `unit_completed` | A unit's outcome is `done`. |
+| `unit_blocked` | A unit stops for a person: its status is written `blocked_human`, or a `human_escalation` names it. Sent once per attempt. |
+| `gate_reached` | The gate's status is written at its end (after `plan` and `halt_at` follow it). |
+| `stop` | The run ends. |
+
+Its environment carries (an absent value is the empty string):
+
+| Variable | Value |
+| --- | --- |
+| `SPECFUSE_EVENT` | The event, as above. |
+| `SPECFUSE_FEATURE` | Feature ID. |
+| `SPECFUSE_RUN_ID` | This file's `run_id`. |
+| `SPECFUSE_WORK_UNIT` | The unit the event is about; empty for `gate_reached`. |
+| `SPECFUSE_ATTEMPT` | The unit's current attempt. |
+| `SPECFUSE_GATE` | The gate the unit belongs to, or the gate reached. |
+| `SPECFUSE_STATUS_FILE` | Absolute path of this file, to read the whole status. |
+| `SPECFUSE_HALT_GATE`, `SPECFUSE_HALT_KIND`, `SPECFUSE_UNITS_LEFT` | `halt_at`'s `gate`, `kind` and `units_left` at that moment. |
+| `SPECFUSE_NEEDS_PERSON` | `halt_at.needs_person`: `true`, `false`, or empty for null. |
+| `SPECFUSE_MESSAGE` | One plain line in words. |
+| `SPECFUSE_STOP_REASON` | On `stop` only: `halted`, `awaiting_review`, `complete`, `error` or `stopped`, the same value as `stop_reason`. |
+
+`SPECFUSE_HALT_*` is what the run **predicts**: it is copied from `halt_at`, never worked out
+again. `SPECFUSE_STOP_REASON` is what **happened**, including the stops `halt_at` does not
+predict (an escalation, a failing broad run, an error).
+
+Guarantees:
+
+- **It never fails, slows or changes a run.** The driver only queues the event. One
+  background worker runs one command at a time, with stdin, stdout and stderr closed, and
+  kills it after 10 seconds. A failure, a missing program or a timeout is logged as a warning
+  (the exception type or exit code only) and changes neither the exit code nor
+  `events.jsonl`. Nothing is written to `events.jsonl` or to this file.
+- **Bursts coalesce.** While a command runs, a queued event of the same type for the same
+  unit is replaced by the newer one. `unit_blocked`, `gate_reached` and `stop` are never
+  dropped; past 64 queued events the oldest other one is dropped and the count logged.
+- **`stop` is delivered before the process exits**: the driver waits at most 11 seconds per
+  event still queued, and never more than 20 seconds in all.
+
+`escalation.notify_command` and the chat webhook keep their meaning: they run once, at the
+stop only. A project that sets both `notify_command` and `event_command` gets the stop from
+each.

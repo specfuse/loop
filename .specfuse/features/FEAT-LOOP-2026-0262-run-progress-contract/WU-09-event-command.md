@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T09
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 produces:
   - specfuse/loop/progress_events.py
@@ -33,6 +33,12 @@ runs_tests:
 model: opus
 effort: high
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-25T01:30:19.815871+00:00
+duration_seconds: 867.705
+cost_usd: 3.48221
+input_tokens: 110
+output_tokens: 53411
 ---
 
 # T09 — `escalation.event_command`: a coordinator hears about a run as it happens

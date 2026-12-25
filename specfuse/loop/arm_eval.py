@@ -189,6 +189,8 @@ NON_JUDGE_MODULES = {
     "policy_proposals.py": "drafts policy changes for a human to accept",
     "policy_review.py": "presents proposals; the human decides",
     "progress.py": "reports progress; changes no verdict",
+    "progress_events.py": "runs the project's event command; no verdict "
+        "reads it",
     "promotion.py": "records which triaged feature issues became roadmap rows "
         "and reports the backlog awaiting a decision; a human-facing count, "
         "read by no gate, merge, arm or close verdict. Distinct from "

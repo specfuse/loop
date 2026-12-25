@@ -76,6 +76,7 @@ _ESCALATION_KNOWN_KEYS = frozenset(_REQUIRED_ESCALATION_FIELDS) | {
     "provider",
     "silence_hours",
     "notify_command",
+    "event_command",
 }
 
 # An environment-variable-NAME reference, not a secret value — same shape
@@ -1115,13 +1116,14 @@ def _check_escalation(escalation: object) -> list[str]:
             f"environment-variable NAME, not a value (got {webhook_env!r})"
         )
 
-    if "notify_command" in escalation:
-        notify_command = escalation["notify_command"]
-        if not isinstance(notify_command, str):
-            findings.append(
-                f"ERROR: 'escalation.notify_command' must be a string "
-                f"(got {notify_command!r})"
-            )
+    for command_key in ("notify_command", "event_command"):
+        if command_key in escalation:
+            command = escalation[command_key]
+            if not isinstance(command, str):
+                findings.append(
+                    f"ERROR: 'escalation.{command_key}' must be a string "
+                    f"(got {command!r})"
+                )
 
     if "provider" in escalation:
         provider = escalation["provider"]

@@ -2253,6 +2253,11 @@ class Backend:
         setattr(wu, "status" if key == "status" else key, value)  # keep memory in sync
         if key == "status":
             _progress.refresh_outlook()  # `plan`/`halt_at` follow the outcome
+            if value in ("blocked_human", "blocked"):
+                # `escalation.event_command` (FEAT-LOOP-2026-0262/T09): the
+                # status-write site of `unit_blocked`, after the refresh so
+                # it carries the new `halt_at`.
+                _progress.report_event("unit_blocked", wu.wu_id)
 
     def set_gate(self, gate: GateNode, status: str) -> None:
         # Materialize the gate file if missing — PLAN.md may reference a gate
@@ -2421,6 +2426,17 @@ def flush_events(events_path: Path, events: list) -> None:
     with events_path.open("a") as fh:
         for evt in events:
             fh.write(json.dumps(_redact_home_paths(evt)) + "\n")
+    # The escalation site of `unit_blocked` (FEAT-LOOP-2026-0262/T09): a
+    # `human_escalation` that names a unit, by correlation id or, at the
+    # feature level, by `next_wu_id`. Sent once per attempt, so a unit whose
+    # status write already sent it is not reported twice.
+    for evt in events:
+        if isinstance(evt, dict) and evt.get("event_type") == "human_escalation":
+            unit = str(evt.get("correlation_id") or "")
+            if "/" not in unit:
+                unit = str((evt.get("payload") or {}).get("next_wu_id") or "")
+            if unit:
+                _progress.report_event("unit_blocked", unit)
 
 
 # --------------------------------------------------------------------------- #
@@ -16276,6 +16292,7 @@ def run(
                         done_ids.add(wu.wu_id)
                         dispatch_order.append(wu.wu_id)
                         flush_events(events_path, wu_events)
+                        _progress.report_event("unit_completed", wu.wu_id)
                         # Post-dispatch budget breach check (#T03, #2174): the
                         # pre-dispatch brake above only ever sees spend
                         # BEFORE the next WU it would halt in front of, so a
@@ -16819,6 +16836,9 @@ def run(
                     }))
 
         backend.set_gate(gate, "awaiting_review")
+        # After the gate write and its outlook refresh (set_gate), so the
+        # event carries the `halt_at` the status file now holds (T09).
+        _progress.report_event("gate_reached", gate=gate.number)
         # on_gate_passed fires here: WUs all done, gate now awaiting human review
         backend.on_gate_passed(feature_id, gate.number)
         arm_event = build_arm_predicate_event(feature_dir, feature_id, gate.number)

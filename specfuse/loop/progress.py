@@ -42,6 +42,12 @@ driver's own stop sites call; this module only reads that decision and shapes
 it, it decides nothing. The driver passes the inputs through `begin_run`'s
 `outlook`.
 
+`escalation.event_command` (FEAT-LOOP-2026-0262/T09) hears about the run as
+it happens: `begin_attempt` (unit_started, retry), `report_event` (called by the
+driver for unit_completed, unit_blocked, gate_reached) and `notify_stop` (stop)
+hand `progress_events` the run's identity and its current `halt_at`; that
+module queues the command and returns at once.
+
 Reports only; no merge, arm or close verdict reads anything written here.
 """
 
@@ -63,6 +69,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import agent_policy, eta as eta_mod, herdr, notify, stop_rules
+from . import progress_events
 
 logger = logging.getLogger(__name__)
 
@@ -123,12 +130,19 @@ class _Run:
     eta_fixed: "dict | None" = None
     eta_repo: "list[float] | None" = None
     run_started: "dt.datetime | None" = None
+    # `escalation.event_command`, read once in `begin_run`, and the units a
+    # `unit_blocked` was already sent for since their attempt began.
+    event_command: "str | None" = None
+    blocked_sent: "set[str]" = field(default_factory=set)
 
 
 _run: "_Run | None" = None
 # Identity of the latest run that reached `begin_run`, for its stop write.
 _identity: "dict | None" = None
 _heartbeat: "tuple[threading.Thread, threading.Event] | None" = None
+# What the latest run that reached `begin_run` knew when it ended, for the
+# `stop` event: its `halt_at` (the value its status file carries) and its unit.
+_ended: "dict | None" = None
 # The heartbeat, the driver and parallel gate threads rewrite the status file
 # through the same temporary name, and gate threads append to `events.jsonl`.
 # Reentrant: a gate change holds it across its own status and event writes.
@@ -374,6 +388,7 @@ def begin_run(
         "heartbeat_seconds": heartbeat_seconds, "branch": branch,
         "repo_root": repo_root, "run_id": _run.run_id,
     }
+    _run.event_command = _policy_command("event_command")
     herdr.report(herdr.WORKING)
     if heartbeat_seconds:
         _ensure_beat(heartbeat_seconds)
@@ -397,10 +412,12 @@ def set_activity(activity: str) -> "str | None":
 def end_run(stop_reason: "str | None" = None) -> None:
     """Mark the run stopped. A run that never reached a unit writes the status
     file too, so a reader never sees an earlier run's live phase."""
-    global _run
+    global _run, _ended
     if _run is None:
         return
     _end_beat()
+    _ended = {"halt_at": _run.halt_at, "wu_id": _run.wu_id,
+              "attempt": _run.attempt}
     _run.phase = PHASE_STOPPED
     _clear_gates(_run)
     _rewrite_status(stop_reason)
@@ -418,6 +435,59 @@ def begin_attempt(wu_id: str, attempt: int, max_attempts: int) -> None:
     _run.files_touched = []
     _restart_clock(_run)
     _rewrite_status()
+    _run.blocked_sent.discard(wu_id)
+    _emit("unit_started" if attempt <= 1 else "retry", wu_id,
+          f"{wu_id} attempt {attempt}/{max_attempts} started")
+
+
+def _gate_of(run: _Run, wu_id: "str | None") -> "int | None":
+    """The gate whose units list *wu_id* in `plan`, else the entered gate."""
+    plan = run.plan or {}
+    for gate in plan.get("gates", ()):
+        if any(u.get("id") == wu_id for u in gate.get("units", ())):
+            return gate.get("gate")
+    return plan.get("gate", run.entered_gate)
+
+
+def _emit(event: str, wu_id: "str | None", message: str,
+          gate: "int | None" = None) -> None:
+    """Queue *event* for `escalation.event_command` with the run's identity
+    and its current `halt_at`. Never raises."""
+    run = _run
+    if run is None or not run.event_command:
+        return
+    try:
+        progress_events.emit(
+            event, command=run.event_command, feature=run.feature,
+            run_id=run.run_id, work_unit=wu_id,
+            attempt=run.attempt if wu_id and wu_id == run.wu_id else None,
+            gate=gate if gate is not None else _gate_of(run, wu_id),
+            status_file=str(status_path(run.feature_dir).absolute()),
+            halt_at=run.halt_at, message=message)
+    except Exception as exc:  # noqa: BLE001 — reporting never fails a run
+        logger.warning("event %s not sent: %s", event, type(exc).__name__)
+
+
+def report_event(event: str, wu_id: "str | None" = None,
+                 gate: "int | None" = None) -> None:
+    """The driver reached *event* (`unit_completed`, `unit_blocked`,
+    `gate_reached`). A unit's `unit_blocked` is sent once per attempt: its
+    status write and its escalation both name it."""
+    run = _run
+    if run is None or not run.event_command:
+        return
+    if event == "unit_blocked":
+        if not wu_id or wu_id in run.blocked_sent:
+            return
+        run.blocked_sent.add(wu_id)
+        message = f"{wu_id} blocked: needs a person"
+    elif event == "unit_completed":
+        message = f"{wu_id} completed"
+    elif event == "gate_reached":
+        message = f"gate {gate} reached"
+    else:
+        message = event
+    _emit(event, wu_id, message, gate)
 
 
 def _ensure_beat(interval_seconds: float) -> None:
@@ -598,8 +668,9 @@ def remember_run(
     into whatever folder that is -- every test run wrote one into the loop
     checkout's own `.specfuse/` that way.
     """
-    global _stop, _identity
+    global _stop, _identity, _ended
     _identity = None
+    _ended = None
     _stop = _Stop(feature, Path(feature_dir).absolute(),
                   Path(events_path).absolute(),
                   dt.datetime.now(dt.timezone.utc), load_graph)
@@ -685,6 +756,20 @@ def _stop_work_unit(events: "list[dict]") -> str:
     return ""
 
 
+def _policy_command(key: str) -> "str | None":
+    """`escalation.<key>` from the agent policy, when set to a non-empty
+    string. A missing or unreadable policy gives None."""
+    try:
+        policy = agent_policy.load_policy(None)
+    except Exception:  # noqa: BLE001 — reporting never fails a run
+        return None
+    escalation = policy.get("escalation") if isinstance(policy, dict) else None
+    command = (escalation.get(key) if isinstance(escalation, dict) else None)
+    if not isinstance(command, str) or not command.strip():
+        return None
+    return command
+
+
 def _run_notify_command(env: "dict[str, str]") -> None:
     """Run `escalation.notify_command`, when set, as an argument list."""
     try:
@@ -736,6 +821,8 @@ def notify_stop(*, raised: bool, feature_arg: "str | None" = None) -> None:
         return
     # Local and instant: before the webhook, which may take its whole timeout.
     herdr.report_stop(reason)
+    # Queued before the webhook so it runs beside it; drained last.
+    _emit_stop(stop, reason, feature, unit, message)
     try:
         notify.post_notification(message)
     except Exception as exc:  # noqa: BLE001
@@ -749,6 +836,31 @@ def notify_stop(*, raised: bool, feature_arg: "str | None" = None) -> None:
         })
     except Exception as exc:  # noqa: BLE001
         logger.warning("notify_command failed: %s", type(exc).__name__)
+    progress_events.drain(2 * progress_events.EVENT_TIMEOUT_SECONDS)
+
+
+def _emit_stop(stop: "_Stop | None", reason: str, feature: str, unit: str,
+               message: str) -> None:
+    """Queue `stop` for `escalation.event_command`. `halt_at` is the one this
+    run's status file carries; `stop_reason` is what happened. Never raises."""
+    try:
+        command = _policy_command("event_command")
+        if command is None:
+            return
+        ended = _ended if _identity is not None else None
+        ended = ended or {}
+        progress_events.emit(
+            "stop", command=command, feature=feature,
+            run_id=(_identity or {}).get("run_id"), work_unit=unit,
+            attempt=(ended.get("attempt")
+                     if unit and unit == ended.get("wu_id") else None),
+            gate=None,
+            status_file=(str(status_path(stop.feature_dir))
+                         if stop is not None else None),
+            halt_at=ended.get("halt_at"), message=message,
+            stop_reason=reason)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("stop event not sent: %s", type(exc).__name__)
 
 
 def _write_stop_reason(stop: _Stop, reason: str) -> None:
