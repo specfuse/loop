@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/T12
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.50
 produces:
   - tests/test_parallel_dispatch_oracle.py
@@ -13,6 +13,12 @@ runs_tests:
 model: sonnet
 effort: medium
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-25T02:23:41.538869+00:00
+duration_seconds: 1216.159
+cost_usd: 0.517447
+input_tokens: 56
+output_tokens: 13840
 ---
 
 # T12 — measure what this feature adds to a batch's bookkeeping; close the doc's reverse direction

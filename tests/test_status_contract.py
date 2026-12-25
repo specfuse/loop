@@ -16,6 +16,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -108,6 +109,49 @@ class TestDocumentedKeys(unittest.TestCase):
             self.assertTrue(
                 any(key in status for status in self.writes), key)
             self.assertIn(key, documented_keys())
+
+    def test_batch_sessions_and_stop_reason_are_documented(self):
+        # FEAT-LOOP-2026-0262/T12: the reverse direction for the keys a
+        # parallel batch and a stop write.
+        for key in ("batch_sessions", "stop_reason"):
+            self.assertIn(key, documented_keys())
+
+    def _observed_batch_statuses(self) -> list:
+        from tests import test_parallel_dispatch_oracle as oracle
+        oracle.OBSERVED_STATUSES = []
+        result = unittest.TestResult()
+        unittest.defaultTestLoader.loadTestsFromName(
+            "tests.test_parallel_dispatch_oracle.TestObservable.test_clause"
+        ).run(result)
+        self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+        return list(oracle.OBSERVED_STATUSES)
+
+    def test_every_key_of_a_batch_status_is_documented(self):
+        statuses = self._observed_batch_statuses()
+        self.assertTrue(any("batch_sessions" in s for s in statuses))
+        self.assertEqual(undocumented(statuses), set())
+
+    def test_a_status_read_after_the_stop_has_a_documented_stop_reason(self):
+        final = self._observed_batch_statuses()[-1]
+        text = DOC.read_text(encoding="utf-8")
+        [line] = [ln for ln in text.splitlines()
+                  if ln.startswith("| `SPECFUSE_STOP_REASON`")]
+        listed = set(re.findall(r"`([a-z_]+)`", line.split("|")[2]))
+        self.assertIsNotNone(final.get("stop_reason"))
+        self.assertIn(final["stop_reason"], listed)
+
+    def test_positive_control_removed_doc_key_fails_the_batch_check(self):
+        statuses = self._observed_batch_statuses()
+        trimmed = [{k: v for k, v in s.items() if k != "batch_sessions"}
+                   for s in statuses]
+        fixture = DOC.read_text(encoding="utf-8").replace(
+            "| `batch_sessions` |", "| `batch_sessions_x` |")
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "status-file.md"
+            copy.write_text(fixture, encoding="utf-8")
+            with mock.patch.object(sys.modules[__name__], "DOC", copy):
+                self.assertEqual(undocumented(statuses), {"batch_sessions"})
+                self.assertEqual(undocumented(trimmed), set())
 
     def test_schema_version_is_an_integer_on_every_write(self):
         for status in self.writes:

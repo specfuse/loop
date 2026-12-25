@@ -8,7 +8,6 @@ produces:
   - specfuse/loop/herdr.py
   - docs/concepts/running-under-herdr.md
   - specfuse/loop/data/docs/concepts/running-under-herdr.md
-  - tests/test_herdr.py
   - tests/test_progress_push_contract.py
 runs_tests:
   - tests/test_run_progress.py
@@ -22,6 +21,9 @@ duration_seconds: 1835.646
 cost_usd: 0.525408
 input_tokens: 14
 output_tokens: 1310
+produces_dropped:
+  - path: tests/test_herdr.py
+    reason: "New hint tests live in tests/test_progress_push_contract.py::TestHerdrWithoutTty (spec's acceptance 1). Acceptance 3 requires test_herdr.py's existing tests pass unedited, and they do, so no edit is needed."
 ---
 
 # T11 — Herdr state when an agent runs the driver: a documented `hc run` command
