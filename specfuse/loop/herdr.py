@@ -38,7 +38,9 @@ a script that runs the driver would wait forever.
 
 Where it writes. To the controlling terminal (``/dev/tty``), never to stdout:
 the driver's stdout is plain lines with no ANSI (see `progress`), and it is
-often piped to a file. With no controlling terminal nothing is written.
+often piped to a file. With no controlling terminal nothing is written; when
+reporting is on because ``HC_TERMINAL_ID`` is set, one line on stderr says so
+and points to ``hc run`` (docs/concepts/running-under-herdr.md).
 
 Reports only: never raises, never changes how a run goes or ends, and no gate,
 arm, close or merge verdict reads anything written here.
@@ -47,6 +49,7 @@ arm, close or merge verdict reads anything written here.
 from __future__ import annotations
 
 import os
+import sys
 import threading
 from typing import Callable, Mapping, TextIO
 
@@ -71,6 +74,13 @@ _lock = threading.Lock()
 _last: "str | None" = None
 # The state the last stop reported, while it can still be held.
 _stopped: "str | None" = None
+# True once the no-terminal hint was written in this process.
+_hinted = False
+
+NO_TTY_HINT = (
+    "specfuse-loop: Herdr cannot show this run's state: no terminal. "
+    'Run it under "hc run" (docs/concepts/running-under-herdr.md).'
+)
 
 
 def enabled(env: "Mapping[str, str] | None" = None) -> bool:
@@ -85,6 +95,29 @@ def enabled(env: "Mapping[str, str] | None" = None) -> bool:
     if switch in ("1", "true", "yes", "on"):
         return True
     return bool(env.get(ENV_TERMINAL, "").strip())
+
+
+def _hint_no_tty(env: "Mapping[str, str] | None") -> None:
+    """Say once per process that Herdr reporting is on but there is no terminal.
+
+    Only when reporting is on because ``HC_TERMINAL_ID`` is set, not when
+    ``SPECFUSE_HERDR=1`` forced it. Never raises.
+    """
+    global _hinted
+    try:
+        e = os.environ if env is None else env
+        if e.get(ENV_SWITCH, "").strip().lower() in ("1", "true", "yes", "on"):
+            return
+        if not e.get(ENV_TERMINAL, "").strip():
+            return
+        # Called from `report` with `_lock` held, so no lock here.
+        if _hinted:
+            return
+        _hinted = True
+        sys.stderr.write(NO_TTY_HINT + "\n")
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001, S110 — a hint never fails a run
+        pass
 
 
 def sequence(state: str, app: str = APP) -> str:
@@ -120,7 +153,12 @@ def report(
         with _lock:
             if state == _last:
                 return False
-            with opener() as tty:
+            try:
+                tty = opener()
+            except OSError:
+                _hint_no_tty(env)
+                return False
+            with tty:
                 tty.write(text)
                 tty.flush()
             _last = state
@@ -191,7 +229,8 @@ def hold(*, writer: "Callable[[], TextIO]" = _open_tty,
 
 def reset() -> None:
     """Forget the last reported and stopped states (for tests)."""
-    global _last, _stopped
+    global _last, _stopped, _hinted
     with _lock:
         _last = None
         _stopped = None
+        _hinted = False

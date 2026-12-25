@@ -76,6 +76,7 @@ _EXPECTED_SPECFUSE_TREE = {
     "docs/getting-started.md",
     "docs/methodology.md",
     "docs/skills.md",
+    "docs/status-file.md",
     "workflows/specfuse-monitor.yml",
 }
 

@@ -136,3 +136,9 @@ escalation:
   # that needs them, name a script. 30 s timeout; a failure is only logged.
   # Desktop notifier example:
   #   notify_command: "terminal-notifier -title specfuse -message 'run stopped'"
+  # OPTIONAL str — run on each run event as it happens (unit_started, retry,
+  # unit_completed, unit_blocked, gate_reached, stop), with the event appended as
+  # the last argument and SPECFUSE_* (run id, unit, halt_at, ...) in its
+  # environment. Same argument-list rules as notify_command; 10 s timeout; it
+  # never fails or slows a run. See docs/status-file.md, "Events as they happen".
+  #   event_command: "notify-coordinator --source specfuse"

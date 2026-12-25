@@ -492,6 +492,21 @@ class TestWatch(unittest.TestCase):
         self.assertNotIn("\r", out)
         self.assertNotIn("\x1b", out)
 
+    def test_line_shows_eta_when_status_has_one(self):
+        eta = {"mid_seconds": 2520, "lo_seconds": 1680, "hi_seconds": 3600,
+               "to": "gate 2", "basis": "feature", "samples": 9}
+        rc, out, _ = self._watch([
+            _status(eta=eta),
+            _status(phase="stopped"),
+        ])
+        self.assertEqual(rc, 0)
+        self.assertIn("~42m (28m\u201360m) to gate 2", out.splitlines()[0])
+
+    def test_line_has_no_eta_when_null(self):
+        rc, out, _ = self._watch([_status(eta=None), _status(phase="stopped")])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("~", out.splitlines()[0])
+
     def test_prints_only_on_unit_attempt_phase_or_gate_change(self):
         rc, out, _ = self._watch([
             _status(),

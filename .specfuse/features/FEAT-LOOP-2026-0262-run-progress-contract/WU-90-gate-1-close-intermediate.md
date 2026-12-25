@@ -1,13 +1,19 @@
 ---
 id: FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE
 type: close-intermediate
-status: pending
-attempts: 0
+status: done
+attempts: 1
 auto_close_disabled: true
 planned_cost_usd: 4.50
 model: opus
 effort: high
 gate_set: plannext
+driver_version: 0.37.2
+started_at: 2026-12-24T20:31:40.629234+00:00
+duration_seconds: 648.03
+cost_usd: 2.855533
+input_tokens: 80
+output_tokens: 37360
 ---
 
 # G1-CLOSE-INTERMEDIATE — close gate 1

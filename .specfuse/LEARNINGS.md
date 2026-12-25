@@ -4663,3 +4663,85 @@ compaction counterpart — it merges duplicates, retires superseded entries into
   `_DRIVER_EVENT_TYPES_CACHE` empty, dropping every driver event type from the enum. Copy the
   pinning from `tests/test_event_gate_full_envelope.py` when writing the test, not after the broad
   run fails.
+
+- [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE] **A unit that packages a new doc, or adds a key to
+  a driver file that a test compares byte for byte, must name the tests that pin the old shape.**
+  T01 added `docs/status-file.md` to `scripts/sync-scaffold-docs.txt` and new keys to STATUS.json.
+  Every unit passed its narrow tier. The broad run then failed four tests no unit selected: the
+  expected scaffold trees in `tests/test_scaffold_init.py`, `tests/test_scaffold_resources.py` and
+  `tests/test_init_integration.py`, and the serial status-file byte oracle in
+  `tests/test_parallel_dispatch_oracle.py`. That cost a broad run of 18 minutes and a trip to a
+  person. Extends [FEAT-LOOP-2026-0224/G1-CLOSE] (seeds) and [FEAT-LOOP-2026-0250/T04] (edited
+  docs): when a plan adds a packaged file, list those three tree tests in the unit's `runs_tests:`;
+  when it adds a key to a driver-written file, grep `tests/` for the file's name and list each hit.
+
+- [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE] **A unit's escalation trigger must tell it to block
+  with a fenced ```` ```result ```` block (`status: blocked`), never plain prose.** T03 stopped,
+  correctly, on its trigger (the plan's time source was wrong) but wrote the block as plain text.
+  The driver could not read it, recorded `no_deliverable_files` twice, and escalated
+  `deterministic_refusal_repeat`: two attempts spent on a block it never saw. When drafting an
+  escalation trigger, end it with "report the block as a fenced `result` block".
+
+- [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE] **When a plan fixes an identifier's format and also
+  requires it to be unique, check that the format is unique under the oracle's own conditions.**
+  Gate 1 specified `run_id` as `<feature>@<UTC start to the second>-<pid>` and "different for two
+  runs"; the oracle starts two runs in one process, where that format can repeat within a second.
+  T01 silently added microseconds, against the gate's "no reading chosen silently" rule. Either
+  state that the ID is opaque and leave the format to the unit, or pick a format that holds in a
+  single-process test.
+
+- [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE] **A clause that asserts behaviour "while X runs,
+  driven through `loop.run()`" must name the test fixture that reaches X.** Gate 1's heartbeat
+  clause asked for STATUS.json read live during a broad run, a judge and a batch wait inside
+  `run()`. T02's fixture reached none of them, so it tested the helper directly plus an AST check of
+  the call sites. Meanwhile T03 used `tests.test_judge_close_path.JudgeClosePathCase`, which does
+  reach a broad run and a judge inside `run()`. Name such a fixture in the unit, or accept a
+  helper-plus-wiring proof explicitly in the clause.
+
+- [FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE] **Every module a gate's `feature_oracle` names
+  must exist from the gate's first unit on, as a skipped placeholder if a later unit fills it.**
+  The driver runs the `feature_oracle` as part of every attempt's exit check, not only at the
+  close. Gate 2's oracle named `tests.test_status_plan_contract`, which the plan had T06 create;
+  T04's first two attempts each died on `ModuleNotFoundError`, the driver escalated
+  `spinning_signature_repeat` ($0.95, plus a 20-minute baseline probe between them), and the
+  operator moved the skeleton into T04. When drafting a gate whose oracle is "red until the last
+  unit", give the first unit the job of creating each named module with `unittest.skip` naming
+  its owner.
+
+- [FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE] **A report that predicts the driver's next stop
+  must treat a unit that is running as one that will pass.** `halt_at` asks
+  `stop_rules.next_stop` about the tree as it is on disk, and the driver writes
+  `status: in_progress` to a unit's front matter at dispatch, which refreshes the report. The
+  stop rules count only `pending`/`ready` as dispatchable, so for the whole of every attempt
+  `halt_at` read `kind: blocked`, `needs_person: true`, `eta: null`, naming the running unit.
+  The oracle read STATUS.json only before the first dispatch and after the run, and missed it;
+  the close saw it in its own live STATUS.json. Any oracle for a status report should sample
+  at least one write taken while an attempt runs.
+
+- [FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE] **The registry rule of [FEAT-LOOP-2026-0247/G1-CLOSE]
+  recurred: a plan that creates a module under `specfuse/loop/` puts its classification in that
+  unit's criteria, or the broad run finds it.** T05 created `stop_rules.py` and T07 `eta.py`;
+  neither unit classified them in `arm_eval.py`'s `JUDGE_MODULES`/`NON_JUDGE_MODULES`, and T06's
+  `progress_outlook_inputs` had no caller outside `tests/` that the caller ratchet could see.
+  Every narrow tier was green; the broad run failed `test_judge_path_registry` and
+  `test_caller_check_ratchet` after 29 minutes and a person fixed both. The lesson existed in
+  LEARNINGS and the planner did not apply it: list `tests.test_judge_path_registry` and
+  `tests.test_caller_check_ratchet` in `runs_tests:` of any unit that adds a module or a public
+  driver function.
+
+- [FEAT-LOOP-2026-0262/G3-CLOSE] **A test file a unit's criteria require to "pass unedited"
+  belongs in `runs_tests:`, never in `produces:`.** `produces:` makes the driver refuse any
+  attempt whose diff leaves a listed path untouched (`produces_not_in_diff`). Gate 3 put
+  `tests/test_run_progress.py` in T10's `produces:` and `tests/test_herdr.py` in T11's while
+  both units' criteria said those files' existing tests must pass unedited; each first attempt
+  correctly left the file alone and was refused ($0.81 together, and T11's ran 28 minutes), and
+  each second attempt dropped the path with a reason. Gate 2's T07 was refused on the same file
+  for the same listing. "Name the tests that pin the old shape" means run them, not produce them.
+
+- [FEAT-LOOP-2026-0262/G3-CLOSE] **A criterion whose evidence is "the result block's `notes`
+  says …" is checked by no guard; put durable evidence in an artifact the unit produces.** The
+  driver accepts a passing attempt whatever its result block's `notes` holds. Gate 2's T04 and
+  gate 3's T12 were both asked to record a measurement in `notes` (T12: a five-run table and
+  the branch its rule took); both passed with no `notes`, and each close had to re-measure from
+  scratch. Ask for the numbers in a test docstring, a fixture or a file under the feature
+  folder, where a reviewer and the close can read them.

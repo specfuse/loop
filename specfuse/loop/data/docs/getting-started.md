@@ -242,6 +242,13 @@ escalation:
   notify_command: "terminal-notifier -title specfuse -message 'run stopped'"
 ```
 
+To hear about a run while it runs (each unit started, retried, completed or
+blocked, each gate reached, and the stop), set `event_command` beside it. It works
+the same way, with the event's name as its last argument and the run's
+`halt_at` in its environment; see "Events as they happen" in
+[`status-file.md`](status-file.md). A project that sets both gets the stop from
+each.
+
 A failed notification is logged and does not change the exit code. `--dry-run`
 and `--watch` send nothing. The reason is also written to the status file's
 `stop_reason`.

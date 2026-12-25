@@ -5,8 +5,9 @@ slug: run-progress-contract
 branch: feat/FEAT-LOOP-2026-0262-run-progress-contract
 roadmap_goal: A coordinator (Herdr, the orchestrator, a CI dashboard, a chat bot) can tell from documented, versioned files whether a loop run is alive, what it has left, where it will next need a person, and roughly when, and hears about retries, gates and blocks as they happen, without re-implementing any of the driver's rules.
 autonomy_default: review
-status: planned
-planned_cost_usd: 25.00
+status: done
+planned_cost_usd: 70.00
+github_issue: 3836
 ---
 
 # Plan: A run's progress is a documented contract coordinators can read
@@ -76,7 +77,8 @@ rest; 5–8 are those recommendations, applied.
 5. **`run_id` is a new, opaque STATUS.json field** *(recommendation applied).* No run-level
    correlation exists today: events carry the feature or unit ID, and
    `.specfuse/rules/correlation-ids.md` defines features and tasks only, so the earlier
-   recommendation ("reuse the run's existing correlation") had nothing to reuse. `run_id` is `<feature_id>@<run start, UTC, YYYYMMDDTHHMMSSZ>-<pid>`, fixed for the
+   recommendation ("reuse the run's existing correlation") had nothing to reuse. `run_id` is opaque; currently `<feature_id>@<run start, UTC, with microseconds>-<pid>` (amended
+   at the gate 2 review, 2026-12-24: seconds alone repeat when two runs start in one second), fixed for the
    whole run, documented as opaque, and not added to events in this feature (an event field
    on every line is a shared-contract change for the hubs).
 6. **New states go in an `activity` field, not new `phase` values** *(recommendation
@@ -139,13 +141,48 @@ gates:
         depends_on: [FEAT-LOOP-2026-0262/G1-CLOSE-INTERMEDIATE]
   - gate: 2
     file: GATE-02.md
-    work_units: []
+    work_units:
+      - id: FEAT-LOOP-2026-0262/T04
+        file: WU-04-pin-stop-and-arm-decisions.md
+        depends_on: []
+      - id: FEAT-LOOP-2026-0262/T05
+        file: WU-05-extract-stop-rules.md
+        depends_on: [FEAT-LOOP-2026-0262/T04]
+      - id: FEAT-LOOP-2026-0262/T06
+        file: WU-06-plan-and-halt-at.md
+        depends_on: [FEAT-LOOP-2026-0262/T05]
+      - id: FEAT-LOOP-2026-0262/T07
+        file: WU-07-eta-and-backtest.md
+        depends_on: [FEAT-LOOP-2026-0262/T06]
+      # --- closing sequence: non-terminal gate ---
+      - id: FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE
+        file: WU-90-gate-2-close-intermediate.md
+        depends_on: [FEAT-LOOP-2026-0262/T04, FEAT-LOOP-2026-0262/T05, FEAT-LOOP-2026-0262/T06, FEAT-LOOP-2026-0262/T07]
+      - id: FEAT-LOOP-2026-0262/G2-PLAN
+        file: WU-91-gate-2-plan-next.md
+        depends_on: [FEAT-LOOP-2026-0262/G2-CLOSE-INTERMEDIATE]
   - gate: 3
     file: GATE-03.md
     work_units:
+      - id: FEAT-LOOP-2026-0262/T08
+        file: WU-08-halt-at-during-an-attempt.md
+        depends_on: []
+      - id: FEAT-LOOP-2026-0262/T09
+        file: WU-09-event-command.md
+        depends_on: [FEAT-LOOP-2026-0262/T08]
+      - id: FEAT-LOOP-2026-0262/T10
+        file: WU-10-watch-json.md
+        depends_on: [FEAT-LOOP-2026-0262/T09]
+      - id: FEAT-LOOP-2026-0262/T11
+        file: WU-11-herdr-without-a-tty.md
+        depends_on: [FEAT-LOOP-2026-0262/T10]
+      - id: FEAT-LOOP-2026-0262/T12
+        file: WU-12-batch-bookkeeping-and-doc-keys.md
+        depends_on: [FEAT-LOOP-2026-0262/T11]
+      # --- closing sequence: terminal gate ---
       - id: FEAT-LOOP-2026-0262/G3-CLOSE
         file: WU-90-gate-3-close.md
-        depends_on: []
+        depends_on: [FEAT-LOOP-2026-0262/T08, FEAT-LOOP-2026-0262/T09, FEAT-LOOP-2026-0262/T10, FEAT-LOOP-2026-0262/T11, FEAT-LOOP-2026-0262/T12]
 ```
 
 ## Post-merge checklist
@@ -157,6 +194,11 @@ gates:
   reader can drop its own copy of the stop rules and its own estimator for new loops.
 - Run a real feature with a broad run of several minutes and confirm STATUS.json's
   `updated_at` keeps moving while `activity` is `broad_run`.
+- After gate 3 merges, tell the hub that `escalation.event_command`, `--watch --json` and the
+  documented `hc run` command have landed, and that `halt_at.units_left` counts a unit running
+  now; send it the outcome of checks H1 and H2 (`GATE-03.md`), or ask it to run them.
+- Re-run `python3 scripts/eta_backtest.py` once the `wall_seconds` section has 30 or more
+  points, and decide whether `wall_seconds` should feed the ETA (gate 2 open question 1).
 
 ## Notes
 
@@ -179,6 +221,12 @@ gates:
   coalesced); `specfuse-loop --watch --json`, one JSON line per status change; Herdr state
   without a TTY through `hc run` (decision 4). **Uncertain:** relaunch versus documented
   command, and whether the parent tab rolls up a sub-terminal's blocked state.
+  *Drafted by `G2-PLAN` (2026-12-24)* as T08–T12: T08 fixes `halt_at`/`eta` during an attempt
+  (gate 2 Finding 1) inside `stop_rules.next_stop` only; T09 is `escalation.event_command`
+  (not `progress.event_command`: a new top-level policy key needs a skill owner, see
+  `GATE-03-REVIEW.md`); T10 `--watch --json`; T11 documents the `hc run` command and does not
+  relaunch (reasons in T11), with checks H1 (roll-up) and H2 (after exit) left to the
+  operator; T12 measures gate 2 Finding 5 and closes open question 5.
 - LEARNINGS `[FEAT-LOOP-2026-0250/T04]`: a unit that edits `docs/*.md` refreshes its packaged
   copy under `specfuse/loop/data/docs/` in the same unit (`scripts/sync-scaffold.sh`).
 - LEARNINGS `[FEAT-LOOP-2026-0251/T04]`: a unit that adds driver output runs every test module

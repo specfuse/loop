@@ -277,6 +277,26 @@ class TestValidateAgentPolicy(unittest.TestCase):
         config = VALID_CONFIG.replace("  provider: none\n", "")
         self.assertEqual(validate_agent_policy(_write(config)), [])
 
+    def test_event_command_string_is_valid(self):
+        # FEAT-LOOP-2026-0262/T09: validated like `notify_command`.
+        config = VALID_CONFIG.replace(
+            "  sla_hours: 24\n",
+            '  sla_hours: 24\n  event_command: "notify-coordinator --run"\n')
+        self.assertIn("event_command", config)
+        self.assertEqual(validate_agent_policy(_write(config)), [])
+
+    def test_event_command_non_string_is_error(self):
+        for value in ("[a, b]", "3", "true"):
+            with self.subTest(value):
+                config = VALID_CONFIG.replace(
+                    "  sla_hours: 24\n",
+                    f"  sla_hours: 24\n  event_command: {value}\n")
+                findings = validate_agent_policy(_write(config))
+                self.assertTrue(
+                    any(f.startswith("ERROR: ")
+                        and "'escalation.event_command' must be a string" in f
+                        for f in findings), findings)
+
     def test_main_prints_findings_and_returns_nonzero_on_error(self):
         config = VALID_CONFIG.replace("version: 1", "version: 2")
         path = _write(config)

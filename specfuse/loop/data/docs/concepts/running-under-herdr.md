@@ -51,6 +51,51 @@ the driver's progress lines stay plain text when piped to a file. With no
 controlling terminal nothing is written. Reporting never fails a run, and no
 gate, arm, close or merge verdict reads it.
 
+## When an agent runs the driver
+
+An agent's shell tool inside a Herdr tab has no controlling terminal, so
+`/dev/tty` cannot be opened and the driver writes no state: that tab never shows
+`blocked` or `done`. When Herdr reporting is on because `HC_TERMINAL_ID` is set
+and `/dev/tty` cannot be opened, the driver writes one line to stderr, once per
+process, and changes nothing else:
+
+```
+specfuse-loop: Herdr cannot show this run's state: no terminal. Run it under "hc run" (docs/concepts/running-under-herdr.md).
+```
+
+Give the run its own Herdr terminal with `hc run`:
+
+```
+hc run --bg --name <feature-id> -- specfuse run --feature <feature-id> --hold
+```
+
+- `--bg` starts the program in a new terminal under the calling one and returns
+  at once. The caller gets `hc`'s exit code, not the run's.
+- `--hold` keeps the stop state visible in the sub-terminal until Enter.
+- `--rm` (optional) removes the sub-terminal when the driver exits, which also
+  removes its state.
+- `--outlive-parent` (optional) keeps the run when the calling tab closes.
+
+Without the run's return code, read the outcome one of three ways:
+
+- `specfuse-loop --watch --json`: one JSON line per status change.
+- `stop_reason` in `STATUS.json`.
+- `escalation.event_command`: the project's command is called as the run
+  progresses.
+
+Two checks are **unverified**; run them in Herdr before relying on the setup:
+
+- **H1, roll-up.** From an agent tab with no TTY, run the command against a
+  feature whose gate stops for review. Does the parent tab's dot (and its space)
+  show `blocked`, or only the sub-terminal?
+- **H2, after exit.** With `--hold`, does the sub-terminal keep `blocked` after
+  the run stops, and does Herdr's notification reach the parent? Without
+  `--hold` and without `--rm`, what does the sub-terminal show after the driver
+  exits?
+
+The driver does not relaunch itself under `hc run`: that would change what
+`specfuse run` returns to its caller.
+
 ## A layout that works
 
 One Herdr space per repository, and one more per feature worktree (Herdr's

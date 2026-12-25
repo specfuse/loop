@@ -63,7 +63,8 @@ code:
     narrow_command: "python3 -m unittest {selected_test_modules} -v -b"
     # The full suite runs ~12 min on an idle machine and past the driver's
     # 900 s default on a loaded one; give the broad run room (timeout_seconds).
-    timeout_seconds: 1800
+    # 2700 since FEAT-LOOP-2026-0262: 1730 s of 1800 s under load in its gate 1.
+    timeout_seconds: 2700
 
   - name: lint
     command: "ruff check specfuse .specfuse/scripts tests scripts"

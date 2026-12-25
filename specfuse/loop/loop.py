@@ -77,6 +77,7 @@ from . import ids as _ids
 from . import scaffold as _scaffold
 from . import scratch as _scratch
 from . import session_profile
+from . import stop_rules
 from .changelog import ENTRY_CLASSES
 from .closing_requirements import (
     CHANGELOG_PATH,
@@ -2250,6 +2251,13 @@ class Backend:
     def set_wu(self, wu: WorkUnit, key: str, value) -> None:
         write_frontmatter_field(wu.file, key, value)
         setattr(wu, "status" if key == "status" else key, value)  # keep memory in sync
+        if key == "status":
+            _progress.refresh_outlook()  # `plan`/`halt_at` follow the outcome
+            if value in ("blocked_human", "blocked"):
+                # `escalation.event_command` (FEAT-LOOP-2026-0262/T09): the
+                # status-write site of `unit_blocked`, after the refresh so
+                # it carries the new `halt_at`.
+                _progress.report_event("unit_blocked", wu.wu_id)
 
     def set_gate(self, gate: GateNode, status: str) -> None:
         # Materialize the gate file if missing — PLAN.md may reference a gate
@@ -2267,9 +2275,11 @@ class Backend:
                 f"minimal; edit if you want a real Definition of Done._\n"
             )
             gate.status = status
+            _progress.refresh_outlook()
             return
         write_frontmatter_field(gate.file, "status", status)
         gate.status = status
+        _progress.refresh_outlook()  # `plan`/`halt_at` follow the gate write
 
     def on_feature_start(self, feature_id: str, feat_fm: dict) -> None:
         """Called once per run(), before any dispatch, even on no-op polls."""
@@ -2370,6 +2380,45 @@ def _redact_home_paths(value):
     return value
 
 
+def unit_wall_seconds(events_path, wu_id: str, re_arm_count: int,
+                      buffered: list) -> float:
+    """Seconds from the unit's first dispatch (earliest `task_started` of the
+    current re-arm in events.jsonl, else this run's buffered one) to now.
+    Never raises; always >= 0."""
+    now = dt.datetime.now(dt.timezone.utc)
+    stamps = []
+
+    def _take(evt):
+        try:
+            if (evt.get("event_type") == "task_started"
+                    and evt.get("correlation_id") == wu_id
+                    and int((evt.get("payload") or {}).get("re_arm_count")
+                            or 0) == re_arm_count):
+                stamp = dt.datetime.fromisoformat(evt["timestamp"])
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=dt.timezone.utc)
+                stamps.append(stamp)
+        except Exception:  # noqa: BLE001
+            return
+
+    try:
+        with Path(events_path).open(encoding="utf-8") as fh:
+            for raw in fh:
+                try:
+                    _take(json.loads(raw))
+                except Exception:  # noqa: BLE001
+                    continue
+    except Exception:  # noqa: BLE001
+        stamps = []
+    if not stamps:
+        for evt in buffered or []:
+            if isinstance(evt, dict):
+                _take(evt)
+    if not stamps:
+        return 0.0
+    return round(max(0.0, (now - min(stamps)).total_seconds()), 3)
+
+
 def flush_events(events_path: Path, events: list) -> None:
     """Append a batch of buffered events to the JSONL log."""
     if not events:
@@ -2377,6 +2426,17 @@ def flush_events(events_path: Path, events: list) -> None:
     with events_path.open("a") as fh:
         for evt in events:
             fh.write(json.dumps(_redact_home_paths(evt)) + "\n")
+    # The escalation site of `unit_blocked` (FEAT-LOOP-2026-0262/T09): a
+    # `human_escalation` that names a unit, by correlation id or, at the
+    # feature level, by `next_wu_id`. Sent once per attempt, so a unit whose
+    # status write already sent it is not reported twice.
+    for evt in events:
+        if isinstance(evt, dict) and evt.get("event_type") == "human_escalation":
+            unit = str(evt.get("correlation_id") or "")
+            if "/" not in unit:
+                unit = str((evt.get("payload") or {}).get("next_wu_id") or "")
+            if unit:
+                _progress.report_event("unit_blocked", unit)
 
 
 # --------------------------------------------------------------------------- #
@@ -3248,6 +3308,18 @@ def _paths_differing_from(head: str, *,
     return {p for p in (tracked + untracked).split("\0") if p}
 
 
+@contextlib.contextmanager
+def set_run_activity(activity: str):
+    """Report *activity* in the status file for the block, then restore the
+    previous one. Reports only; never changes control flow."""
+    previous = _progress.set_activity(activity)
+    try:
+        yield
+    finally:
+        if previous is not None:
+            _progress.set_activity(previous)
+
+
 def heartbeat_files_touched(head: str,
                             bookkeeping: "tuple[Path, ...]") -> "list | None":
     """`_paths_differing_from(head)` less the driver's *bookkeeping* files,
@@ -3399,6 +3471,20 @@ def untracked_feature_files(feature_dir: "Path") -> list[str]:
 def _current_branch() -> str:
     """The checked-out branch name ('' when detached)."""
     return git("branch", "--show-current")
+
+
+def run_identity() -> dict:
+    """Branch and repo root for the status file's identity, read once as the
+    run begins (FEAT-LOOP-2026-0262/T01). None for a value git cannot give."""
+    try:
+        branch = _current_branch() or None
+    except Exception:  # noqa: BLE001 — reporting never fails a run
+        branch = None
+    try:
+        root = git("rev-parse", "--show-toplevel") or None
+    except Exception:  # noqa: BLE001
+        root = None
+    return {"branch": branch, "repo_root": root}
 
 
 def _default_branch() -> "str | None":
@@ -4410,7 +4496,9 @@ def _should_halt_for_budget(plan: dict, gate: dict, feature_dir: Path) -> bool:
     budget = gate_budget_usd(gate_file)
     if budget is None:
         return False
-    return gate_spent_usd(plan, gate, feature_dir) >= budget
+    # The comparison is P4's, in stop_rules (FEAT-LOOP-2026-0262/T05).
+    return stop_rules.budget_exceeded(
+        budget, gate_spent_usd(plan, gate, feature_dir))
 
 
 # Sanctioned name for the two-invocation-split halt (FEAT-2026-0075/T05).
@@ -13220,7 +13308,8 @@ def judge_close(
           f"{gate_number} (diff from {sha_source})")
     run = runner or run_judge_session
     try:
-        raw, usage = run(prompt, timeout=JUDGE_TIMEOUT_SECONDS)
+        with set_run_activity("judge"):
+            raw, usage = run(prompt, timeout=JUDGE_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         payload["reason"] = (
             f"the judge session timed out after {JUDGE_TIMEOUT_SECONDS}s"
@@ -14118,8 +14207,8 @@ def verify_post_pass_invariants(
 
 
 def ready(units: list[WorkUnit], done_ids: set[str]) -> list[WorkUnit]:
-    return [u for u in units
-            if u.status in DISPATCHABLE and all(d in done_ids for d in u.depends_on)]
+    # P5's frontier; one copy in stop_rules (FEAT-LOOP-2026-0262/T05).
+    return stop_rules.ready_units(units, done_ids)
 
 
 def reset_interrupted_units(units: "list[WorkUnit]", backend) -> "list[WorkUnit]":
@@ -14333,6 +14422,52 @@ def replan_before_last_attempt(
     return None, wu
 
 
+def progress_outlook_inputs(feature_dir: Path) -> dict:
+    """What `progress` needs to say where a run entered now stops: the plan
+    graph and units as they are on disk now, the arm predicate for the entered
+    gate, and its budget and spend. Gathers; every decision is `stop_rules`'."""
+    feat_fm, gates = load_graph(feature_dir)
+    units_by_gate: dict = {}
+    done_ids: set = set()
+    for g in gates:
+        rows = []
+        for ref in g.refs:
+            path = feature_dir / ref["file"]
+            fm = read_frontmatter(path)[0] if path.is_file() else {}
+            row = {"id": ref["id"], "status": fm.get("status", "pending"),
+                   "type": fm.get("type", "implementation"),
+                   "depends_on": list(ref.get("depends_on", []) or [])}
+            rows.append(row)
+            if row["status"] == DONE:
+                done_ids.add(row["id"])
+        units_by_gate[g.number] = rows
+    inputs = {"gates": gates, "units_by_gate": units_by_gate,
+              "plan_fm": feat_fm, "done_ids": done_ids}
+    entered = stop_rules.select_gate(gates)
+    if entered is None:
+        return inputs
+    inputs["entered_gate"] = entered.number
+    feature_id = feat_fm.get("feature_id", feature_dir.name)
+    # The arm predicate reads the tree, for the gate after the entered one.
+    following = next((g for g in gates if g.number > entered.number), None)
+    inputs["next_gate_drafted"] = bool(
+        following is not None and any(
+            row["status"] == "draft"
+            for row in units_by_gate.get(following.number, [])))
+    inputs["arm_payload"] = build_arm_predicate_event(
+        feature_dir, feature_id, entered.number)["payload"]
+    try:
+        budget = gate_budget_usd(entered.file)
+        inputs["budget_usd"] = budget
+        if budget is not None:
+            inputs["spent_usd"] = gate_spent_usd(
+                feat_fm, {"file": entered.file.name,
+                          "work_units": entered.refs}, feature_dir)
+    except (TypeError, OSError):
+        inputs["budget_usd"] = None
+    return inputs
+
+
 def run(
     feature_arg: str | None,
     dry_run: bool,
@@ -14390,7 +14525,8 @@ def run(
     if not dry_run:
         backend.on_feature_start(feature_id, feat_fm)
 
-    gate = next((g for g in gates if g.status != "passed"), None)
+    # P1 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules.
+    gate = stop_rules.select_gate(gates)
     if gate is None:
         # Observation-only path (#276). This poll used to write PLAN.md
         # `status: complete` here — a value absent from
@@ -14514,7 +14650,11 @@ def run(
         if not dry_run:
             _progress.begin_run(
                 feature_id, feature_dir, events_path,
-                build_event=build_event, flush_events=flush_events)
+                build_event=build_event, flush_events=flush_events,
+                heartbeat_seconds=resolve_heartbeat_seconds(load_verification()),
+                outlook=lambda: progress_outlook_inputs(
+                    feature_dir.absolute()),
+                **run_identity())
 
         # Per-project cost-tracking toggle (top-level key in verification.yml,
         # default True). When True, the driver records cumulative cost / tokens
@@ -14563,8 +14703,10 @@ def run(
             print(_binding_note)
 
         # Arm check: a gate plan-next drafted starts with draft WUs. Don't execute drafts.
-        drafts = [u for u in units if u.status == "draft"]
-        if drafts and not dry_run:
+        # P2 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules.
+        _entry_stop = stop_rules.gate_entry_stop(units, gate_number=gate.number)
+        if _entry_stop is not None and not dry_run:
+            drafts = _entry_stop.wu_ids
             review = feature_dir / f"GATE-{gate.number:02d}-REVIEW.md"
             print(f"\nGate {gate.number} is drafted but not armed. {len(drafts)} work "
                   f"unit(s) are in `draft`.")
@@ -14689,10 +14831,21 @@ def run(
                 # overshoot via the spent vs budget numbers in the next review.
                 if not dry_run and gate.status != "awaiting_review":
                     gate_dict = {"file": gate.file.name, "work_units": gate.refs}
-                    if not in_batch and _should_halt_for_budget(
-                            feat_fm, gate_dict, feature_dir):
-                        budget = gate_budget_usd(gate.file)
-                        spent = gate_spent_usd(feat_fm, gate_dict, feature_dir)
+                    # P4 (FEAT-LOOP-2026-0262/T05): the brake's decision lives
+                    # in stop_rules.pre_dispatch_stop; this seat reads the
+                    # budget and the spend and acts on the answer.
+                    _budget_stop = None
+                    if not in_batch:
+                        budget = gate_budget_usd(
+                            feature_dir / gate_dict["file"])
+                        spent = (gate_spent_usd(feat_fm, gate_dict, feature_dir)
+                                 if budget is not None else None)
+                        _budget_stop = stop_rules.pre_dispatch_stop(
+                            None, gate_status=gate.status, budget_usd=budget,
+                            spent_usd=spent, wu_id=wu.wu_id,
+                            gate_number=gate.number)
+                    if (_budget_stop is not None
+                            and _budget_stop.kind == stop_rules.STOP_BUDGET):
                         backend.set_gate(gate, "awaiting_review")
                         flush_events(events_path, [build_event(
                             "human_escalation", feature_id, {
@@ -14772,7 +14925,15 @@ def run(
                 # guarantee is that no session is ever spawned for it, so the
                 # check has to precede the branch that would spawn one. Skipped
                 # in dry_run, which dispatches nothing anyway.
-                if not dry_run and wu.type == HUMAN_WU_TYPE:
+                # P3 (FEAT-LOOP-2026-0262/T05): the decision lives in
+                # stop_rules.pre_dispatch_stop (no budget here: the brake was
+                # decided at its own seat above).
+                _human_stop = (None if dry_run
+                               else stop_rules.pre_dispatch_stop(
+                                   wu.type, wu_id=wu.wu_id,
+                                   gate_number=gate.number))
+                if (_human_stop is not None
+                        and _human_stop.kind == stop_rules.STOP_HUMAN_UNIT):
                     _print_batch_summary()
                     return halt_for_human_unit(
                         wu=wu,
@@ -14825,8 +14986,11 @@ def run(
                     _criteria_path = feature_dir / criteria_state.criteria_filename(gate.number)
                     _broad_bookkeeping = [gate.file, events_path] + (
                         [_criteria_path] if _criteria_path.is_file() else [])
-                    _broad_ok, _broad_failing, _broad_ran = gate_broad_run_check(
-                        gate.file, feature_dir, cfg)
+                    _broad_t0 = time.monotonic()
+                    with set_run_activity("broad_run"):
+                        _broad_ok, _broad_failing, _broad_ran = gate_broad_run_check(
+                            gate.file, feature_dir, cfg)
+                    _broad_duration = round(time.monotonic() - _broad_t0, 3)
                     _broad_tree = _current_tree_hash() or "unresolvable"
                     _broad_events = []
                     if _broad_ran:
@@ -14840,6 +15004,7 @@ def run(
                                 "tree": _broad_tree,
                                 "ok": _broad_ok,
                                 "failing": _broad_failing,
+                                "duration_seconds": _broad_duration,
                             }))
                         _broad_events.extend(
                             build_phase_gate_events("broad", feature_id))
@@ -15204,6 +15369,9 @@ def run(
                     _progress.begin_attempt(wu.wu_id, attempt, wu_max_attempts)
                     t0 = time.monotonic()
                     wu.last_gate_results = []
+                    _progress.set_activity(
+                        "close" if wu.type in {"close", "close-intermediate"}
+                        else "attempt")
                     _progress.start_heartbeat(heartbeat_seconds, functools.partial(
                         heartbeat_files_touched, head_before,
                         (wu.file, events_path, feature_dir / PROGRESS_FILENAME)))
@@ -15214,7 +15382,8 @@ def run(
                         wu_events))
                         if session_batch and attempt == 1 else None)
                     if session_batch and not batched:
-                        session_batch.wait()
+                        with set_run_activity("batch_wait"):
+                            session_batch.wait()
                     try:
                         outcome, payload, usage = execute_unit_attempt(
                             wu, feature_dir, failure_note,
@@ -15226,6 +15395,7 @@ def run(
                         )
                     finally:
                         _progress.stop_heartbeat()
+                        _progress.set_activity("between")
                     wu_events.extend(build_attempt_gate_events(wu, attempt))
                     duration = round(time.monotonic() - t0, 3)
                     attempt_record: dict = {"attempt": attempt,
@@ -15944,6 +16114,7 @@ def run(
                             # its ceremony until its next-gate plan is itself
                             # judged.
                             _judged = None
+                            _judge_t0 = time.monotonic()
                             if gate is gates[-1]:
                                 try:
                                     _judged = judge_close(
@@ -15970,6 +16141,8 @@ def run(
                                 record_judge_cost_fold(
                                     backend, wu, attempts_usage[-1], cum_usage,
                                     _judged, feature_id)
+                                _judged = {**_judged, "duration_seconds": round(
+                                    time.monotonic() - _judge_t0, 3)}
                                 wu_events.append(build_event(
                                     "judged", wu.wu_id, _judged))
                             # Re-read frontmatter post-squash: the agent writes
@@ -16112,10 +16285,14 @@ def run(
                                 _prior_cost + cum_usage["cost_usd"], 6),
                             "attempts_lifetime": _prior_attempts + attempt,
                             "planned_cost_usd": _planned,
+                            "wall_seconds": unit_wall_seconds(
+                                events_path, wu.wu_id, re_arm_count,
+                                wu_events),
                         }))
                         done_ids.add(wu.wu_id)
                         dispatch_order.append(wu.wu_id)
                         flush_events(events_path, wu_events)
+                        _progress.report_event("unit_completed", wu.wu_id)
                         # Post-dispatch budget breach check (#T03, #2174): the
                         # pre-dispatch brake above only ever sees spend
                         # BEFORE the next WU it would halt in front of, so a
@@ -16586,7 +16763,11 @@ def run(
         # gate-complete path below and announces a closing sequence that never
         # ran. Refuse instead: "nothing left ready" and "the gate finished"
         # are different states and must not print the same message.
-        stranded = [u for u in units if u.status not in (DONE, "abandoned")]
+        # P5 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules.
+        _blocked_stop = stop_rules.blocked_stop(
+            units, done_ids, gate_number=gate.number)
+        stranded = ([u for u in units if u.wu_id in _blocked_stop.wu_ids]
+                    if _blocked_stop is not None else [])
         # A `human` unit already halted on in an earlier run sits at
         # `blocked_human` (FEAT-2026-0085/T04), which `ready()` never returns,
         # so the frontier goes empty and it lands here. Its cause is known and
@@ -16655,6 +16836,9 @@ def run(
                     }))
 
         backend.set_gate(gate, "awaiting_review")
+        # After the gate write and its outlook refresh (set_gate), so the
+        # event carries the `halt_at` the status file now holds (T09).
+        _progress.report_event("gate_reached", gate=gate.number)
         # on_gate_passed fires here: WUs all done, gate now awaiting human review
         backend.on_gate_passed(feature_id, gate.number)
         arm_event = build_arm_predicate_event(feature_dir, feature_id, gate.number)
@@ -16669,8 +16853,9 @@ def run(
         # never consult the dial.
         did_arm = False
         armed_paths: list = []
-        if (feat_fm.get("autonomy_default") == "auto"
-                and arm_event["payload"].get("would_arm")):
+        # P6/P7 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules;
+        # the predicate itself stays in arm_eval (its payload is read here).
+        if stop_rules.gate_end_arms(feat_fm, arm_event["payload"]):
             arm_timestamp = dt.datetime.now(dt.timezone.utc).isoformat()
             txn = plan_arm_transaction(
                 feature_dir, gate.number,
@@ -16711,7 +16896,8 @@ def run(
             [gate.file, events_path, *armed_paths],
             commit_message,
         )
-        is_terminal_gate = gate is gates[-1]
+        # P8 (FEAT-LOOP-2026-0262/T05): the decision lives in stop_rules.
+        is_terminal_gate = stop_rules.terminal_gate(gate, gates)
         # FEAT-2026-0018/T11H: in-loop auto-close sets _terminal_auto_closed_wu;
         # fire terminal flips here after gate is at awaiting_review.
         if _terminal_auto_closed_wu is not None:
@@ -17251,6 +17437,11 @@ def main() -> int:
                     help="Follow a running driver's progress from a second "
                     "terminal, for --feature or the single active feature. "
                     "Reads the status file only; runs and writes nothing.")
+    ap.add_argument("--json", action="store_true",
+                    help="With --watch: print one compact JSON line "
+                    "({status, stale, age_seconds}) per status change "
+                    "instead of text. Exits 0 after the line whose phase "
+                    "is stopped.")
     ap.add_argument("--show-narrow", metavar="WU_ID",
                     help="Print the command each narrow-tier gate declaring "
                     "narrow_command would run for this work unit on the current "
@@ -17293,6 +17484,8 @@ def main() -> int:
                     "refuses on a verdict retired by FEAT-2026-0085 and names "
                     "the migration note.")
     args = ap.parse_args()
+    if args.json and not args.watch:
+        ap.error("--json is only valid with --watch")
     if not FEATURES_DIR.exists():
         sys.exit(f"No {FEATURES_DIR}. Run from your repo root.")
 
@@ -17304,7 +17497,8 @@ def main() -> int:
     if args.watch:
         return _progress.watch(
             find_feature(args.feature),
-            resolve_heartbeat_seconds(load_verification()))
+            resolve_heartbeat_seconds(load_verification()),
+            json_lines=args.json)
 
     # Build-pin re-entry (FEAT-2026-0109/T08): after argparse (so `--help`
     # and a bad flag exit here, in-process, without ever touching a pin) and
