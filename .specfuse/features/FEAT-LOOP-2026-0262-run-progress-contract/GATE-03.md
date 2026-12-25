@@ -3,6 +3,11 @@ gate: 3
 status: open
 feature_oracle: "python3 -m unittest tests.test_progress_push_contract tests.test_status_plan_contract tests.test_halt_decisions_pinned tests.test_status_contract -v -b"
 cost_budget_usd: 27.00
+broad_run:
+  tree: 12064a6191eeb830a9826d911a8543fbaba3da75:1708cae6e4e555e1afd15d6256117a03824d67ab:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:3ccc913cc30525dc2076d4a7ff46f0248d078e28:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4acc6dfc5e8cece358c167d876515eba4a39a500:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:96d553d4c432986fc79b9bbf5d20174c7eb1034d:a5bf303abcfec967f6f95ad499d946ce6d526342:b5313a99438bb2adbb451b2b603f7a5e82e045ab:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:c5da5172b936da760e581296ec8c480a195d037e:caffe2d63ceacde448842a91bc7a12c206a67523:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:f8952cb8448e1b69aef85dd38509a0a71d644cf6:fa2f4f88657587b6e3b560977858810846b1d366:fb41a38a6c91d2ed0a88769e82c9015b794e0aff
+  ran_at: 2026-12-25T03:00:23.532734+00:00
+  ok: true
+  failing: []
 ---
 
 # Gate 3 — a coordinator hears about a run as it happens
