@@ -4439,6 +4439,14 @@ def fold_cumulative_on_rearm(wu: WorkUnit, backend: Backend) -> None:
         re_arm_count = 0
     backend.set_wu(wu, "folded_through_re_arm", re_arm_count)
 
+    # A re-armed close starts without the previous cycle's verdict (#3826).
+    # Left in place, a judge-lowered `not_met` survives the re-arm, and a
+    # re-armed session that does not write `verdict:` again has close-d accept
+    # the stale value as its own. An empty value reads back as absent.
+    if wu.type in {"close", "close-intermediate"}:
+        backend.set_wu(wu, "verdict", "")
+        wu.verdict = None
+
 
 def gate_budget_usd(gate_file: Path) -> float | None:
     """Return the optional cumulative-cost ceiling declared on a GATE.md.
