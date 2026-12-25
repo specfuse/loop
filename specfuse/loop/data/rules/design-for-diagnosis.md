@@ -195,7 +195,7 @@ workload exports these metrics says what grew; one whose workload does not is
 reported as pressure with an undiagnosed cause.
 
 Emit on a fixed interval from the component's own process. Example: a .NET
-service registers the `System.Runtime` meter with its OpenTelemetry exporter, so
+service registers the `System.Runtime` meter with its metrics exporter, so
 heap size and gen-2 collection counts arrive beside the pod's working-set
 figure.
 
