@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0262/G3-CLOSE
 type: close
-status: pending
+status: blocked_human
 attempts: 0
 auto_close_disabled: true
 planned_cost_usd: 5.00
