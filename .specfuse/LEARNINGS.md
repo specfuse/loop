@@ -4728,3 +4728,20 @@ compaction counterpart — it merges duplicates, retires superseded entries into
   LEARNINGS and the planner did not apply it: list `tests.test_judge_path_registry` and
   `tests.test_caller_check_ratchet` in `runs_tests:` of any unit that adds a module or a public
   driver function.
+
+- [FEAT-LOOP-2026-0262/G3-CLOSE] **A test file a unit's criteria require to "pass unedited"
+  belongs in `runs_tests:`, never in `produces:`.** `produces:` makes the driver refuse any
+  attempt whose diff leaves a listed path untouched (`produces_not_in_diff`). Gate 3 put
+  `tests/test_run_progress.py` in T10's `produces:` and `tests/test_herdr.py` in T11's while
+  both units' criteria said those files' existing tests must pass unedited; each first attempt
+  correctly left the file alone and was refused ($0.81 together, and T11's ran 28 minutes), and
+  each second attempt dropped the path with a reason. Gate 2's T07 was refused on the same file
+  for the same listing. "Name the tests that pin the old shape" means run them, not produce them.
+
+- [FEAT-LOOP-2026-0262/G3-CLOSE] **A criterion whose evidence is "the result block's `notes`
+  says …" is checked by no guard; put durable evidence in an artifact the unit produces.** The
+  driver accepts a passing attempt whatever its result block's `notes` holds. Gate 2's T04 and
+  gate 3's T12 were both asked to record a measurement in `notes` (T12: a five-run table and
+  the branch its rule took); both passed with no `notes`, and each close had to re-measure from
+  scratch. Ask for the numbers in a test docstring, a fixture or a file under the feature
+  folder, where a reviewer and the close can read them.

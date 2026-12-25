@@ -1,0 +1,5 @@
+---
+class: added
+trace: FEAT-LOOP-2026-0262
+---
+New `escalation.event_command` in `.specfuse/agent-policy.yml`: a coordinator hears about a run as it happens. The command runs as an argument list (never a shell) with the event name appended, on `unit_started`, `retry`, `unit_completed`, `unit_blocked`, `gate_reached` and `stop`, with `SPECFUSE_EVENT`, `SPECFUSE_FEATURE`, `SPECFUSE_RUN_ID`, `SPECFUSE_WORK_UNIT`, `SPECFUSE_ATTEMPT`, `SPECFUSE_GATE`, `SPECFUSE_STATUS_FILE`, `SPECFUSE_MESSAGE`, and where the run stops next (`SPECFUSE_HALT_GATE`, `SPECFUSE_HALT_KIND`, `SPECFUSE_UNITS_LEFT`, `SPECFUSE_NEEDS_PERSON`) copied from STATUS.json `halt_at`; `stop` adds `SPECFUSE_STOP_REASON` (`halted`, `error`, `awaiting_review`, `complete`, `stopped`). Off unless set. A failing, missing or hung command (killed after 10 s) never changes how a run goes or ends; bursts of the same event for the same unit coalesce, and `unit_blocked`, `gate_reached` and `stop` are never dropped. `notify_command` is unchanged and still runs once, at the stop.

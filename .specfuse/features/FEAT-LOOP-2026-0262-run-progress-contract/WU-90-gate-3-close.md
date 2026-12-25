@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0262/G3-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 1
 auto_close_disabled: true
 planned_cost_usd: 5.00
 model: opus
@@ -17,6 +17,13 @@ judge_edit_acknowledged:
     - specfuse/loop/loop.py
     - specfuse/loop/stop_rules.py
   reason: "I am fine with the information provided and the proposed plan"
+driver_version: 0.37.2
+started_at: 2026-12-25T23:28:30.732748+00:00
+verdict: met
+duration_seconds: 757.143
+cost_usd: 4.529316
+input_tokens: 142
+output_tokens: 52234
 ---
 
 # G3-CLOSE — close the feature

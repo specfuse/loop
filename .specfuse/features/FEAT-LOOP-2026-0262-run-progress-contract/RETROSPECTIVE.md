@@ -7,7 +7,7 @@ loop-dispatched implementation units (T01–T03). This session re-ran every orac
 annotated `GATE-01-CRITERIA.md`, answered the report-only question, wrote the changelog
 fragments, promoted the gate's lessons and wrote this section.
 
-### Measurements
+### Gate 1 measurements
 
 Every command below was run in this session from the repository root with the checkout's
 `.venv` active, exit codes read directly. HEAD was `de8c8b9ba52a77287dbe52cf33e04f4532ec0301`
@@ -288,7 +288,7 @@ answered the two load-bearing questions, wrote the changelog fragments, promoted
 lessons and wrote this section. It also found one defect in the new `halt_at` key, live, in its
 own STATUS.json (see "Live observation" below and Finding 1).
 
-### Measurements
+### Gate 2 measurements
 
 Every command below was run in this session from the repository root with the checkout's
 `.venv` active, exit codes read directly. HEAD was `9fe40d5b55df61b36d6a84fdfd8d3ce54dfb13c5`
@@ -667,3 +667,405 @@ close found it only by reading its own live file. The plan put an oracle module 
 every earlier unit's exit check imports, costing two attempts and a 20-minute probe. And a
 lesson already in LEARNINGS (classify new modules) was not applied, costing a 29-minute broad
 run and a person. Broad runs and probes were 61% of the gate's wall clock.
+
+## Gate 3
+
+Terminal close of gate 3 (a coordinator hears about a run as it happens). Five
+loop-dispatched implementation units (T08–T12). This session re-ran the gate's
+`feature_oracle` and every per-criterion oracle fresh, re-ran two positive controls itself
+(T08's on the pre-fix `next_stop`, T12's forced-serial batch), re-measured T12's rule, read the
+driver diff of the gate from the driver's own pinned builds, read its own STATUS.json live
+three times, re-ran the ETA backtest, annotated `GATE-03-CRITERIA.md`, wrote the changelog
+fragments, promoted the gate's lessons and wrote this section.
+
+## Measurements
+
+Gate 3's measurements (this terminal close). This heading is `##`, and gates 1 and 2's are
+renamed "Gate 1 measurements" / "Gate 2 measurements", because the judge's evidence bundle and
+`specfuse lint --closing` both slice the *first* heading named "Measurements" in this file: with
+three `### Measurements` headings, both read gate 1's (see Finding 1 below). Everything from here
+to `## Cost analysis` is gate 3's evidence.
+
+Every command below was run in this session from the repository root with the checkout's
+`.venv` active, exit codes read directly. HEAD was `495649b8159776568e84e9397a465252aecf21bf`
+plus uncommitted edits that touch no path in any criterion's `covers:`: the driver's own
+(`WU-90-gate-3-close.md`, `events.jsonl`) and this close's (this file, `GATE-03-CRITERIA.md`,
+`.specfuse/LEARNINGS.md`, three new `changelog.d/` fragments and one corrected sentence in gate
+2's `halt_at` fragment). Test commands that drive `loop.run()` ran outside the sandbox (its
+preflight writes under the user's Claude config directory). Load average 6–16 throughout,
+far below gate 2's 60–95.
+
+carried forward: 0 criteria, re-measured: 19
+
+No git command was run. "The gate diff" for the driver was read from the driver's pinned
+builds on disk: the pin taken when gate 3's run started (tree `f3cca254…`, 01:25:24, before
+T08) against this close's pin (tree `c3bdd14d…`, 23:28:29); `diff -rq` between this close's pin
+and the working tree's `specfuse/loop/` is silent, so the pin is the tree. For test files the
+gate diff was read from each attempt's driver-recorded `files_touched` (from the squash diff)
+and modification times.
+
+### feature_oracle: PASS
+
+Command: `python3 -m unittest tests.test_progress_push_contract tests.test_status_plan_contract tests.test_halt_decisions_pinned tests.test_status_contract -v -b`
+(exit 0, 53 s wall): `Ran 83 tests in 52.765s` / `OK`, no `skipped=` marker.
+`grep -c "unittest.skip"` prints `0` for each of the four modules: T08 created
+`tests/test_progress_push_contract.py` with three classes skipped by owner, and T09, T10 and
+T11 each removed their own. No skip survives to the close, so the oracle is not hollow.
+
+| module / class | DoD clause | tests |
+| --- | --- | --- |
+| `TestHaltAtDuringAttempt` | 1 | 1 |
+| `TestEventCommand` | 2 | 6 |
+| `TestWatchJson` | 3 | 5 |
+| `TestHerdrWithoutTty` | 4 | 4 |
+| `test_halt_decisions_pinned` (P1–P8) | 1, 5 | 18 |
+| `test_status_plan_contract` (gate 2's four classes) | 5 | 23 |
+| `test_status_contract` (gate 1's, incl. `TestReportOnly`, `TestDocumentedKeys` with T12's additions) | 5 | 26 |
+
+The second command, the modules the units' criteria name outside the oracle:
+`python3 -m unittest tests.test_stop_rules tests.test_progress_events tests.test_agent_policy_schema tests.test_agent_policy_key_ownership tests.test_run_progress tests.test_notify tests.test_herdr tests.test_scaffold_data_in_sync tests.test_judge_path_registry tests.test_caller_check_ratchet tests.test_eta -b`
+(exit 0, 40 s): `Ran 243 tests in 40.010s` / `OK`. It includes the two registry tests gate 2's
+broad run tripped on (Finding 3); both are green with `progress_events.py` classified
+non-judge in `arm_eval.py` ("runs the project's event command; no verdict reads it").
+
+### Per-criterion oracles (19 criteria, `GATE-03-CRITERIA.md`)
+
+All nineteen were `unverified` on entry. Each now records its oracle, `kind: narrow`,
+`state: pass`, `attempt: 1` and `proved_at_sha` `495649b8…`.
+
+| criterion | oracle | ran |
+| --- | --- | --- |
+| T08#1 | feature oracle, `TestHaltAtDuringAttempt` | OK: samples taken inside the stub session during T11 and T12 of `write_three_gate_feature` (`review`, `seed_completions(fdir, 5)`) read `{gate: 2, kind: gate_end, arms_next: false, needs_person: true}`, `units_left` 2 then 1, `eta` non-null with `to: "gate 2"`, the running unit `in_progress` in `plan` |
+| T08#2 | `/tmp/claude/g3m/t08_old_next_stop.py`: the same test with `stop_rules.next_stop` replaced by the one in pin `f3cca254` (no `IN_PROGRESS`) | 1 test, 1 failure, as required: `AssertionError: {'gate': 2, 'kind': 'blocked', 'arms_next': None, 'needs_person': True} != {'gate': 2, 'kind': 'gate_end', 'arms_next': False, 'needs_person': True}`, the line T08's notes quote. Re-run here, not inherited |
+| T08#3 | feature oracle + `shasum -a 256` + second command | 18 pins OK; SHA-256 below; `TestNextStopWithRunningUnits` has `test_running_unit_is_counted_and_passes`, `test_running_unit_does_not_hide_a_real_block`, `test_driver_view_still_excludes_running_units` (plus a budget-brake and a no-mutation test), all OK |
+| T08#4 | second command | `test_parallel_batch_of_running_units`, `test_only_running_units_left` OK |
+| T09#1 | feature oracle, `TestEventCommand` | `test_passing_gate_sequence_and_halt_at`, `test_retry_carries_attempt_two`, `test_blocked_unit_then_halted_stop` OK, through `loop.main()` over the real `run()` |
+| T09#2 | feature oracle, `TestEventCommand` | `halt_at` compared with STATUS.json read in-session and after the gate write; `test_halt_kind_follows_a_patched_next_stop`; `test_no_stop_rules_import_and_no_status_literal` and its positive control `test_the_scans_flag_a_planted_import_and_comparison`, OK |
+| T09#3 | second command, `tests.test_progress_events` | OK (failing/missing/hung command, emit under 50 ms, kill on timeout, coalescing, drain bound) |
+| T09#4 | second command | `test_agent_policy_schema` (string accepted, non-string an error) and `test_agent_policy_key_ownership` OK; the latter's mtime is 2026-08-15, untouched |
+| T09#5 | second command | `test_run_progress` (incl. `TestStopNotification`) and `test_notify` OK; neither is in any gate 3 attempt's `files_touched` |
+| T10#1 | feature oracle, `TestWatchJson.test_live_through_a_real_run` | OK |
+| T10#2 | `TestWatchJson.test_no_line_per_beat` | OK (ten beat-only rewrites, one line; `halt_at` change, one more) |
+| T10#3 | `TestWatchJson.test_stale_then_fresh` | OK |
+| T10#4 | the two exit-code tests + `test_run_progress`'s `TestWatch` | OK; `test_run_progress.py` in no gate 3 `files_touched` (T10 dropped it from `produces:`) |
+| T11#1 | feature oracle, `TestHerdrWithoutTty` | 4 tests OK: hint once, working opener (no hint, same bytes), forced without `HC_TERMINAL_ID`, other owner |
+| T11#2 | `test_scaffold_data_in_sync` + read of the doc | OK; the section has the command, `--bg`, `--hold`, `--rm` (and `--outlive-parent`), the three readings (`--watch --json`, `stop_reason`, `event_command`), and H1/H2 marked **unverified** |
+| T11#3 | second command, `tests.test_herdr` | OK; mtime 2026-12-20, in no gate 3 `files_touched` |
+| T12#1 | `/tmp/claude/g3m/measure_t12.py` (re-measurement, table below) | T12's result block names the branch (< 0.3 s, average 0.014 s) but carries **no `notes` and no table**; the docstring of `TestObservable` records load ≈ 10, 0.014 s inside the batch window, 0.012 s of it after the last session. Re-measured here; see "did NOT verify" 2 |
+| T12#2 | `measure_t12.py` (5 runs) + `observable_x5_and_control.py` (5 runs of the class, then the control) | 10 consecutive `test_clause` passes at load 5.9–7.2; positive control: with `_scaffold` forced to `max_parallel_sessions=None` the test **errors** (`threading.BrokenBarrierError`: the three sessions can never all be running), so a serial batch cannot pass it; the failure comes from the barrier, before the wall-clock assertion is reached |
+| T12#3 | feature oracle, `TestDocumentedKeys` | 10 tests OK, incl. `test_batch_sessions_and_stop_reason_are_documented`, `test_every_key_of_a_batch_status_is_documented`, `test_a_status_read_after_the_stop_has_a_documented_stop_reason`, and the positive control `test_positive_control_removed_doc_key_fails_the_batch_check` |
+
+### Broad run (the driver's, not re-run here)
+
+One `broad_run_result` for gate 3: 03:00:23, `ok: true`, `failing: []`, on the tree in
+`GATE-03.md`'s `broad_run:` block, `duration_seconds: 985.546`; `tests` 931.7 s, every other
+gate green (security, coverage, leak-scan, the five bats suites, the hooks). First time this
+feature's broad run passed at the first try; gate 1 took three and gate 2 two. The driver then
+fired `judge_editing_terminal` (T08 `stop_rules.py`; T09 `loop.py`, `agent_policy.py`,
+`arm_eval.py`, `.specfuse/verification.yml` and `produces_driver_helper`), as `GATE-03.md`
+predicted. The operator acknowledged it in this unit's `judge_edit_acknowledged` at 23:28:30
+(`terminal_judge_editing_acknowledged`).
+
+### Live reading: this close's own STATUS.json
+
+This close runs on pin `c3bdd14d…`, which contains T08–T12. Gate 3's own units ran on the
+pre-T08 pin `f3cca254…` for the whole gate (`driver_staleness_detected`, `halted: false`,
+after each of T08–T11), so this close is the first run that can show the fix live. Read three
+times during this attempt:
+
+| read at (UTC) | `elapsed_seconds` | `halt_at` | `eta` (mid / lo / hi s, `to`, `samples`) |
+| --- | --- | --- | --- |
+| 23:28:39 | 0.007 | `{gate: 3, kind: done, unit: null, units_left: 1, arms_next: null, needs_person: false}` | 2147.2 / 1202.4 / 3134.9, `done`, 15 |
+| 23:30:30 | ≈ 120 | same | 2027.5 / 1135.4 / 2960.2, `done`, 15 |
+| 23:35:30 | 420.2 | same | 1727.0 / 967.1 / 2521.4, `done`, 15 |
+
+Every read had `phase: agent`, `activity: close`, `wu_id` this unit, and this unit
+`in_progress` in `plan`. `halt_at` is **not `blocked`**: gate 2's close read
+`{kind: blocked, unit: <the close>, units_left: 0, needs_person: true}` and `eta: null` at the
+same point. `units_left: 1` counts the running close, as DoD clause 1 and the doc say. `kind`
+is `done`, not `gate_end`, because gate 3 is the terminal gate (`_halt_view` maps a terminal
+`gate_end` to `done` with `needs_person: false`, a gate 2 rule). `eta` is non-null and counts
+down at wall-clock rate (420 s of elapsed time took 420.2 s off `mid`). Its accuracy against the
+outcome cannot be read inside the attempt it estimates: the actual is this attempt's
+`duration_seconds` in `events.jsonl` when the driver ends it, to be set beside 2147 s
+(range 1202–3135). Note for a reader: the ETA's `to: done` counts units only, not the terminal
+judge session the driver runs after a close.
+
+### Definition of done, clause by clause
+
+| clause | proven by | result |
+| --- | --- | --- |
+| 1. `halt_at` right while a unit runs; fails before T08; fix inside `next_stop`; pins unedited | `TestHaltAtDuringAttempt` (in-session samples); its failure on the pre-T08 `next_stop`, re-run here; the `stop_rules.py` diff (one constant and a 13-line block inside `next_stop`; `ready_units`, `blocked_stop`, `pre_dispatch_stop`, `DISPATCHABLE` untouched); `grep "stop_rules.next_stop" specfuse/loop/loop.py` empty, so the driver does not call it; pins byte-identical; the live reading above | proven, in tests and live |
+| 2. `escalation.event_command`: six events through the real driver, `SPECFUSE_*` from `halt_at`, `progress_events` decides nothing, never fails or slows a run | `TestEventCommand` (6), `tests.test_progress_events`, `test_agent_policy_schema`; `progress_events.py` imports no `stop_rules` (AST scan + control); it writes neither `events.jsonl` nor STATUS.json | proven in tests. Not observed against a real command on a real run: this repo's policy sets no `event_command` |
+| 3. `--watch --json` | `TestWatchJson` (5), incl. the live run and the beat/positive-control pair; text `TestWatch` unedited and green | proven |
+| 4. Herdr without a TTY: doc, hint, no relaunch; H1/H2 by the operator or listed | `TestHerdrWithoutTty` (4); the doc section; `herdr.py` diff (hint only in the `OSError` path of `report`, TTY path writes as before); `loop.py` diff has no relaunch | proven for what a test can see; **H1 and H2 not verified** (below) |
+| 5. Report only; no key or field added, renamed or re-meant except `units_left`; existing tests unchanged except named edits | the two questions below; `TestReportOnly` + `tests.test_progress_events.TestReportOnly`; the clean broad run | proven; edits named below |
+
+### Herdr: how handoff item 7 shipped, and checks H1 and H2
+
+Handoff item 7 (Herdr state when the driver has no TTY) shipped as **a documented `hc run`
+command, not a relaunch**: `docs/concepts/running-under-herdr.md` gives
+`hc run --bg --name <feature-id> -- specfuse run --feature <feature-id> --hold`, explains
+`--bg`, `--hold`, `--rm` and `--outlive-parent`, and the three ways to read the outcome without
+the run's return code. T11's reason, stated in the doc and `GATE-03.md` (PLAN decision 3, report
+only): a driver that relaunched itself under `hc run` would change what `specfuse run` returns
+to its caller (`--bg` hands back `hc`'s exit code, not the run's). The driver's only change is
+one stderr line, once per process, when `HC_TERMINAL_ID` is set and `/dev/tty` cannot be opened.
+
+- **H1 — roll-up** (does the parent tab's dot and space show `blocked`, or only the
+  sub-terminal?): **not verified.** No observation is recorded by anyone in the feature folder,
+  `PROGRESS.md`, the unit reports or this unit's front matter; `PROGRESS.md` noted the operator
+  should run H1/H2 "before or at G3-CLOSE". This close runs headless and cannot observe a
+  Herdr tab.
+- **H2 — after exit** (with `--hold`, does the sub-terminal keep `blocked` and does the parent
+  get the notification; without `--hold`/`--rm`, what shows?): **not verified**, for the same
+  reason.
+
+### Did any pinned decision change?
+
+Answer: **no.** `tests/test_halt_decisions_pinned.py` SHA-256 is
+`b8f53d7c2d83fcc87e11e074c97e2b0e14a319e76e34a84ed4865735462c1db9` now (`shasum -a 256`, this
+session), the value T08 recorded before and after its edit, and the value gate 2's close
+recorded. No gate 3 attempt's `files_touched` contains it. Its mtime is 01:25:22 UTC, two
+seconds before gate 3's run pinned its build and before T08 started (01:25:25); the content is
+unchanged, so that write rewrote identical bytes. All 18 pins pass on this tree. The one
+`stop_rules` change (T08) is inside `next_stop`, which the driver does not call; the functions
+the driver decides with are byte-identical in the pin diff. The escalation trigger does not
+fire.
+
+### Did any existing STATUS.json key or event payload field change name or meaning?
+
+Read from the pin diff `f3cca254 → c3bdd14d`, not from the units' reports.
+
+STATUS.json: **one documented meaning change, as DoD clause 5 allows.** `halt_at.units_left`
+now counts a unit that is `in_progress` (T08), and while a unit runs `halt_at` no longer reads
+`blocked` for it; `docs/status-file.md` states this. No key is added, removed or renamed:
+`progress.py`'s diff has three removed lines, each widened in place (`global _run` gains
+`_ended`, `global _stop, _identity` gains `_ended`, `watch()` gains `json_lines=False`); every
+other change is added code (event plumbing, the JSON watcher). No line that sets a STATUS.json
+key changed. `--watch --json` prints the file as read and writes nothing.
+
+Event payloads: **none changed.** `loop.py`'s diff adds four `_progress.report_event(...)`
+calls (after `set_wu` writes a blocked status, after `flush_events` sees a `human_escalation`,
+after `task_completed` is flushed, after `set_gate(..., "awaiting_review")`), the `--json` flag
+and its argument check, and the `json_lines` pass-through. None builds, renames or adds an
+`events.jsonl` payload field, and `progress_events.py` writes nothing to `events.jsonl`
+(its docstring, and its code has no file write). `agent_policy.py` adds `event_command` to
+the known `escalation` keys and folds the `notify_command` string check into a loop over
+`notify_command` and `event_command`: same message text for `notify_command`. `arm_eval.py` adds one `NON_JUDGE_MODULES` entry. `herdr.py`
+adds the hint; the TTY path writes the same bytes (`test_working_tty_no_hint_and_bytes_unchanged`).
+
+Verdict paths: **none reads what this feature writes.** The only importer of `progress_events` is
+`progress.py`; `TestReportOnly` (gate 1's `VERDICT_MODULES`, incl. `stop_rules`) and
+`tests.test_progress_events.TestReportOnly` (the same list, against `progress_events`) are
+green; `grep` finds STATUS.json read only in `progress.py`, `progress_events.py` and `eta.py`,
+none a verdict module. The second escalation trigger does not fire.
+
+Existing tests edited in gate 3 (clause 5 asks each to be named), from `files_touched`:
+
+- `tests/test_stop_rules.py`: `TestNextStopWithRunningUnits` added (T08); no existing test
+  edited per T08's report.
+- `tests/test_agent_policy_schema.py`: two `event_command` tests added (T09).
+- `tests/test_parallel_dispatch_oracle.py` `TestObservable.test_clause` (T12): the fixed
+  bounds `sum_session_seconds ≈ 6.0 ± 10%` and `wall_seconds < sum_session_seconds` became
+  `sum_session_seconds` within 10% of the sessions' own measured durations, each ≥ 2 s, and
+  `_SESSION_SECONDS ≤ wall_seconds < sum_session_seconds + overhead`, where `overhead` is the
+  wrapped `refresh_outlook` + `progress_events.emit` time of the whole run (an upper bound of the
+  batch window's). What each proves is kept (sessions ran at once; the wall clock covers them),
+  and the barrier still makes a serial batch fail.
+- `tests/test_status_contract.py` `TestDocumentedKeys`: four tests added (T12); T09's report
+  says it left the file unedited, and `files_touched` agrees (only T12 touched it).
+- New in this gate: `tests/test_progress_push_contract.py`, `tests/test_progress_events.py`.
+- Not edited: `tests/test_halt_decisions_pinned.py`, `tests/test_run_progress.py`,
+  `tests/test_notify.py`, `tests/test_herdr.py`, `tests/test_agent_policy_key_ownership.py`.
+
+### T12's rule: which branch, and the numbers
+
+Branch taken: **< 0.3 s** (the flake is the machine's load, not this feature), so T12 rescaled the
+bounds instead of blocking. T12's own numbers (docstring; its result block has no table): five
+runs at load ≈ 10, 0.014 s of wrapped bookkeeping inside the batch window, 0.012 s of it after
+the last session ended. Re-measured here (`/tmp/claude/g3m/measure_t12.py`, five runs of the
+real `test_clause` with its own wrapper read out; `overhead` is the whole run's wrapped time, so
+it bounds the batch window's from above):
+
+| run | load (1 min) | `wall_seconds` | `sum_session_seconds` | wrapped `refresh_outlook` + `emit` (s) | passed |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 6.2 | 2.725 | 6.055 | 0.019 | yes |
+| 2 | 6.2 | 2.759 | 6.052 | 0.017 | yes |
+| 3 | 5.9 | 2.724 | 6.057 | 0.016 | yes |
+| 4 | 5.9 | 2.768 | 6.058 | 0.017 | yes |
+| 5 | 5.9 | 2.898 | 6.083 | 0.018 | yes |
+
+Mean 0.0174 s, seventeen times under the 0.3 s line. Gate 2's 0.18–0.31 s per
+`progress_outlook_inputs` call was measured at load 60–80 on this feature's real folder; in the
+three-unit fixture the refresh is cheap, so gate 2's Finding 5 is the machine, as T12 concluded.
+
+### ETA backtest, re-measured
+
+`python3 scripts/eta_backtest.py`, exit 0, this session, beside gate 2's close:
+
+| measure | gate 2 close (12-24 23:18) | this close (12-25 23:30) |
+| --- | --- | --- |
+| interval points | 618 | 625 |
+| median actual/estimate | 0.88 | 0.89 |
+| 25th percentile | 0.56 | 0.57 |
+| 75th percentile | 1.45 | 1.42 |
+| coverage of adopted `[0.56, 1.46]` | 50% | 51% |
+| `wall_seconds` section | insufficient (n=3) | insufficient (n=10) |
+
+The adopted range still covers half the points. `wall_seconds` has 10 points against the 30
+the decision needs: open question 1 stays on the PLAN post-merge checklist.
+
+### Consumer-visible contract changes
+
+Each is a `changelog.d/` fragment tracing to `FEAT-LOOP-2026-0262`, written with
+`python3 -m specfuse.loop.changelog_fragments add` (`check` exit 0). What a coordinator can now
+rely on from gate 3:
+
+- **Added: `escalation.event_command`** — the six events, run as an argument list with the
+  `SPECFUSE_*` environment, where-it-stops copied from `halt_at`, `SPECFUSE_STOP_REASON` on
+  `stop`; off unless set; never changes a run; coalescing and never-dropped events.
+- **Added: `specfuse-loop --watch --json`** — one JSON line per status change, exit codes,
+  no line per beat; text `--watch` unchanged.
+- **Added: the Herdr no-TTY hint and the documented `hc run` command**, with H1/H2 stated as
+  not yet verified.
+- **`halt_at` during an attempt:** gate 2's `halt_at` fragment said "Known issue on this branch:
+  while a unit's attempt runs, `halt_at` reads `blocked`". The defect never reaches a release, so
+  that sentence was corrected in place to state the shipped behaviour (the running unit counts
+  in `units_left` and as passing) rather than adding a `fixed` entry for an unreleased defect.
+
+No removals or renames.
+
+### Open questions from `GATE-03.md`
+
+1. **`wall_seconds` feeding the ETA** — n=10, still under 30; stays on the post-merge checklist.
+2. **"This run's stop" or "the next person's turn"** — unchanged; gate 3 added no cross-gate
+   field. The hub's call.
+3. **Unforeseeable stops** — answered by T09: `stop` carries `SPECFUSE_STOP_REASON`
+   (`TestEventCommand`: `awaiting_review` and `halted` observed).
+4. **Doc reverse direction for gate 1's keys** — answered by T12 (`TestDocumentedKeys`).
+5. **`TestObservable.test_clause` load-flaky** — answered by T12: < 0.3 s branch, bounds
+   rescaled; ten consecutive passes here.
+6. **`eta` accuracy on a real run** — partly: live and counting down in this close; the
+   outcome is this attempt's duration, known only after it ends.
+7. **H1 and H2** — not verified (above). If H1 fails, the hub decides on a relaunch or a Herdr
+   change.
+8. **The policy key's spelling** — settled at arming: `escalation.event_command`.
+
+### Findings
+
+1. **The terminal judge and `specfuse lint --closing` read the first "Measurements" heading in a
+   multi-gate `RETROSPECTIVE.md`, which is gate 1's.** `judge.build_bundle` and
+   `lint_closing.check_feature_oracle_verdict_recorded` both call
+   `slice_wu_section(text, "Measurements")`, which returns the first match. With the
+   per-gate `### Measurements` headings every close of this feature wrote, the slice was gate 1's
+   section, and at `###` level it also stops at the next `###` heading, so even gate 1's own
+   `### feature_oracle: PASS` line fell outside it. This close's first lint run failed `close-n`
+   for that reason with the gate 3 verdict line present. Worked around here by renaming gates 1
+   and 2's headings and writing gate 3's as `## Measurements` with no line inside it starting with
+   `**` (the slice also ends there). The durable fix is in `specfuse/` (slice the closing gate's
+   section, or the last match), which this unit may not touch; for the operator to file.
+
+### Deferred verification
+
+Every acceptance criterion in `GATE-03-CRITERIA.md` (19) was verified in-loop this session. What
+was not verified in-loop:
+
+1. **H1 (Herdr roll-up)** — DoD clause 4's operator check; needs a person in a Herdr tab.
+2. **H2 (Herdr after exit)** — same.
+
+### What the loop did NOT verify
+
+1. **H1 and H2.** Reason: they need a person in Herdr; no observation was recorded. Where it gets
+   checked: the operator, in Herdr, per the doc's "Two checks are unverified" list.
+2. **T12#1's "the result block's `notes` carries the measurement table" half.** Reason: T12's
+   result block is `status: complete` with a one-line summary and no `notes`; the five-run
+   table exists nowhere from T12. The substance was re-measured here (table above), and the
+   branch matches. Where it gets checked: nowhere further. Second gate in a row a "`notes`
+   says …" criterion went unreported (gate 2: T04); see the lesson.
+3. **`event_command` against a real command on a real run.** Reason: this repository's agent
+   policy sets no `event_command`, so this close's run sends nothing; proof is through stub
+   sessions and a recording script. Where it gets checked: the first coordinator that sets it.
+4. **`eta` against this attempt's outcome.** Reason: the actual is written when the attempt ends.
+   Where it gets checked: this close's `attempt_outcome.duration_seconds` against 2147 s
+   (1202–3135).
+5. **T11's first attempt's 1712 s.** Reason: it ended `produces_not_in_diff` at $0.39 after 28.5
+   minutes of session time, and the attempt's result block was not kept; why the session ran so
+   long (a hung test is plausible) is unknown. Where it gets checked: not planned.
+
+## Cost analysis
+
+Gate 3's own section. Reconciled from `events.jsonl` `attempt_outcome` events against each
+unit's `planned_cost_usd`. Gate 3's units plan **22.00** (T08–T12 17.00, this close 5.00);
+`GATE-03.md` sets `cost_budget_usd: 27.00`; `PLAN.md` plans **70.00** for the feature (raised
+at gate 3's arming).
+
+| unit | planned (USD) | actual (USD) | attempts (outcomes) | duration (s) | model |
+| --- | --- | --- | --- | --- | --- |
+| T08 | 4.00 | 1.0076 | 1 (passed) | 293.6 | opus / high |
+| T09 | 5.00 | 3.4822 | 1 (passed) | 867.7 | opus / high |
+| T10 | 3.00 | 0.5591 | 2 (`produces_not_in_diff` 0.4186, passed 0.1406) | 496.0 | sonnet / medium |
+| T11 | 2.50 | 0.5254 | 2 (`produces_not_in_diff` 0.3922, passed 0.1332) | 1835.6 | sonnet / medium |
+| T12 | 2.50 | 0.5174 | 1 (passed) | 1216.2 | sonnet / medium |
+| T08–T12 | 17.00 | **6.0918** | 7 recorded | 4709.1 | |
+| G3-CLOSE (this attempt) | 5.00 | not yet recorded | 1 | — | opus / high |
+
+The seven recorded attempts spent $6.09: 35.8% of the $17.00 planned for them, 22.6% of
+`cost_budget_usd`. Every `task_completed.cumulative_cost_usd` equals the sum of that unit's
+`attempt_outcome` costs (no re-arm reset this gate, unlike T03 and T04). T09 was the gate's
+largest unit by plan and by spend (57% of the units' cost).
+
+**Gate 2, settled.** G2-CLOSE-INTERMEDIATE $4.9866 (2448.6 s; planned 4.50, a 10.8% overrun)
+and G2-PLAN $3.7586 (711.6 s; planned 6.00). Gate 2's total is **$14.4110** against its planned
+$25.00. With gate 1's $6.9417, the feature has recorded **$27.4446** of $70.00 (39.2%) before
+this close's attempt.
+
+**Not in `events.jsonl`.** The broad run and the judge-editing evaluation are the driver's, with
+no model session. The operator's arming (between G2-PLAN at 23:55:16 and the run at 01:25:24) and
+the judge-editing acknowledgement were made outside the driver; their cost is unrecorded.
+
+**Where the wall clock went.** Gate 3's run pinned its build at 01:25:24 and finished its broad
+run at 03:00:23: 1 h 34 m 59 s (5,699 s). Unit attempts: 4,709 s (82.6%), of which T11's failed
+first attempt alone was 1,712 s (30.0% of the gate). Broad run: 985.5 s (17.3%). No baseline
+probe, no failed broad run. Then the expected `judge_editing_terminal` stop: 03:00:24 to this
+close's dispatch at 23:28:30, about 20 h 28 m waiting on a person. Compared with gate 2 (broad
+runs and a probe 61% of the wall clock), gate 3's time went to the units.
+
+### Failure-class breakdown
+
+| class | unit / event | count | cost (USD) | what it was |
+| --- | --- | --- | --- | --- |
+| `produces_not_in_diff` | T10 attempt 1 | 1 | 0.4186 | `tests/test_run_progress.py` was in `produces:` (to pin the text watcher), but criterion 4 requires its `TestWatch` cases to "pass unedited"; attempt 1 rightly did not touch it. Attempt 2 dropped it from `produces:` with a reason ($0.14) |
+| `produces_not_in_diff` | T11 attempt 1 | 1 | 0.3922 | the same contradiction with `tests/test_herdr.py` (criterion 3: "existing tests pass unedited"); 1,712 s of session. Attempt 2 dropped it ($0.13) |
+| `judge_editing_terminal` (expected) | gate 3 end, 03:00:24 | 1 | $0.00 | planned (`GATE-03.md`, PLAN decision 7); acknowledged by the operator |
+
+The two refusals are one cause: a plan listing in `produces:` a test file its own criteria say
+must pass unedited. Gate 2's T07 was refused the same way on the same file
+(`tests/test_run_progress.py` in `produces:`, untouched by attempt 1), though there the second
+attempt did add tests. Lesson promoted.
+
+## Lessons promoted (gate 3)
+
+Two rules went to `.specfuse/LEARNINGS.md` under `FEAT-LOOP-2026-0262/G3-CLOSE`: a test file a
+unit's criteria require to pass unedited goes in `runs_tests:`, never `produces:` (two
+`produces_not_in_diff` refusals in this gate, a third on the same file in gate 2); and a criterion whose evidence is "the result
+block's `notes` says …" is checked by no guard and went unreported in two gates, so durable
+evidence goes in an artifact the unit produces. A third observation, that a gate fixing what the
+driver reports shows the fix live only on the next pinned run (this close), is recorded here but
+not promoted: the driver already says so (`driver_staleness_detected`).
+
+## Retrospective (gate 3)
+
+**What went well.** The gate fixed what gate 2's close found, first and in the right place: one
+13-line block inside `next_stop`, which the driver never calls, with the 18 pins byte-identical and
+a test that fails on the old function, re-proved here. This close's own STATUS.json is the
+evidence: `halt_at` names the real stop and `eta` counts down, where gate 2's close read `blocked`
+and `null`. The walking-skeleton oracle worked as designed (three skips, three owners, none left),
+the broad run passed first time, and the units spent $6.09 of $17.00. T12 settled a two-gate-old
+flake with a measurement instead of a looser bound by guess.
+
+**What did not.** Two of seven attempts were refused for the same plan contradiction gate 2
+already hit once, and one of them burned 28 minutes. T12's criterion asked for a table in `notes`
+and got a one-line summary, which no guard noticed. The Herdr checks H1 and H2, the only way to
+know whether the documented `hc run` actually gives the parent tab the blocked state, are still
+unrun, so handoff item 7 ships as documentation whose key premise is unverified.
