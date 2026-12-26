@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0267/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 6.00
 effort: high
 produces:
@@ -10,6 +10,12 @@ produces:
   - tests/test_could_not_run.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T21:02:01.746261+00:00
+duration_seconds: 534.276
+cost_usd: 0.503422
+input_tokens: 48
+output_tokens: 10435
 ---
 
 # T03 — the broad run, and nothing retries or blames the branch

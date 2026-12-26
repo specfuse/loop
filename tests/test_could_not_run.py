@@ -15,10 +15,16 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import subprocess
 import unittest
 
 from tests._loop_loader import load_loop
 from tests._workspace import with_deliverable
+from tests.test_gate_broad_run import (
+    scaffold_feature as broad_scaffold,
+    _fake_dispatch as broad_fake_dispatch,
+    _read_events as broad_read_events,
+)
 from tests.test_driver_integration import (
     integration_workspace,
     write_minimal_feature,
@@ -58,13 +64,21 @@ class _Base(unittest.TestCase):
             replacement = with_deliverable(replacement)
         setattr(loop, name, replacement)
 
-    def _run(self, gate_output: str):
+    def _run(self, gate_output: str, max_attempts: "int | None" = None):
         """Run the fixture feature once; return (rc, printed, fdir)."""
         with integration_workspace() as root:
             os.chdir(root)
             write_minimal_feature(root, FEATURE_ID, "cnr", "feat/cnr", [
                 (WU_ID, "implementation", "pending"),
             ])
+            if max_attempts is not None:
+                wu_file = (root / f".specfuse/features/{FEATURE_ID}-cnr"
+                           / "WU-T01.md")
+                wu_file.write_text(wu_file.read_text().replace(
+                    "attempts: 0\n", f"attempts: 0\nmax_attempts: "
+                    f"{max_attempts}\n", 1))
+                subprocess.run(["git", "-C", str(root), "commit", "-qam",
+                                "set max_attempts"], check=True)
 
             def fake_dispatch(wu, failure_note, cost_tracking=True):
                 self.dispatch_calls += 1
@@ -272,3 +286,114 @@ class EvidenceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoRetryMachineryTest(_Base):
+    def test_could_not_run_triggers_no_probe_replan_or_spin_check(self):
+        called = []
+
+        def recorder(name):
+            def fn(*a, **k):
+                called.append(name)
+                raise AssertionError(f"{name} must not run on could_not_run")
+            return fn
+
+        self._patch("baseline_probe_enabled", lambda *a, **k: True)
+        self._patch("attribute_failure_to_baseline",
+                    recorder("attribute_failure_to_baseline"))
+        self._patch("run_replan_turn", recorder("run_replan_turn"))
+        self._patch("detect_spinning_signature_repeat",
+                    recorder("detect_spinning_signature_repeat"))
+        rc, _out, fm, events = self._run(EPERM_REPORT, max_attempts=3)
+        self.assertEqual(called, [])
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.dispatch_calls, 1,
+                         "no second attempt despite two left")
+        self.assertEqual(fm.get("status"), "blocked_human")
+        reasons = [e["payload"]["reason"] for e in events
+                   if e["event_type"] == "human_escalation"]
+        self.assertEqual(reasons, ["could_not_run"])
+
+    def test_ordinary_failure_still_reaches_the_spin_check(self):
+        called = []
+        orig = loop.detect_spinning_signature_repeat
+
+        def spy(*a, **k):
+            called.append(1)
+            return orig(*a, **k)
+
+        self._patch("detect_spinning_signature_repeat", spy)
+        self._run(ASSERT_REPORT, max_attempts=3)
+        self.assertTrue(called, "control: the spin check runs for `failed`")
+
+
+class BroadRunTest(unittest.TestCase):
+    """The once-per-gate broad run (clause 5): a refused gate halts as
+    `could_not_run`; an ordinary red gate is still `broad_run_gate_failure`."""
+
+    def setUp(self):
+        self._cwd = os.getcwd()
+        self._patches = []
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+        for name, original in self._patches:
+            setattr(loop, name, original)
+
+    def _patch(self, name, replacement):
+        self._patches.append((name, getattr(loop, name)))
+        setattr(loop, name, replacement)
+
+    def _run(self, failing_output: str):
+        feature_id = "FEAT-2026-9302"
+        with integration_workspace() as root:
+            os.chdir(root)
+            (root / ".specfuse/verification.yml").write_text(
+                "code:\n"
+                "  - name: tests\n    command: \"true\"\n"
+                "  - name: security\n    command: \"true\"\n"
+                "    tier: broad\n"
+                "doc:\n  - name: noop\n    command: \"true\"\n"
+                "plannext:\n  - name: noop\n    command: \"true\"\n")
+            fdir = broad_scaffold(root, feature_id, "cnr-broad",
+                                  "feat/cnr-broad")
+
+            def gate_runner(gate_set, feature_dir, _capture_returncodes=None):
+                return [
+                    {"name": g["name"], "ok": g["name"] != "security",
+                     "report": (f"### {g['name']}: PASS\n```\n$ "
+                                f"{g['command']}\n```"
+                                if g["name"] != "security" else
+                                f"### security: FAIL\n```\n$ {g['command']}"
+                                f"\n{failing_output}\n```")}
+                    for g in gate_set]
+
+            self._patch("dispatch", broad_fake_dispatch)
+            self._patch("_run_gate_set", gate_runner)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = loop.run(None, dry_run=False)
+            return (rc, out.getvalue(),
+                    broad_read_events(fdir / "events.jsonl"),
+                    _read_frontmatter(fdir / "WU-G1-CLOSE.md"))
+
+    def test_marker_in_failing_gate_halts_as_could_not_run(self):
+        rc, out, events, close_fm = self._run(
+            "Error: listen EPERM: operation not permitted 127.0.0.1")
+        self.assertEqual(rc, 1)
+        esc = [e["payload"] for e in events
+               if e["event_type"] == "human_escalation"]
+        self.assertEqual([p["reason"] for p in esc], ["could_not_run"])
+        self.assertIn("could not run: security, listen EPERM",
+                      esc[0]["message"])
+        self.assertIn("could not run: security, listen EPERM", out)
+        self.assertIn("listen EPERM: operation not permitted", out)
+        self.assertNotEqual(close_fm.get("status"), "done")
+
+    def test_ordinary_broad_failure_is_still_broad_run_gate_failure(self):
+        rc, out, events, _fm = self._run("AssertionError: expected 1 to be 2")
+        self.assertEqual(rc, 1)
+        reasons = [e["payload"]["reason"] for e in events
+                   if e["event_type"] == "human_escalation"]
+        self.assertEqual(reasons, ["broad_run_gate_failure"])
+        self.assertNotIn("could not run", out)

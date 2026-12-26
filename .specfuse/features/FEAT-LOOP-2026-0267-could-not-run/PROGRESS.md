@@ -1,2 +1,3 @@
 - **FEAT-LOOP-2026-0267/T01**: A gate failing with `listen EPERM` now ends the attempt as `could_not_run` / `sandbox`, uncharged, with `blocked_human` and a halt with `human_escalation` reason `could_not_run`.
 - **FEAT-LOOP-2026-0267/T02**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0267/T03**: attempt 1 outcome=passed

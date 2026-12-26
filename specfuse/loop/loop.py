@@ -8287,10 +8287,18 @@ def run_gate_broad_set(feature_dir: Path, cfg: "dict | None" = None) -> tuple[bo
         if g["ok"]:
             continue
         failure_class, failure_signature = parse_gate_failure_signature(g["report"])
-        failing.append({
+        entry = {
             "gate": g["name"], "failure_class": failure_class,
             "failure_signature": failure_signature,
-        })
+        }
+        # FEAT-LOOP-2026-0267/T03: the gate's report is dropped here, so this
+        # is the only seat that can tell a refused gate from a red one. The
+        # evidence rides on the entry (in memory only: `write_gate_broad_run`
+        # persists named keys, and a red record is never reused).
+        _cnr = detect_could_not_run(g["report"], cfg)
+        if _cnr is not None:
+            entry["could_not_run"] = _cnr
+        failing.append(entry)
     return not failing, failing
 
 
@@ -15677,23 +15685,51 @@ def run(
                                 "gate": gate.number,
                                 "tree": _broad_tree,
                                 "ok": _broad_ok,
-                                "failing": _broad_failing,
+                                "failing": [
+                                    {k: v for k, v in g.items()
+                                     if k != "could_not_run"}
+                                    for g in _broad_failing],
                                 "duration_seconds": _broad_duration,
                             }))
                         _broad_events.extend(
                             build_phase_gate_events("broad", feature_id))
                     if not _broad_ok:
                         backend.set_gate(gate, "awaiting_review")
-                        escalation_message = format_broad_run_failure(
-                            gate.number, _broad_failing, _broad_tree)
-                        _broad_events.append(build_event(
-                            "human_escalation", feature_id, {
-                                "reason": "broad_run_gate_failure",
-                                "gate": gate.number,
-                                "failing_gates": _broad_failing,
-                                "message": escalation_message,
-                                "tree": _broad_tree,
-                            }))
+                        _broad_cnr = next(
+                            (g["could_not_run"] for g in _broad_failing
+                             if g.get("could_not_run")), None)
+                        if _broad_cnr is not None:
+                            # The environment refused a gate: say so, not
+                            # "the gate is red" (FEAT-LOOP-2026-0267/T03).
+                            escalation_message = format_could_not_run_brief(
+                                wu, _broad_cnr,
+                                resume_command_for(feature_id))
+                            _broad_events.append(build_event(
+                                "human_escalation", feature_id, {
+                                    "reason": "could_not_run",
+                                    "gate": gate.number,
+                                    "failing_gate": _broad_cnr["gate"],
+                                    "marker": _broad_cnr["marker"],
+                                    "failure_class":
+                                        _broad_cnr["failure_class"],
+                                    "failing_gates": [
+                                        {k: v for k, v in g.items()
+                                         if k != "could_not_run"}
+                                        for g in _broad_failing],
+                                    "message": escalation_message,
+                                    "tree": _broad_tree,
+                                }))
+                        else:
+                            escalation_message = format_broad_run_failure(
+                                gate.number, _broad_failing, _broad_tree)
+                            _broad_events.append(build_event(
+                                "human_escalation", feature_id, {
+                                    "reason": "broad_run_gate_failure",
+                                    "gate": gate.number,
+                                    "failing_gates": _broad_failing,
+                                    "message": escalation_message,
+                                    "tree": _broad_tree,
+                                }))
                         _broad_events.append(build_arm_predicate_event(
                             feature_dir, feature_id, gate.number))
                         flush_events(events_path, _broad_events)
