@@ -1,11 +1,10 @@
 ---
 id: FEAT-LOOP-2026-0256/G1-CLOSE
 type: close
-status: done
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
-verdict: not_met
 judge_edit_acknowledged:
   paths:
     - .specfuse/rules/design-for-diagnosis.md
@@ -21,6 +20,14 @@ duration_seconds: 322.757
 cost_usd: 1.530864
 input_tokens: 114
 output_tokens: 34617
+re_arm_count: 1
+re_arm_history:
+  - timestamp: 2026-12-26T00:20:00Z
+    prior_status: done
+    prior_attempts: 1
+    prior_cost_usd: 1.530864
+    prior_duration_seconds: 322.757
+    reason: "judge lowered to not_met on T05 evidence; operator re-recorded T05 evidence and the live run output is in work/FEAT-LOOP-2026-0256_T05/live-run.txt"
 ---
 
 # G1-CLOSE — terminal close

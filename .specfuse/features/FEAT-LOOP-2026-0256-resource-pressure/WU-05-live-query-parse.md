@@ -3,7 +3,7 @@ id: FEAT-LOOP-2026-0256/T05
 type: human
 status: done
 attempts: 0
-evidence: "Operation ran successfully with my az account"
+evidence: "Tests passed using my login as well as confirmed manually"
 planned_cost_usd: 0.00
 ---
 
