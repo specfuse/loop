@@ -16,10 +16,10 @@ effort: high
 gate_set: plannext
 driver_version: 0.37.2
 started_at: 2026-12-25T23:44:57.219981+00:00
-duration_seconds: 322.757
-cost_usd: 1.530864
-input_tokens: 114
-output_tokens: 34617
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_count: 1
 re_arm_history:
   - timestamp: 2026-12-26T00:20:00Z
@@ -28,6 +28,13 @@ re_arm_history:
     prior_cost_usd: 1.530864
     prior_duration_seconds: 322.757
     reason: "judge lowered to not_met on T05 evidence; operator re-recorded T05 evidence and the live run output is in work/FEAT-LOOP-2026-0256_T05/live-run.txt"
+cumulative_cost_usd: 1.530864
+cumulative_duration_seconds: 322.757
+cumulative_input_tokens: 114
+cumulative_output_tokens: 34617
+cumulative_attempts: 1
+folded_through_re_arm: 1
+verdict: 
 ---
 
 # G1-CLOSE — terminal close
