@@ -142,6 +142,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0261) |
 | FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0262) |
 | FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | done | `.specfuse/features/FEAT-LOOP-2026-0263-unit-waits/` | [→ archive](roadmap-archive.md#feat-loop-2026-0263) |
+| FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | active | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ detail](#feat-loop-2026-0267) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -942,6 +943,19 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Benefits.** No feature ships without a changelog trace, whatever path it closed through; features with nothing to announce keep a cheap auto-close; a wrong `n/a` or a manual close is caught before release, not by a downstream consumer.
 
 **Status: planned.**
+
+<a id="feat-loop-2026-0267"></a>
+## FEAT-LOOP-2026-0267 — A gate the sandbox or environment refuses is "could not run", not a failed attempt
+
+**Why.** A gate that cannot execute in the session's sandbox (loopback bind refused, Docker or a local database unreachable, an external tool down) ends as a failed attempt with `failure_class: other` or `tests`: the unit is charged, the retry meets the same refusal, the escalation reads as a red gate, and the baseline probe blames the integration branch. Three component repos in one consumer project wrote the same local lesson (#3870).
+
+**Goal.** A failing gate whose output matches an environment marker (a built-in catalogue plus `defaults.environment_markers` in `verification.yml`) ends the attempt with a new outcome `could_not_run` and a `sandbox` or `environment` class, is not charged, is not retried, and halts naming the gate, the marker, the matching line and how to re-run outside the sandbox; the broad run does the same. The event carries the evidence a re-arm records (FEAT-LOOP-2026-0268). No `met_locally` verdict: the contract stays binary.
+
+**Benefits.** Environment refusals stop costing attempts and reading as code failures, `learnings-suggest` can cluster them, and the orchestrator gets a clean definition of "not the code's fault".
+
+**Status: active.**
+
+**Tracking issue.** #3870
 
 ## Notes
 
