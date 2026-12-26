@@ -147,6 +147,16 @@ you deliberately want it evaluated twice, once before dispatch as input and once
 exit as a verdict — that is a legitimate combination, not a mistake, but it is easy
 to do by accident when the names look interchangeable.
 
+## Wait checks: `wait_checks:` (a unit that waits on a check)
+
+A unit's `waits.check` is a **name**; the command lives in the top-level `wait_checks:`
+list of `verification.yml`, beside `oracles:`, same shape: `name`, `command`, optional
+`timeout_seconds` (default 300). The command runs from the repository root; exit 0
+satisfies the wait, anything else or a timeout does not. Because `verification.yml` is
+a judge path, a unit (including an agent-drafted one) can only reference a command a
+human approved; lint refuses an unknown name. A `waiting` unit spends no agent session
+and no dollars. Author-side keys: `docs/methodology.md` §2 (`waits:`).
+
 ## The plannext gate (forward-design integrity)
 
 For a `plan-next` unit, "done" means the next gate you drafted is actually

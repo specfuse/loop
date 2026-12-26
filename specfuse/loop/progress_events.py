@@ -44,7 +44,8 @@ MAX_QUEUED = 64
 _DRAIN_SLICE_SECONDS = 0.05
 
 EVENTS = ("unit_started", "retry", "unit_completed", "unit_blocked",
-          "gate_reached", "stop")
+          "gate_reached", "stop", "unit_waiting", "wait_check_ran",
+          "unit_wait_satisfied")
 # Never coalesced, never dropped.
 KEPT = frozenset({"unit_blocked", "gate_reached", "stop"})
 

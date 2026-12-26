@@ -226,7 +226,19 @@ _HALT_REASONS = {
     stop_rules.STOP_BUDGET: "the gate's cost budget is reached",
     stop_rules.STOP_BLOCKED: "a unit can never finish",
     stop_rules.STOP_GATE_END: "every unit of the gate is done",
+    stop_rules.STOP_WAITING: (
+        "every unit left waits on a time or a check; nobody is needed"),
 }
+
+
+def _unit_view(u: dict) -> dict:
+    """One unit of `plan`. A unit the driver parked `waiting` also says what it
+    waits on and when the driver will look again (copied, never decided here)."""
+    view = {"id": u["id"], "status": u["status"], "type": u["type"]}
+    for key in ("waits_on", "resume_at"):
+        if u.get(key) is not None:
+            view[key] = u[key]
+    return view
 
 
 def _plan_view(gates, units_by_gate, entered) -> dict:
@@ -236,9 +248,7 @@ def _plan_view(gates, units_by_gate, entered) -> dict:
         "gate": entered,
         "gates": [
             {"gate": g.number, "status": g.status,
-             "units": [{"id": u["id"], "status": u["status"],
-                        "type": u["type"]}
-                       for u in units_by_gate.get(g.number, [])]}
+             "units": [_unit_view(u) for u in units_by_gate.get(g.number, [])]}
             for g in gates],
     }
 
@@ -252,10 +262,12 @@ def _halt_view(stop, inputs: dict) -> dict:
         stop_rules.STOP_BUDGET: "budget",
         stop_rules.STOP_BLOCKED: "blocked",
         stop_rules.STOP_GATE_END: "gate_end",
+        stop_rules.STOP_WAITING: "waiting",
     }[stop.kind]
     names_unit = stop.kind in (stop_rules.STOP_HUMAN_UNIT,
                                stop_rules.STOP_BUDGET,
-                               stop_rules.STOP_BLOCKED)
+                               stop_rules.STOP_BLOCKED,
+                               stop_rules.STOP_WAITING)
     arms_next = None
     needs_person = stop.needs_person
     if stop.kind == stop_rules.STOP_GATE_END:
@@ -471,7 +483,7 @@ def _emit(event: str, wu_id: "str | None", message: str,
 def report_event(event: str, wu_id: "str | None" = None,
                  gate: "int | None" = None) -> None:
     """The driver reached *event* (`unit_completed`, `unit_blocked`,
-    `gate_reached`). A unit's `unit_blocked` is sent once per attempt: its
+    `gate_reached`, `unit_waiting`, `wait_check_ran`, `unit_wait_satisfied`). A unit's `unit_blocked` is sent once per attempt: its
     status write and its escalation both name it."""
     run = _run
     if run is None or not run.event_command:
@@ -485,6 +497,12 @@ def report_event(event: str, wu_id: "str | None" = None,
         message = f"{wu_id} completed"
     elif event == "gate_reached":
         message = f"gate {gate} reached"
+    elif event == "unit_waiting":
+        message = f"{wu_id} waiting: no person needed"
+    elif event == "wait_check_ran":
+        message = f"{wu_id} wait check ran"
+    elif event == "unit_wait_satisfied":
+        message = f"{wu_id} wait satisfied"
     else:
         message = event
     _emit(event, wu_id, message, gate)
@@ -648,9 +666,18 @@ class _Stop:
     started_at: "dt.datetime"
     load_graph: Callable
     owns_status: bool = True
+    # Set when the run ends at return code 4: only waiting units are left.
+    waiting: bool = False
 
 
 _stop: "_Stop | None" = None
+
+
+def note_waiting_stop() -> None:
+    """The run is about to end at return code 4 (only waiting units are left):
+    its stop reason is `waiting`, not a stop that needs a person."""
+    if _stop is not None:
+        _stop.waiting = True
 
 
 def remember_run(
@@ -722,6 +749,8 @@ def _stop_reason(
     fallback = "error" if raised else "stopped"
     if stop is None:
         return fallback
+    if stop.waiting:
+        return "waiting"
     if any(e.get("event_type") == "human_escalation" for e in events):
         return "halted"
     try:

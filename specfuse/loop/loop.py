@@ -1035,6 +1035,20 @@ class WorkUnit:
     # applies to every unit unconditionally, so this flag no longer gates
     # anything.
     replan_stub_trigger: bool = False
+    # OPTIONAL wait on the world (FEAT-LOOP-2026-0263): a block mapping with
+    # `not_before` (ISO-8601 with an offset). A unit whose dependencies are done
+    # but whose wait is unsatisfied is parked `waiting`, not dispatched. None
+    # when the unit declares no `waits:`.
+    waits: "dict | None" = None
+    # When the driver first parked the unit `waiting`; written once, the
+    # start of `give_up_after`'s clock. Empty until then.
+    waiting_since: str = ""
+    # When the driver last ran this unit's `waits.check`; the clock of `every`
+    # across runs. Empty until the first run.
+    wait_checked_at: str = ""
+    # What the last `waits.check` run exited with (`timeout` when it timed out
+    # or could not start); the brief a give-up prints. Empty until a check ran.
+    wait_check_exit: str = ""
 
 
 @dataclass
@@ -1575,6 +1589,12 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
         # default fail the same way with the same message.
         max_attempts = raw_max_attempts
     replan_stub_trigger = bool(fm.get("replan_stub_trigger", False))
+    raw_waits = fm.get("waits")
+    if raw_waits is not None and not isinstance(raw_waits, dict):
+        raise ValueError(
+            f"{path}: `waits` must be a block mapping (`not_before: ...` on "
+            f"an indented line), got {type(raw_waits).__name__!r}"
+        )
     return WorkUnit(
         wu_id=ref["id"],
         file=path,
@@ -1599,6 +1619,10 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
         iterate_on_failure=iterate_on_failure,
         evidence=str(fm.get("evidence", "") or "").strip(),
         replan_stub_trigger=replan_stub_trigger,
+        waits=dict(raw_waits) if raw_waits else None,
+        waiting_since=str(fm.get("waiting_since", "") or "").strip(),
+        wait_checked_at=str(fm.get("wait_checked_at", "") or "").strip(),
+        wait_check_exit=str(fm.get("wait_check_exit", "") or "").strip(),
     )
 
 
@@ -14219,6 +14243,435 @@ def ready(units: list[WorkUnit], done_ids: set[str]) -> list[WorkUnit]:
     return stop_rules.ready_units(units, done_ids)
 
 
+# --------------------------------------------------------------------------- #
+# Unit waits (FEAT-LOOP-2026-0263)                                            #
+# --------------------------------------------------------------------------- #
+
+# Return code of a run that stops only because every unit that could still
+# run is `waiting` (a time or a check): nothing is wrong and nobody is needed.
+# Distinct from 1 (a person), 2 (unarmed drafts) and 3 (driver restart).
+EXIT_WAITING = 4
+
+
+def _now() -> "dt.datetime":
+    """The wait clock. Tests patch this; nothing else reads the time for a
+    unit's wait."""
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def wait_not_before(wu: "WorkUnit") -> "dt.datetime | None":
+    """The unit's `waits.not_before` as an aware datetime; None when it has no
+    wait on a time, or the value does not parse (lint reports that)."""
+    raw = (wu.waits or {}).get("not_before")
+    if raw is None:
+        return None
+    try:
+        moment = dt.datetime.fromisoformat(str(raw).strip())
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    return moment
+
+
+def wait_satisfied(wu: "WorkUnit", now: "dt.datetime") -> bool:
+    """True when the time part of the unit's `waits:` no longer holds it back
+    at `now`. A `check` is a separate question: see `apply_waits`."""
+    not_before = wait_not_before(wu)
+    return not_before is None or now >= not_before
+
+
+#: How long a wait check may run when its `wait_checks:` entry names no
+#: `timeout_seconds`, and how often one runs when the unit names no `every`.
+WAIT_CHECK_TIMEOUT_SECONDS = 300
+WAIT_CHECK_EVERY_MINUTES = 15
+
+
+#: How much of a wait check's output the `wait_check_ran` event keeps.
+WAIT_CHECK_TAIL_CHARS = 2000
+
+#: The tail of the output (stdout and stderr together) of the wait check
+#: `_run_wait_check` ran last. `apply_waits` clears it before each check and
+#: reads it after; a replacement runner that never sets it leaves it empty.
+_wait_check_output = ""
+
+
+def _run_wait_check(command: str, cwd: "Path", timeout: float) -> int:
+    """Run a wait check's command through the shell from `cwd`; return its exit
+    code, leaving the tail of its output in `_wait_check_output`. Raises
+    `subprocess.TimeoutExpired` after killing the whole process group. Tests
+    replace this; nothing else runs a wait check."""
+    global _wait_check_output
+    _wait_check_output = ""
+    with tempfile.TemporaryFile() as sink:
+        try:
+            return _run_wait_check_into(command, cwd, timeout, sink)
+        finally:
+            _wait_check_output = _tail_of(sink, WAIT_CHECK_TAIL_CHARS)
+
+
+def _tail_of(sink, chars: int) -> str:
+    """The last `chars` characters of what was written to the open file `sink`."""
+    try:
+        size = sink.seek(0, os.SEEK_END)
+        sink.seek(max(0, size - 4 * chars))
+        text = sink.read().decode("utf-8", errors="replace")
+    except (OSError, ValueError):
+        return ""
+    return text[-chars:]
+
+
+def _run_wait_check_into(command: str, cwd: "Path", timeout: float,
+                         sink) -> int:
+    kwargs = (
+        {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)}
+        if sys.platform == "win32" else {"start_new_session": True})
+    argv, shell = command, True  # nosec B604 — the project's own verification.yml
+    if sys.platform == "win32":
+        bash = resolve_bash()
+        if not bash:
+            return 127
+        argv, shell = [bash, "-c", command], False
+    proc = subprocess.Popen(  # nosec B602
+        argv, shell=shell, cwd=str(cwd), stdin=subprocess.DEVNULL,
+        stdout=sink, stderr=subprocess.STDOUT,
+        env=child_env_without_pin_marker(), **kwargs)
+    try:
+        return proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, check=False)
+        else:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+        proc.wait()
+        raise
+
+
+def wait_check_entry(cfg: "dict | None", name: str) -> "dict | None":
+    """The `wait_checks:` entry called `name` in `verification.yml`'s config, or
+    None. The command comes from here only, never from a unit."""
+    for entry in (cfg or {}).get("wait_checks") or []:
+        if isinstance(entry, dict) and str(entry.get("name", "")) == name \
+                and entry.get("command"):
+            return entry
+    return None
+
+
+def _positive_int(value, default: int) -> int:
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+    return number if number >= 1 else default
+
+
+def _parse_moment(raw: str) -> "dt.datetime | None":
+    try:
+        moment = dt.datetime.fromisoformat(str(raw).strip())
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def wait_waits_on(waits: "dict | None") -> dict:
+    """What a unit's `waits:` waits on, for STATUS.json and the events:
+    `{"not_before": <ISO-8601>, "check": <name>}` with only the keys it has."""
+    out: dict = {}
+    raw = (waits or {}).get("not_before")
+    if raw is not None:
+        try:
+            moment = dt.datetime.fromisoformat(str(raw).strip())
+        except ValueError:
+            moment = None
+        out["not_before"] = (moment.isoformat() if moment is not None
+                             else str(raw).strip())
+    check = str((waits or {}).get("check") or "").strip()
+    if check:
+        out["check"] = check
+    return out
+
+
+def wait_resume_at(wu, now: "dt.datetime") -> str:
+    """When the driver will next look at `wu`'s wait: the next tick when there
+    is one ahead of `now`, else `now` (a check is due, or its time has come).
+    `wu` needs `waits` and `wait_checked_at`."""
+    tick = next_wait_tick([wu], now)
+    return (tick or now).isoformat()
+
+
+def apply_waits(units: "list[WorkUnit]", done_ids: "set[str]", backend,
+                now: "dt.datetime", dry_run: bool = False,
+                cfg: "dict | None" = None,
+                emit=None) -> "list[WorkUnit]":
+    """Park and resume units whose dependencies are done and that carry
+    `waits:`. An unsatisfied wait sets the unit `waiting` (with `waiting_since`
+    the first time); a satisfied one returns a `waiting` unit to `pending`,
+    leaving `waiting_since` as written. Returns the units whose file changed.
+    A dry run changes memory only and runs no check.
+
+    `emit(event_type, wu, payload)`, when given, is called as `unit_waiting`
+    (a unit parked), `wait_check_ran` (a check ran) and `unit_wait_satisfied`
+    (a waiting unit's wait is over, or its check passed); never on a dry run.
+
+    A `waits.check` names an entry of `cfg`'s `wait_checks:`. Once `not_before`
+    (if any) has passed, the entry's command runs (`_run_wait_check`) no more
+    often than every `every` minutes, counted from `wait_checked_at`; exit 0
+    satisfies the wait, any other exit or a timeout does not. A name `cfg` does
+    not list blocks the unit `blocked_human` and says which name."""
+    global _wait_check_output
+    changed: "list[WorkUnit]" = []
+
+    def _set(wu, key, value):
+        if dry_run:
+            setattr(wu, key, value)
+        else:
+            backend.set_wu(wu, key, value)
+
+    def _note(wu):
+        if wu not in changed:
+            changed.append(wu)
+
+    def _emit(event_type, wu, payload):
+        if emit is not None and not dry_run:
+            emit(event_type, wu, payload)
+
+    for wu in units:
+        if not wu.waits or wu.status not in (*stop_rules.DISPATCHABLE,
+                                             stop_rules.WAITING):
+            continue
+        if not all(d in done_ids for d in wu.depends_on):
+            continue
+        was_waiting = wu.status == stop_rules.WAITING
+        check_passed = False
+        satisfied = wait_satisfied(wu, now)
+        check = str(wu.waits.get("check") or "").strip()
+        if satisfied and check:
+            entry = wait_check_entry(cfg, check)
+            if entry is None:
+                _set(wu, "status", "blocked_human")
+                _note(wu)
+                print(f"   WAIT BLOCKED — {wu.wu_id} waits on check "
+                      f"`{check}`, which is not in `wait_checks:` of "
+                      f".specfuse/verification.yml. Add it there (or fix "
+                      f"the unit's `waits.check`), then re-run.")
+                continue
+            last = _parse_moment(wu.wait_checked_at)
+            every = _positive_int(wu.waits.get("every"),
+                                  WAIT_CHECK_EVERY_MINUTES)
+            satisfied = False
+            if not dry_run and (
+                    last is None
+                    or now >= last + dt.timedelta(minutes=every)):
+                timeout = _positive_int(entry.get("timeout_seconds"),
+                                        WAIT_CHECK_TIMEOUT_SECONDS)
+                _wait_check_output = ""
+                started = time.monotonic()
+                timed_out = False
+                try:
+                    exit_code = _run_wait_check(
+                        str(entry["command"]), REPO_ROOT.resolve(), timeout)
+                except subprocess.TimeoutExpired:
+                    exit_code, timed_out = None, True
+                except OSError:
+                    exit_code = None
+                _emit("wait_check_ran", wu, {
+                    "check": check,
+                    "exit_code": exit_code,
+                    "timed_out": timed_out,
+                    "duration_seconds": round(time.monotonic() - started, 3),
+                    "output_tail": _wait_check_output[-WAIT_CHECK_TAIL_CHARS:],
+                })
+                _set(wu, "wait_checked_at", now.isoformat())
+                _set(wu, "wait_check_exit",
+                     "timeout" if exit_code is None else str(exit_code))
+                _note(wu)
+                satisfied = check_passed = exit_code == 0
+        if satisfied:
+            if wu.status == stop_rules.WAITING:
+                _set(wu, "status", "pending")
+                _note(wu)
+            if was_waiting or check_passed:
+                _emit("unit_wait_satisfied", wu, {
+                    "waits_on": wait_waits_on(wu.waits)})
+        elif wu.status != stop_rules.WAITING:
+            if not wu.waiting_since:
+                _set(wu, "waiting_since", now.isoformat())
+            _set(wu, "status", stop_rules.WAITING)
+            _note(wu)
+            _emit("unit_waiting", wu, {
+                "waits_on": wait_waits_on(wu.waits),
+                "resume_at": wait_resume_at(wu, now)})
+    return changed
+
+
+def format_waiting_halt(waiting: "list[WorkUnit]", gate_number: int,
+                        resume_command: str) -> str:
+    """What a run that ends at return code 4 prints: what is awaited, until
+    when, and how to resume."""
+    lines = [f"\nGate {gate_number} is waiting, not stuck: no unit can run "
+             f"until a wait is over. Nobody needs to act."]
+    for wu in waiting:
+        until = wait_not_before(wu)
+        lines.append(f"  - {wu.wu_id} waits until "
+                     f"{until.isoformat() if until else '(a check)'}")
+    lines.append(f"Run again later to resume: {resume_command}")
+    return "\n".join(lines)
+
+
+#: How long a unit may stay `waiting` before it becomes a person's problem
+#: when its `waits:` names no `give_up_after`.
+WAIT_GIVE_UP_DEFAULT = "7d"
+
+#: Default `--wait-limit`: the longest a run sleeps for one tick.
+WAIT_LIMIT_DEFAULT = "60m"
+
+HALT_REASON_WAIT_GAVE_UP = "wait_gave_up"
+
+#: Sleeps between wait ticks. Tests replace this; nothing else sleeps for a wait.
+_wait_sleep = time.sleep
+
+
+def parse_wait_limit(value: str) -> int:
+    """`--wait-limit` as seconds: `<integer><unit>` (s/m/h/d) or a bare `0`
+    (never sleep). Raises ValueError naming the value otherwise."""
+    if str(value).strip() == "0":
+        return 0
+    from specfuse.monitor.durations import parse_duration_seconds
+    return parse_duration_seconds(str(value).strip(), "--wait-limit")
+
+
+def wait_give_up_seconds(wu: "WorkUnit") -> int:
+    """The unit's `give_up_after` in seconds; the default when absent or
+    invalid (lint reports an invalid one)."""
+    from specfuse.monitor.durations import parse_duration_seconds
+    raw = (wu.waits or {}).get("give_up_after")
+    for candidate in (raw, WAIT_GIVE_UP_DEFAULT):
+        if candidate is None:
+            continue
+        try:
+            return parse_duration_seconds(str(candidate).strip(),
+                                          "give_up_after")
+        except ValueError:
+            continue
+    return 7 * 86400
+
+
+def wait_given_up(wu: "WorkUnit", now: "dt.datetime") -> bool:
+    """True when `wu` has been `waiting` for longer than its `give_up_after`."""
+    if wu.status != stop_rules.WAITING:
+        return False
+    since = _parse_moment(wu.waiting_since)
+    if since is None:
+        return False
+    return (now - since).total_seconds() > wait_give_up_seconds(wu)
+
+
+def next_wait_tick(waiting: "list[WorkUnit]",
+                   now: "dt.datetime") -> "dt.datetime | None":
+    """The earliest moment a waiting unit's wait is worth looking at again: its
+    `not_before` when that is ahead, else (a check, `not_before` past) the last
+    check's time plus `every`. None when no unit has a tick ahead of `now`."""
+    ticks = []
+    for wu in waiting:
+        not_before = wait_not_before(wu)
+        if not_before is not None and not_before > now:
+            ticks.append(not_before)
+            continue
+        if not (wu.waits or {}).get("check"):
+            continue
+        last = _parse_moment(wu.wait_checked_at)
+        if last is None:
+            continue
+        every = _positive_int(wu.waits.get("every"), WAIT_CHECK_EVERY_MINUTES)
+        due = last + dt.timedelta(minutes=every)
+        if due > now:
+            ticks.append(due)
+    return min(ticks) if ticks else None
+
+
+def format_wait_given_up_brief(wu: "WorkUnit", gate_number: int,
+                               remaining_wu_ids: list, resume_command: str,
+                               now: "dt.datetime") -> str:
+    """The brief for a unit whose wait outlived `give_up_after`: what it
+    waited on, for how long, and the last check's exit and time."""
+    waits = wu.waits or {}
+    awaited = []
+    not_before = wait_not_before(wu)
+    if not_before is not None:
+        awaited.append(f"a time ({not_before.isoformat()})")
+    check = str(waits.get("check") or "").strip()
+    if check:
+        awaited.append(f"the check `{check}`")
+    awaited_text = " and ".join(awaited) or "its `waits:`"
+    since = _parse_moment(wu.waiting_since)
+    if check:
+        if wu.wait_checked_at:
+            last = (f"The last check ran at {wu.wait_checked_at} and "
+                    + ("timed out" if wu.wait_check_exit == "timeout"
+                       else f"exited {wu.wait_check_exit or 'with no recorded code'}")
+                    + ".")
+        else:
+            last = "The check never ran."
+    else:
+        last = "No check was configured."
+    give_up = waits.get("give_up_after") or WAIT_GIVE_UP_DEFAULT
+    remaining = ", ".join(remaining_wu_ids) if remaining_wu_ids else "(none)"
+    lines = [
+        f"WAIT GAVE UP — {wu.wu_id} ({wu.title})",
+        "",
+        f"{wu.wu_id} has waited on {awaited_text} since "
+        f"{since.isoformat() if since else wu.waiting_since or '(unknown)'}, "
+        f"longer than its `give_up_after` ({give_up}); it is now "
+        f"`blocked_human`. Gate {gate_number} is open.",
+        last,
+        f"Work units still waiting behind it: {remaining}.",
+        "",
+        "Options:",
+        "1. Look into why the wait never ended, then re-arm the unit "
+        "(`/unblock-wu`): its clock starts again. Pros: the run resumes by "
+        "itself. Cons: it waits again.",
+        "2. Abandon the unit (`/unblock-wu`, choose abandon). Pros: the rest "
+        "of the gate proceeds. Cons: anything depending on it is stranded.",
+        "Recommended: option 1, after checking what the wait expected.",
+        "",
+        f"Resume after re-arming:\n  {resume_command}",
+    ]
+    return "\n".join(lines)
+
+
+def halt_for_wait_given_up(wu: "WorkUnit", backend: "Backend",
+                           gate_number: int, feature_id: str,
+                           events_path: Path, remaining_wu_ids: list,
+                           resume_command: str, now: "dt.datetime") -> int:
+    """Run-loop halt: a wait outlived `give_up_after`. Sets the unit
+    `blocked_human` (clearing `waiting_since`, so re-arming starts a fresh
+    clock), emits the same `human_escalation` a human unit does, prints the
+    brief and returns 1."""
+    message = format_wait_given_up_brief(
+        wu, gate_number, remaining_wu_ids, resume_command, now)
+    backend.set_wu(wu, "status", "blocked_human")
+    backend.set_wu(wu, "waiting_since", "")
+    flush_events(events_path, [build_event(
+        "human_escalation", wu.wu_id, {
+            "reason": HALT_REASON_WAIT_GAVE_UP,
+            "gate": gate_number,
+            "remaining_wu_ids": remaining_wu_ids,
+            "resume_command": resume_command,
+            "message": message,
+        })])
+    commit_bookkeeping(
+        [wu.file, events_path],
+        f"chore(loop): gate {gate_number} halted, wait gave up "
+        f"({wu.wu_id})\n\nFeature: {feature_id}",
+    )
+    print(f"\n{message}")
+    return 1
+
+
 def reset_interrupted_units(units: "list[WorkUnit]", backend) -> "list[WorkUnit]":
     """Return every `in_progress` unit to `pending` with `attempts: 0` (#3602).
 
@@ -14274,7 +14727,10 @@ def describe_stranded_units(
     """
     abandoned_ids = abandoned_ids or set()
     blocked, interrupted, waiting_on_abandoned, other = [], [], [], []
+    waiting = [wu for wu in stranded if wu.status == "waiting"]
     for wu in stranded:
+        if wu.status == "waiting":
+            continue  # named as waiting below, not as a problem
         if wu.status == "blocked_human":
             blocked.append(wu)
         elif wu.status == "in_progress":
@@ -14284,9 +14740,18 @@ def describe_stranded_units(
         else:
             other.append(wu)
 
-    cause_ids = {wu.wu_id for wu in blocked + interrupted + waiting_on_abandoned}
+    cause_ids = {wu.wu_id for wu in blocked + interrupted
+                 + waiting_on_abandoned + waiting}
     lines = [f"\nGate {gate_number} halted: {len(stranded)} work unit(s) "
              f"never became ready."]
+
+    # A unit waiting on a time or a check is not a fault (FEAT-LOOP-2026-0263):
+    # name it and what sits behind it as waiting, and ask nobody to act.
+    for wu in waiting:
+        lines.append(
+            f"\n  {wu.wu_id} is waiting on a time or a check; nothing is "
+            f"wrong. A later run resumes it once its wait is over.")
+        lines.append(_downstream_line(wu.wu_id, other, cause_ids))
 
     for wu in blocked:
         reason = ""
@@ -14318,7 +14783,8 @@ def describe_stranded_units(
 
     unattributed = [wu for wu in other
                     if not any(d in cause_ids for d in (wu.depends_on or []))]
-    if unattributed and not (blocked or interrupted or waiting_on_abandoned):
+    if unattributed and not (blocked or interrupted or waiting_on_abandoned
+                             or waiting):
         ids = ", ".join(wu.wu_id for wu in unattributed)
         lines.append(
             f"\n  {ids} never became ready and no blocked, interrupted or "
@@ -14445,6 +14911,15 @@ def progress_outlook_inputs(feature_dir: Path) -> dict:
             row = {"id": ref["id"], "status": fm.get("status", "pending"),
                    "type": fm.get("type", "implementation"),
                    "depends_on": list(ref.get("depends_on", []) or [])}
+            waits = fm.get("waits")
+            if row["status"] == stop_rules.WAITING and isinstance(waits, dict):
+                row["waits_on"] = wait_waits_on(waits)
+                row["resume_at"] = wait_resume_at(
+                    types.SimpleNamespace(
+                        waits=waits,
+                        wait_checked_at=str(
+                            fm.get("wait_checked_at", "") or "").strip()),
+                    _now())
             rows.append(row)
             if row["status"] == DONE:
                 done_ids.add(row["id"])
@@ -14483,6 +14958,7 @@ def run(
     prepare: bool = False,
     prepare_only: bool = False,
     no_baseline_probe: bool = False,
+    wait_limit_seconds: int = 3600,
 ) -> int:
     # Fail-fast on a malformed verification.yml BEFORE we touch any WU state.
     # The per-gate `verify()` call lazy-loads the same file; if it's malformed,
@@ -14797,8 +15273,55 @@ def run(
                 batch_outcomes.update(session_batch.outcomes)
                 session_batch.close()
                 session_batch = None
+            def _wait_event(event_type, wu, payload):
+                flush_events(events_path, [build_event(
+                    event_type, wu.wu_id, payload)])
+                _progress.report_event(event_type, wu.wu_id)
+
+            _waited = apply_waits(units, done_ids, backend, _now(),
+                                  dry_run=dry_run, cfg=cfg, emit=_wait_event)
+            if _waited and not dry_run:
+                commit_bookkeeping(
+                    [wu.file for wu in _waited] + [events_path],
+                    "chore(loop): " + ", ".join(
+                        f"{wu.wu_id} {wu.status}" for wu in _waited)
+                    + f"\n\nFeature: {feature_id}",
+                )
+            # A wait that outlived `give_up_after` is a person's problem; the
+            # run halts as for a human unit (FEAT-LOOP-2026-0263/T03).
+            if not dry_run:
+                _gave_up = next((u for u in units
+                                 if wait_given_up(u, _now())), None)
+                if _gave_up is not None:
+                    _print_batch_summary()
+                    return halt_for_wait_given_up(
+                        _gave_up, backend, gate.number, feature_id,
+                        events_path,
+                        [w.wu_id for w in units
+                         if w.wu_id != _gave_up.wu_id
+                         and w.status not in (DONE, "abandoned")],
+                        resume_command_for(feature_id), _now())
             pending = ready(units, done_ids)
             if not pending:
+                # Only waiting units stand in the way: sleep through a near
+                # tick and look again, inside this same gate; a far tick (or
+                # `--wait-limit 0`) falls through to the exit-4 stop below.
+                if not dry_run and wait_limit_seconds > 0:
+                    _wstop = stop_rules.waiting_stop(
+                        units, done_ids, gate_number=gate.number)
+                    if _wstop is not None:
+                        _wnow = _now()
+                        _tick = next_wait_tick(
+                            [u for u in units if u.wu_id in _wstop.wu_ids],
+                            _wnow)
+                        if _tick is not None:
+                            _delay = (_tick - _wnow).total_seconds()
+                            if _delay <= wait_limit_seconds:
+                                print(f"\nGate {gate.number} is waiting; "
+                                      f"sleeping {int(_delay)}s until "
+                                      f"{_tick.isoformat()}.")
+                                _wait_sleep(max(_delay, 0))
+                                continue
                 break
             # The brakes act before a batch launches, never between the
             # members of a running one (FEAT-LOOP-2026-0105/T05).
@@ -16791,6 +17314,18 @@ def run(
                     resume_command_for(feature_id),
                 ))
             return 1
+        # Only waiting units (and what sits behind them) stand in the way: the
+        # run is not stuck and nobody is needed, so it ends with its own code
+        # and a later run resumes the units (FEAT-LOOP-2026-0263).
+        _waiting_stop = stop_rules.waiting_stop(
+            units, done_ids, gate_number=gate.number)
+        if _waiting_stop is not None:
+            _print_batch_summary()
+            print(format_waiting_halt(
+                [u for u in units if u.wu_id in _waiting_stop.wu_ids],
+                gate.number, resume_command_for(feature_id)))
+            _progress.note_waiting_stop()
+            return EXIT_WAITING
         if stranded:
             # #3323: name the cause that applies rather than always blaming an
             # abandoned dependency. `units` is this gate's full set, so the
@@ -17482,6 +18017,11 @@ def main() -> int:
                     "unchanged; only the preexisting_gate_failure pre-dispatch "
                     "halt is disabled, since with no probe there is no failing "
                     "set for it to fire on.")
+    ap.add_argument("--wait-limit", default=WAIT_LIMIT_DEFAULT, metavar="DURATION",
+                    help="When only `waiting` units (waits: not_before / check) "
+                    "block progress, sleep until the next tick if it is within "
+                    "this long (<integer><s|m|h|d>, default 60m); otherwise "
+                    "exit with code 4. `0` never sleeps.")
     ap.add_argument("--recheck-verdict", metavar="FEATURE_ID",
                     help="Re-read the named feature's terminal close WU verdict "
                     "from disk and fire the terminal flips (gate/roadmap-row/"
@@ -17531,13 +18071,19 @@ def main() -> int:
         # the run cannot continue, so the run does not continue.
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
+    try:
+        wait_limit_seconds = parse_wait_limit(args.wait_limit)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     _progress.forget_run()
     raised = True
     try:
         rc = run(args.feature, args.dry_run,
                  force_full_close=args.force_full_close,
                  prepare=args.prepare, prepare_only=args.prepare_only,
-                 no_baseline_probe=args.no_baseline_probe)
+                 no_baseline_probe=args.no_baseline_probe,
+                 wait_limit_seconds=wait_limit_seconds)
         raised = False
         return rc
     finally:

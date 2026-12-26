@@ -11,7 +11,7 @@ generated_surfaces: []     # OPTIONAL
 <!--
 One line per frontmatter field, including the optional `prep`, `oracles`,
 `extra_gates`, `max_attempts`, `iterate_on_failure`, `produces`,
-`produces_driver_helper`, `human_only`, `provenance` and `auto_close_disabled`
+`produces_driver_helper`, `waits`, `human_only`, `provenance` and `auto_close_disabled`
 keys: `docs/methodology.md` §2, their one home. Do not restate them here;
 dependencies live in PLAN.md's `depends_on` graph, not in frontmatter.
 
