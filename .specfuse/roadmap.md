@@ -141,7 +141,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0260 | Monitor: cap new issues per component per run and roll the overflow into one summary issue | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0260) |
 | FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0261) |
 | FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0262) |
-| FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | planned | — | [→ detail](#feat-loop-2026-0263) |
+| FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | active | `.specfuse/features/FEAT-LOOP-2026-0263-unit-waits/` | [→ detail](#feat-loop-2026-0263) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -952,7 +952,7 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Benefits.** Coordinators stop reporting a person as needed when nobody is. A soak or a scheduled check no longer needs a human to come back and re-arm the unit when the world is ready. The evidence of the wait (what was checked, when, and with what result) lands in the event log instead of in someone's memory.
 
-**Status: planned.**
+**Status: active.**
 
 ## Notes
 
