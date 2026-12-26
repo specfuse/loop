@@ -12,6 +12,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/artifact.py, specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T01#3
@@ -22,6 +23,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/artifact.py, specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T01#4
@@ -32,6 +34,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/artifact.py, specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T01#5
@@ -42,6 +45,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, specfuse/monitor/artifact.py, specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T02#1
@@ -58,6 +62,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T02#3
@@ -68,6 +73,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T02#4
@@ -78,6 +84,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T02#5
@@ -88,6 +95,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py, tests/test_app_insights_query_schema_check.py
 
 ### T03#1
@@ -104,6 +112,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, tests/test_lint_monitoring_resource_pressure.py
 
 ### T03#3
@@ -114,7 +123,8 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
-- **covers:** specfuse/loop/lint_monitoring.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, tests/test_lint_monitoring_resource_pressure.py
+- **carried_from_attempt:** `1`
+- **covers:** specfuse/loop/lint_monitoring.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, tests/test_lint_monitoring_resource_pressure.py, tests/test_monitoring_example.py
 
 ### T03#4
 
@@ -124,6 +134,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/loop/lint_monitoring.py, docs/concepts/monitoring-schema.md, specfuse/loop/data/docs/concepts/monitoring-schema.md, .specfuse/monitoring.yml.example, specfuse/loop/data/monitoring.yml.example, tests/test_lint_monitoring_resource_pressure.py
 
 ### T04#1
@@ -140,7 +151,8 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
-- **covers:** .specfuse/rules/design-for-diagnosis.md, specfuse/loop/data/rules/design-for-diagnosis.md, tests/test_runtime_metrics_rule.py
+- **carried_from_attempt:** `1`
+- **covers:** .specfuse/rules/design-for-diagnosis.md, specfuse/loop/data/rules/design-for-diagnosis.md, tests/test_runtime_metrics_rule.py, tests/test_scaffold_data_in_sync.py
 
 ### T04#3
 
@@ -150,6 +162,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** .specfuse/rules/design-for-diagnosis.md, specfuse/loop/data/rules/design-for-diagnosis.md, tests/test_runtime_metrics_rule.py
 
 ### T06#1
@@ -166,6 +179,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py
 
 ### T06#3
@@ -176,6 +190,7 @@
 - **state:** `pass`
 - **proved_at_sha:** `8d39480a`
 - **attempt:** `1`
+- **carried_from_attempt:** `1`
 - **covers:** specfuse/monitor/providers/azure_app_insights.py, tests/test_resource_pressure.py
 
 ### T05#1
