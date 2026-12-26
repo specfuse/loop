@@ -12,9 +12,9 @@ gate_set: plannext
 driver_version: 0.37.2
 started_at: 2026-12-26T17:29:49.873636+00:00
 duration_seconds: 349.575
-cost_usd: 1.082195
-input_tokens: 74
-output_tokens: 33778
+cost_usd: 1.261593
+input_tokens: 78
+output_tokens: 34166
 ---
 
 # G1-CLOSE — terminal close
