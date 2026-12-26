@@ -95,6 +95,8 @@ a diagnosis pass).
 - Walk PLAN.md's gates graph. For each WU file, read frontmatter.
   Collect every WU with `status: blocked_human` — these are the
   candidates. Note which gate each belongs to and that gate's status.
+- A `waiting` WU is not a candidate: it waits on a time or a check and the driver
+  resumes it on its own. Report its `waits_on` / `resume_at` and do not re-arm it.
 - If no blocked WU exists, stop and explain.
 
 ### 2. Surface the diagnosis context

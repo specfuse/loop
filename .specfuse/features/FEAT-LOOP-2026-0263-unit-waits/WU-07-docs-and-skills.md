@@ -1,14 +1,29 @@
 ---
 id: FEAT-LOOP-2026-0263/T07
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 effort: medium
 produces:
   - tests/test_unit_waits_docs.py
+  - docs/methodology.md
+  - .specfuse/templates/WU.template.md
+  - plugins/specfuse/skills/verification/SKILL.md
+  - plugins/specfuse/skills/authoring-work-units/SKILL.md
+  - plugins/specfuse/skills/unblock-wu/SKILL.md
+  - plugins/specfuse/skills/attention/SKILL.md
+  - plugins/specfuse/skills/gate-status/SKILL.md
+  - specfuse/loop/data/docs/methodology.md
+  - specfuse/loop/data/templates/WU.template.md
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T19:16:51.677704+00:00
+duration_seconds: 69.877
+cost_usd: 0.264221
+input_tokens: 18
+output_tokens: 5479
 ---
 
 # T07 — document `waits:` for unit authors and teach the skills `waiting`

@@ -237,6 +237,14 @@ declares and assert each resolves in the regenerated artifact, with §9's
 unit the identifier does not resolve, after it, it does. Write
 `Red-test substitute: structural assertion (§9)` rather than an exemption.
 
+## 12b. `waits:` — a unit that waits on the world, not a person
+
+If a unit's only remaining blocker is a time, a soak or a check that will pass later,
+do not make it a `human` unit. Split it: a `human` unit for the person's part, then an
+`implementation` unit with `waits:` (`not_before`, `check` naming a `wait_checks:` entry
+in `verification.yml`, `every` default 15, `give_up_after` default 7d). The driver parks
+it `waiting` and resumes it itself. Keys and run behaviour: `docs/methodology.md` §2.
+
 ## 13. `produces:` — declare named-file deliverables so the driver enforces them
 
 Declare each named-file deliverable in `produces:`. The driver's presence gate
