@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0263/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 7.00
 effort: high
 produces:
@@ -12,6 +12,12 @@ produces:
   - tests/test_unit_waits.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T18:52:47.525790+00:00
+duration_seconds: 232.178
+cost_usd: 0.764858
+input_tokens: 46
+output_tokens: 21584
 ---
 
 # T01 — walking skeleton: a unit waits until `not_before`, the run exits 4, a later run resumes it

@@ -1035,6 +1035,14 @@ class WorkUnit:
     # applies to every unit unconditionally, so this flag no longer gates
     # anything.
     replan_stub_trigger: bool = False
+    # OPTIONAL wait on the world (FEAT-LOOP-2026-0263): a block mapping with
+    # `not_before` (ISO-8601 with an offset). A unit whose dependencies are done
+    # but whose wait is unsatisfied is parked `waiting`, not dispatched. None
+    # when the unit declares no `waits:`.
+    waits: "dict | None" = None
+    # When the driver first parked the unit `waiting`; written once, the
+    # start of `give_up_after`'s clock. Empty until then.
+    waiting_since: str = ""
 
 
 @dataclass
@@ -1575,6 +1583,12 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
         # default fail the same way with the same message.
         max_attempts = raw_max_attempts
     replan_stub_trigger = bool(fm.get("replan_stub_trigger", False))
+    raw_waits = fm.get("waits")
+    if raw_waits is not None and not isinstance(raw_waits, dict):
+        raise ValueError(
+            f"{path}: `waits` must be a block mapping (`not_before: ...` on "
+            f"an indented line), got {type(raw_waits).__name__!r}"
+        )
     return WorkUnit(
         wu_id=ref["id"],
         file=path,
@@ -1599,6 +1613,8 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
         iterate_on_failure=iterate_on_failure,
         evidence=str(fm.get("evidence", "") or "").strip(),
         replan_stub_trigger=replan_stub_trigger,
+        waits=dict(raw_waits) if raw_waits else None,
+        waiting_since=str(fm.get("waiting_since", "") or "").strip(),
     )
 
 
@@ -14219,6 +14235,90 @@ def ready(units: list[WorkUnit], done_ids: set[str]) -> list[WorkUnit]:
     return stop_rules.ready_units(units, done_ids)
 
 
+# --------------------------------------------------------------------------- #
+# Unit waits (FEAT-LOOP-2026-0263)                                            #
+# --------------------------------------------------------------------------- #
+
+# Return code of a run that stops only because every unit that could still
+# run is `waiting` (a time or a check): nothing is wrong and nobody is needed.
+# Distinct from 1 (a person), 2 (unarmed drafts) and 3 (driver restart).
+EXIT_WAITING = 4
+
+
+def _now() -> "dt.datetime":
+    """The wait clock. Tests patch this; nothing else reads the time for a
+    unit's wait."""
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def wait_not_before(wu: "WorkUnit") -> "dt.datetime | None":
+    """The unit's `waits.not_before` as an aware datetime; None when it has no
+    wait on a time, or the value does not parse (lint reports that)."""
+    raw = (wu.waits or {}).get("not_before")
+    if raw is None:
+        return None
+    try:
+        moment = dt.datetime.fromisoformat(str(raw).strip())
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    return moment
+
+
+def wait_satisfied(wu: "WorkUnit", now: "dt.datetime") -> bool:
+    """True when nothing in the unit's `waits:` still holds it back at `now`."""
+    not_before = wait_not_before(wu)
+    return not_before is None or now >= not_before
+
+
+def apply_waits(units: "list[WorkUnit]", done_ids: "set[str]", backend,
+                now: "dt.datetime", dry_run: bool = False) -> "list[WorkUnit]":
+    """Park and resume units whose dependencies are done and that carry
+    `waits:`. An unsatisfied wait sets the unit `waiting` (with `waiting_since`
+    the first time); a satisfied one returns a `waiting` unit to `pending`,
+    leaving `waiting_since` as written. Returns the units whose file changed.
+    A dry run changes memory only."""
+    changed: "list[WorkUnit]" = []
+
+    def _set(wu, key, value):
+        if dry_run:
+            setattr(wu, key, value)
+        else:
+            backend.set_wu(wu, key, value)
+
+    for wu in units:
+        if not wu.waits or wu.status not in (*stop_rules.DISPATCHABLE,
+                                             stop_rules.WAITING):
+            continue
+        if not all(d in done_ids for d in wu.depends_on):
+            continue
+        if wait_satisfied(wu, now):
+            if wu.status == stop_rules.WAITING:
+                _set(wu, "status", "pending")
+                changed.append(wu)
+        elif wu.status != stop_rules.WAITING:
+            if not wu.waiting_since:
+                _set(wu, "waiting_since", now.isoformat())
+            _set(wu, "status", stop_rules.WAITING)
+            changed.append(wu)
+    return changed
+
+
+def format_waiting_halt(waiting: "list[WorkUnit]", gate_number: int,
+                        resume_command: str) -> str:
+    """What a run that ends at return code 4 prints: what is awaited, until
+    when, and how to resume."""
+    lines = [f"\nGate {gate_number} is waiting, not stuck: no unit can run "
+             f"until a wait is over. Nobody needs to act."]
+    for wu in waiting:
+        until = wait_not_before(wu)
+        lines.append(f"  - {wu.wu_id} waits until "
+                     f"{until.isoformat() if until else '(a check)'}")
+    lines.append(f"Run again later to resume: {resume_command}")
+    return "\n".join(lines)
+
+
 def reset_interrupted_units(units: "list[WorkUnit]", backend) -> "list[WorkUnit]":
     """Return every `in_progress` unit to `pending` with `attempts: 0` (#3602).
 
@@ -14797,6 +14897,15 @@ def run(
                 batch_outcomes.update(session_batch.outcomes)
                 session_batch.close()
                 session_batch = None
+            _waited = apply_waits(units, done_ids, backend, _now(),
+                                  dry_run=dry_run)
+            if _waited and not dry_run:
+                commit_bookkeeping(
+                    [wu.file for wu in _waited],
+                    "chore(loop): " + ", ".join(
+                        f"{wu.wu_id} {wu.status}" for wu in _waited)
+                    + f"\n\nFeature: {feature_id}",
+                )
             pending = ready(units, done_ids)
             if not pending:
                 break
@@ -16791,6 +16900,17 @@ def run(
                     resume_command_for(feature_id),
                 ))
             return 1
+        # Only waiting units (and what sits behind them) stand in the way: the
+        # run is not stuck and nobody is needed, so it ends with its own code
+        # and a later run resumes the units (FEAT-LOOP-2026-0263).
+        _waiting_stop = stop_rules.waiting_stop(
+            units, done_ids, gate_number=gate.number)
+        if _waiting_stop is not None:
+            _print_batch_summary()
+            print(format_waiting_halt(
+                [u for u in units if u.wu_id in _waiting_stop.wu_ids],
+                gate.number, resume_command_for(feature_id)))
+            return EXIT_WAITING
         if stranded:
             # #3323: name the cause that applies rather than always blaming an
             # abandoned dependency. `units` is this gate's full set, so the

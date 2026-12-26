@@ -49,7 +49,7 @@ REQUIRED_FEATURE_KEYS = {"feature_id", "title", "branch", "roadmap_goal", "statu
 VALID_TYPES = {"implementation", "retrospective", "lessons", "docs", "plan-next", "close",
                "close-intermediate", "human"}
 VALID_STATUS = {"draft", "pending", "ready", "in_progress", "in_review", "done",
-                "blocked_human", "abandoned"}
+                "blocked_human", "abandoned", "waiting"}
 # Feature (PLAN.md) and gate status vocabularies the DRIVER branches on. Kept
 # here (duplicated from loop.py's status literals, like VALID_TYPES/VALID_STATUS
 # above) so the linter validates the same set the driver acts on — an

@@ -54,6 +54,7 @@ ABANDONED = "abandoned"
 DRAFT = "draft"
 BLOCKED_HUMAN = "blocked_human"
 IN_PROGRESS = "in_progress"
+WAITING = "waiting"
 PASSED = "passed"
 AWAITING_REVIEW = "awaiting_review"
 HUMAN_WU_TYPE = "human"
@@ -67,6 +68,7 @@ STOP_HUMAN_UNIT = "human_unit"               # P3, rc 1
 STOP_BUDGET = "budget"                       # P4, rc 1
 STOP_BLOCKED = "blocked"                     # P5, rc 1
 STOP_GATE_END = "gate_end"                   # P6-P8, rc 0
+STOP_WAITING = "waiting"                     # only waiting units block, rc 4
 
 
 @dataclass(frozen=True)
@@ -253,6 +255,39 @@ def blocked_stop(units, done_ids, gate_number=None) -> "Stop | None":
                   and status[_unit_id(u)] == BLOCKED_HUMAN)
     return Stop(kind=STOP_BLOCKED, rc=1, gate=gate_number,
                 wu_ids=stranded, human_wu_ids=human)
+
+
+def waiting_stop(units, done_ids, gate_number=None) -> "Stop | None":
+    """The gate cannot end and the only thing in the way is time: every
+    stranded unit is `waiting` or sits behind a `waiting` unit, and none is a
+    person's (FEAT-LOOP-2026-0263/T01). rc 4: nothing is wrong and nobody is
+    needed; a later run resumes the unit once its wait is over.
+
+    None when nothing waits, or when some stranded unit is stranded for
+    another reason (`blocked_human`, an `abandoned` dependency): that stop is
+    `blocked_stop`'s, rc 1, and a person is needed.
+    """
+    stranded = blocked_stop(units, done_ids, gate_number=gate_number)
+    if stranded is None:
+        return None
+    by_id = {_unit_id(u): u for u in units}
+    waiting = [i for i in stranded.wu_ids if _unit_status(by_id[i]) == WAITING]
+    if not waiting:
+        return None
+    behind = set(waiting)
+    grew = True
+    while grew:
+        grew = False
+        for i in stranded.wu_ids:
+            if i not in behind and any(
+                    d in behind for d in _unit_deps(by_id[i])):
+                behind.add(i)
+                grew = True
+    if any(i not in behind or _unit_status(by_id[i]) == BLOCKED_HUMAN
+           for i in stranded.wu_ids):
+        return None
+    return Stop(kind=STOP_WAITING, rc=4, gate=gate_number,
+                wu_ids=tuple(waiting), needs_person=False)
 
 
 # --------------------------------------------------------------------------- #
