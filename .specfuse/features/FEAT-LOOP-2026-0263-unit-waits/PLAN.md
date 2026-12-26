@@ -5,7 +5,7 @@ slug: unit-waits
 branch: feat/FEAT-LOOP-2026-0263-unit-waits
 roadmap_goal: A unit that only waits on the world (a time, a soak, a check that will pass later) is parked as `waiting`, not as a person being needed, and the driver resumes it by itself when the wait is over.
 autonomy_default: auto
-status: active
+status: done
 planned_cost_usd: 45.00
 ---
 
