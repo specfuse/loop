@@ -14287,10 +14287,42 @@ WAIT_CHECK_TIMEOUT_SECONDS = 300
 WAIT_CHECK_EVERY_MINUTES = 15
 
 
+#: How much of a wait check's output the `wait_check_ran` event keeps.
+WAIT_CHECK_TAIL_CHARS = 2000
+
+#: The tail of the output (stdout and stderr together) of the wait check
+#: `_run_wait_check` ran last. `apply_waits` clears it before each check and
+#: reads it after; a replacement runner that never sets it leaves it empty.
+_wait_check_output = ""
+
+
 def _run_wait_check(command: str, cwd: "Path", timeout: float) -> int:
     """Run a wait check's command through the shell from `cwd`; return its exit
-    code. Raises `subprocess.TimeoutExpired` after killing the whole process
-    group. Tests replace this; nothing else runs a wait check."""
+    code, leaving the tail of its output in `_wait_check_output`. Raises
+    `subprocess.TimeoutExpired` after killing the whole process group. Tests
+    replace this; nothing else runs a wait check."""
+    global _wait_check_output
+    _wait_check_output = ""
+    with tempfile.TemporaryFile() as sink:
+        try:
+            return _run_wait_check_into(command, cwd, timeout, sink)
+        finally:
+            _wait_check_output = _tail_of(sink, WAIT_CHECK_TAIL_CHARS)
+
+
+def _tail_of(sink, chars: int) -> str:
+    """The last `chars` characters of what was written to the open file `sink`."""
+    try:
+        size = sink.seek(0, os.SEEK_END)
+        sink.seek(max(0, size - 4 * chars))
+        text = sink.read().decode("utf-8", errors="replace")
+    except (OSError, ValueError):
+        return ""
+    return text[-chars:]
+
+
+def _run_wait_check_into(command: str, cwd: "Path", timeout: float,
+                         sink) -> int:
     kwargs = (
         {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)}
         if sys.platform == "win32" else {"start_new_session": True})
@@ -14302,7 +14334,7 @@ def _run_wait_check(command: str, cwd: "Path", timeout: float) -> int:
         argv, shell = [bash, "-c", command], False
     proc = subprocess.Popen(  # nosec B602
         argv, shell=shell, cwd=str(cwd), stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=sink, stderr=subprocess.STDOUT,
         env=child_env_without_pin_marker(), **kwargs)
     try:
         return proc.wait(timeout=timeout)
@@ -14345,20 +14377,52 @@ def _parse_moment(raw: str) -> "dt.datetime | None":
     return moment if moment.tzinfo is not None else None
 
 
+def wait_waits_on(waits: "dict | None") -> dict:
+    """What a unit's `waits:` waits on, for STATUS.json and the events:
+    `{"not_before": <ISO-8601>, "check": <name>}` with only the keys it has."""
+    out: dict = {}
+    raw = (waits or {}).get("not_before")
+    if raw is not None:
+        try:
+            moment = dt.datetime.fromisoformat(str(raw).strip())
+        except ValueError:
+            moment = None
+        out["not_before"] = (moment.isoformat() if moment is not None
+                             else str(raw).strip())
+    check = str((waits or {}).get("check") or "").strip()
+    if check:
+        out["check"] = check
+    return out
+
+
+def wait_resume_at(wu, now: "dt.datetime") -> str:
+    """When the driver will next look at `wu`'s wait: the next tick when there
+    is one ahead of `now`, else `now` (a check is due, or its time has come).
+    `wu` needs `waits` and `wait_checked_at`."""
+    tick = next_wait_tick([wu], now)
+    return (tick or now).isoformat()
+
+
 def apply_waits(units: "list[WorkUnit]", done_ids: "set[str]", backend,
                 now: "dt.datetime", dry_run: bool = False,
-                cfg: "dict | None" = None) -> "list[WorkUnit]":
+                cfg: "dict | None" = None,
+                emit=None) -> "list[WorkUnit]":
     """Park and resume units whose dependencies are done and that carry
     `waits:`. An unsatisfied wait sets the unit `waiting` (with `waiting_since`
     the first time); a satisfied one returns a `waiting` unit to `pending`,
     leaving `waiting_since` as written. Returns the units whose file changed.
     A dry run changes memory only and runs no check.
 
+    `emit(event_type, wu, payload)`, when given, is called as `unit_waiting`
+    (a unit parked), `wait_check_ran` (a check ran) and `unit_wait_satisfied`
+    (a waiting unit's wait is over, or its check passed); never on a dry run.
+
     A `waits.check` names an entry of `cfg`'s `wait_checks:`. Once `not_before`
     (if any) has passed, the entry's command runs (`_run_wait_check`) no more
     often than every `every` minutes, counted from `wait_checked_at`; exit 0
     satisfies the wait, any other exit or a timeout does not. A name `cfg` does
     not list blocks the unit `blocked_human` and says which name."""
+    global _wait_check_output
     changed: "list[WorkUnit]" = []
 
     def _set(wu, key, value):
@@ -14371,12 +14435,18 @@ def apply_waits(units: "list[WorkUnit]", done_ids: "set[str]", backend,
         if wu not in changed:
             changed.append(wu)
 
+    def _emit(event_type, wu, payload):
+        if emit is not None and not dry_run:
+            emit(event_type, wu, payload)
+
     for wu in units:
         if not wu.waits or wu.status not in (*stop_rules.DISPATCHABLE,
                                              stop_rules.WAITING):
             continue
         if not all(d in done_ids for d in wu.depends_on):
             continue
+        was_waiting = wu.status == stop_rules.WAITING
+        check_passed = False
         satisfied = wait_satisfied(wu, now)
         check = str(wu.waits.get("check") or "").strip()
         if satisfied and check:
@@ -14398,25 +14468,43 @@ def apply_waits(units: "list[WorkUnit]", done_ids: "set[str]", backend,
                     or now >= last + dt.timedelta(minutes=every)):
                 timeout = _positive_int(entry.get("timeout_seconds"),
                                         WAIT_CHECK_TIMEOUT_SECONDS)
+                _wait_check_output = ""
+                started = time.monotonic()
+                timed_out = False
                 try:
                     exit_code = _run_wait_check(
                         str(entry["command"]), REPO_ROOT.resolve(), timeout)
-                except (subprocess.TimeoutExpired, OSError):
+                except subprocess.TimeoutExpired:
+                    exit_code, timed_out = None, True
+                except OSError:
                     exit_code = None
+                _emit("wait_check_ran", wu, {
+                    "check": check,
+                    "exit_code": exit_code,
+                    "timed_out": timed_out,
+                    "duration_seconds": round(time.monotonic() - started, 3),
+                    "output_tail": _wait_check_output[-WAIT_CHECK_TAIL_CHARS:],
+                })
                 _set(wu, "wait_checked_at", now.isoformat())
                 _set(wu, "wait_check_exit",
                      "timeout" if exit_code is None else str(exit_code))
                 _note(wu)
-                satisfied = exit_code == 0
+                satisfied = check_passed = exit_code == 0
         if satisfied:
             if wu.status == stop_rules.WAITING:
                 _set(wu, "status", "pending")
                 _note(wu)
+            if was_waiting or check_passed:
+                _emit("unit_wait_satisfied", wu, {
+                    "waits_on": wait_waits_on(wu.waits)})
         elif wu.status != stop_rules.WAITING:
             if not wu.waiting_since:
                 _set(wu, "waiting_since", now.isoformat())
             _set(wu, "status", stop_rules.WAITING)
             _note(wu)
+            _emit("unit_waiting", wu, {
+                "waits_on": wait_waits_on(wu.waits),
+                "resume_at": wait_resume_at(wu, now)})
     return changed
 
 
@@ -14823,6 +14911,15 @@ def progress_outlook_inputs(feature_dir: Path) -> dict:
             row = {"id": ref["id"], "status": fm.get("status", "pending"),
                    "type": fm.get("type", "implementation"),
                    "depends_on": list(ref.get("depends_on", []) or [])}
+            waits = fm.get("waits")
+            if row["status"] == stop_rules.WAITING and isinstance(waits, dict):
+                row["waits_on"] = wait_waits_on(waits)
+                row["resume_at"] = wait_resume_at(
+                    types.SimpleNamespace(
+                        waits=waits,
+                        wait_checked_at=str(
+                            fm.get("wait_checked_at", "") or "").strip()),
+                    _now())
             rows.append(row)
             if row["status"] == DONE:
                 done_ids.add(row["id"])
@@ -15176,11 +15273,16 @@ def run(
                 batch_outcomes.update(session_batch.outcomes)
                 session_batch.close()
                 session_batch = None
+            def _wait_event(event_type, wu, payload):
+                flush_events(events_path, [build_event(
+                    event_type, wu.wu_id, payload)])
+                _progress.report_event(event_type, wu.wu_id)
+
             _waited = apply_waits(units, done_ids, backend, _now(),
-                                  dry_run=dry_run, cfg=cfg)
+                                  dry_run=dry_run, cfg=cfg, emit=_wait_event)
             if _waited and not dry_run:
                 commit_bookkeeping(
-                    [wu.file for wu in _waited],
+                    [wu.file for wu in _waited] + [events_path],
                     "chore(loop): " + ", ".join(
                         f"{wu.wu_id} {wu.status}" for wu in _waited)
                     + f"\n\nFeature: {feature_id}",
@@ -17222,6 +17324,7 @@ def run(
             print(format_waiting_halt(
                 [u for u in units if u.wu_id in _waiting_stop.wu_ids],
                 gate.number, resume_command_for(feature_id)))
+            _progress.note_waiting_stop()
             return EXIT_WAITING
         if stranded:
             # #3323: name the cause that applies rather than always blaming an

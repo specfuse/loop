@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0263/T05
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 6.00
 effort: high
 produces:
@@ -17,6 +17,12 @@ produces:
   - tests/test_unit_waits_reporting.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T19:07:49.163306+00:00
+duration_seconds: 403.033
+cost_usd: 1.366114
+input_tokens: 84
+output_tokens: 33826
 ---
 
 # T05 — STATUS.json, events and the status-file contract know `waiting`

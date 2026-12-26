@@ -39,7 +39,8 @@ REPO_FEATURES = 8
 REPO_INTERVALS = 40
 FLOOR = 0.2
 
-NO_ETA_KINDS = ("arm", "human", "budget", "blocked")
+# `waiting`: the stop is a time or a check, not work the loop can time.
+NO_ETA_KINDS = ("arm", "human", "budget", "blocked", "waiting")
 
 
 def parse_time(text) -> "dt.datetime | None":

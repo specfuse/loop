@@ -16,9 +16,11 @@ The driver reports:
 
 - ``working`` from the start of a run, and again at each agent session and gate
   (a repeat of the last state writes nothing);
-- at the stop, ``done`` when the feature is complete and ``blocked`` for every
-  other stop reason (gate awaiting review, halted, error, any other stop): a
-  driver that has exited does not continue on its own, so the operator acts.
+- at the stop, ``done`` when the feature is complete, ``idle`` when every unit
+  left only waits on a time or a check (stop reason ``waiting``, return code 4:
+  nobody is needed, a later run resumes it) and ``blocked`` for every other
+  stop reason (gate awaiting review, halted, error, any other stop): a driver
+  that has exited does not continue on its own, so the operator acts.
 
 When it reports. Inside a Herdr terminal (``HC_TERMINAL_ID`` is set) by
 default; ``SPECFUSE_HERDR=1`` forces reporting on and ``SPECFUSE_HERDR=0`` off.
@@ -65,8 +67,10 @@ DONE = "done"
 IDLE = "idle"
 STATES = (WORKING, BLOCKED, DONE, IDLE)
 
-# `progress._stop_reason` values. Anything not listed is BLOCKED.
-_STOP_STATES = {"complete": DONE}
+# `progress._stop_reason` values. Anything not listed is BLOCKED. A run that
+# stopped because every unit left only waits on a time or a check needs nobody:
+# it is IDLE (Herdr's state for "nothing to act on yet"), never BLOCKED.
+_STOP_STATES = {"complete": DONE, "waiting": IDLE}
 
 _TTY = "/dev/tty"
 
