@@ -320,6 +320,58 @@ LEARNINGS_REACH_TIEBREAK_CAVEAT = (
 _LEARNINGS_FEAT_ID_RE = re.compile(r"^(" + _ids.FEATURE_ID_PATTERN + r")")
 
 
+# Past this many entries in LEARNINGS.md, the close suggests `/learnings-curate`
+# (#3272): the threshold the reporting consumer re-distils at. The file is
+# append-only and nothing bounds it otherwise; the skill merges and archives,
+# and writes only on the operator's accept.
+LEARNINGS_CURATE_HINT_ENTRIES = 50
+_LEARNINGS_ENTRY_LINE_RE = re.compile(r"^- \[")
+
+
+def count_learnings_entries(text: str) -> int:
+    """Entries in a LEARNINGS.md body: lines opening `- [`, outside fenced
+    code blocks and HTML comments (the format example and the scaffold's
+    notes are not entries)."""
+    count = 0
+    in_fence = False
+    in_comment = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if in_comment:
+            if "-->" in line:
+                in_comment = False
+            continue
+        if stripped.startswith("<!--") and "-->" not in stripped:
+            in_comment = True
+            continue
+        if _LEARNINGS_ENTRY_LINE_RE.match(line):
+            count += 1
+    return count
+
+
+def learnings_curate_hint(learnings_path: "Path | None" = None) -> "str | None":
+    """The line a close prints when LEARNINGS.md holds more than
+    `LEARNINGS_CURATE_HINT_ENTRIES` entries, or None (#3272)."""
+    path = learnings_path if learnings_path is not None else REPO_ROOT / LEARNINGS_PATH
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    entries = count_learnings_entries(text)
+    if entries <= LEARNINGS_CURATE_HINT_ENTRIES:
+        return None
+    return (
+        f"LEARNINGS.md has {entries} entries, above {LEARNINGS_CURATE_HINT_ENTRIES}: "
+        "consider /learnings-curate to merge duplicates and archive superseded "
+        "entries (it writes only on your accept)."
+    )
+
+
 def score_learnings_entries(
     learnings_path: "Path | None" = None,
     features_dir: "Path | None" = None,
@@ -16963,6 +17015,9 @@ def run(
                 "  - Or manually: read RETROSPECTIVE.md, "
                 "git push, gh pr create."
             )
+            curate_hint = learnings_curate_hint()
+            if curate_hint:
+                print(curate_hint)
         elif is_terminal_gate:
             # Verdict-aware (#1416): a hedged verdict means the flips were
             # withheld deliberately, and the old message told the operator to
