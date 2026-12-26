@@ -126,7 +126,7 @@ class EveryPerUnitEscalationSiteCarriesMessage(unittest.TestCase):
 
 class GateLevelEscalationsUnchanged(unittest.TestCase):
 
-    # Snapshot of today's four feature_id-keyed (gate-level) sites: reason ->
+    # Snapshot of today's five feature_id-keyed (gate-level) sites: reason ->
     # sorted payload keys. This unit does not touch these -- a gate-level
     # halt has no single unit to brief about -- so any diff here means a
     # gate-level site was accidentally widened or narrowed.
@@ -140,19 +140,25 @@ class GateLevelEscalationsUnchanged(unittest.TestCase):
         "broad_run_gate_failure": [
             "failing_gates", "gate", "message", "reason", "tree",
         ],
+        # FEAT-LOOP-2026-0267/T03: a broad run whose failing gate matches an
+        # environment marker halts as "could not run" instead.
+        "could_not_run": [
+            "failing_gate", "failing_gates", "failure_class", "gate",
+            "marker", "message", "reason", "tree",
+        ],
         "preexisting_gate_failure": [
             "attributed_to", "failing_gates", "gate", "message", "reason",
         ],
     }
 
-    def test_four_feature_id_keyed_sites_with_their_original_reasons(self):
+    def test_five_feature_id_keyed_sites_with_their_original_reasons(self):
         calls = _human_escalation_build_event_calls()
         gate_level = [
             c for c in calls if not _is_unit_keyed_subject(c.args[1])
         ]
         self.assertEqual(
-            len(gate_level), 4,
-            "expected exactly four feature_id-keyed (gate-level) "
+            len(gate_level), 5,
+            "expected exactly five feature_id-keyed (gate-level) "
             "human_escalation sites",
         )
 
