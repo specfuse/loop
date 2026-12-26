@@ -103,9 +103,11 @@ class _RunHarness(unittest.TestCase):
     def _clock(self, moment: dt.datetime):
         self._patch("_now", lambda: moment)
 
-    def _run(self) -> int:
+    def _run(self, wait_limit_seconds: int = 0) -> int:
+        # Sleeping is off unless a test asks for it: nothing here sleeps.
         with contextlib.redirect_stdout(io.StringIO()):
-            return loop.run(None, dry_run=False)
+            return loop.run(None, dry_run=False,
+                            wait_limit_seconds=wait_limit_seconds)
 
     @staticmethod
     def _fm(fdir: Path, name: str) -> dict:
@@ -287,10 +289,11 @@ class _CheckHarness(_RunHarness):
 
         self._patch("_run_wait_check", fake_runner)
 
-    def _run(self) -> int:
+    def _run(self, wait_limit_seconds: int = 0) -> int:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            rc = loop.run(None, dry_run=False)
+            rc = loop.run(None, dry_run=False,
+                          wait_limit_seconds=wait_limit_seconds)
         self.output = out.getvalue()
         return rc
 
@@ -520,3 +523,252 @@ class WaitingStopTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DEFAULT_LIMIT = 3600  # `--wait-limit` default: 60m
+
+
+class _FakeTime:
+    """A clock the fake sleeper advances: nothing sleeps for real."""
+
+    def __init__(self, start: dt.datetime):
+        self.now = start
+        self.sleeps = []
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += dt.timedelta(seconds=seconds)
+
+
+class SleepWithinLimitTest(_CheckHarness):
+    def _install(self, start):
+        fake = _FakeTime(start)
+        self._patch("_now", fake.clock)
+        self._patch("_wait_sleep", fake.sleep)
+        return fake
+
+    def test_near_tick_sleeps_once_then_dispatches_the_unit(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _write_feature(root, _not_before_block())
+            self._stub_driver()
+            fake = self._install(NOT_BEFORE - dt.timedelta(minutes=20))
+
+            rc = self._run(DEFAULT_LIMIT)
+
+            self.assertEqual(len(fake.sleeps), 1)
+            self.assertAlmostEqual(fake.sleeps[0], 20 * 60, delta=5)
+            self.assertEqual(rc, 0)
+            self.assertIn(f"{FEATURE_ID}/T02", self.dispatched)
+            self.assertLess(self.dispatched.index(f"{FEATURE_ID}/T02"),
+                            self.dispatched.index(f"{FEATURE_ID}/T03"))
+            self.assertEqual(self._fm(fdir, "T02")["status"], "done")
+
+    def test_a_runnable_unit_runs_before_the_run_sleeps(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _write_feature(root, _not_before_block())
+            self._stub_driver()
+            fake = self._install(NOT_BEFORE - dt.timedelta(minutes=20))
+
+            def sleeper(seconds):
+                self.assertIn(f"{FEATURE_ID}/T04", self.dispatched)
+                fake.sleep(seconds)
+
+            self._patch("_wait_sleep", sleeper)
+            self._run(DEFAULT_LIMIT)
+            self.assertEqual(len(fake.sleeps), 1)
+
+    def test_check_still_failing_after_the_sleep_leads_to_the_next_tick(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _set_wait_checks(root, _entry())
+            fdir = _write_feature(root, _check_block(every=15))
+            self._stub_driver()
+            self._stub_runner(1, 1, 0)
+            fake = self._install(NOT_BEFORE)
+
+            rc = self._run(DEFAULT_LIMIT)
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(self.check_calls), 3)
+            self.assertEqual(len(fake.sleeps), 2)
+            for seconds in fake.sleeps:
+                self.assertAlmostEqual(seconds, 15 * 60, delta=5)
+            self.assertEqual(self._fm(fdir, "T02")["status"], "done")
+
+    def test_check_failing_with_a_far_next_tick_exits_4(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _set_wait_checks(root, _entry())
+            fdir = _write_feature(root, _check_block(every=90))
+            self._stub_driver()
+            self._stub_runner(1)
+            fake = self._install(NOT_BEFORE)
+
+            rc = self._run(DEFAULT_LIMIT)
+
+            self.assertEqual(rc, 4)
+            self.assertEqual(fake.sleeps, [])
+            self.assertEqual(len(self.check_calls), 1)
+            self.assertEqual(self._fm(fdir, "T02")["status"], "waiting")
+
+    def test_default_limit_is_sixty_minutes(self):
+        self.assertEqual(loop.parse_wait_limit(loop.WAIT_LIMIT_DEFAULT), 3600)
+        self.assertEqual(loop.parse_wait_limit("0"), 0)
+        self.assertEqual(loop.parse_wait_limit("2h"), 7200)
+        with self.assertRaises(ValueError):
+            loop.parse_wait_limit("soon")
+
+
+class ExitBeyondLimitTest(_RunHarness):
+    def _install(self, start):
+        fake = _FakeTime(start)
+        self._patch("_now", fake.clock)
+        self._patch("_wait_sleep", fake.sleep)
+        return fake
+
+    def test_tick_three_hours_ahead_exits_4_without_sleeping(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _write_feature(root, _not_before_block())
+            self._stub_driver()
+            fake = self._install(NOT_BEFORE - dt.timedelta(hours=3))
+
+            rc = self._run(DEFAULT_LIMIT)
+
+            self.assertEqual(rc, 4)
+            self.assertEqual(fake.sleeps, [])
+            self.assertEqual(self._fm(fdir, "T02")["status"], "waiting")
+
+    def test_wait_limit_zero_never_sleeps(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _write_feature(root, _not_before_block())
+            self._stub_driver()
+            fake = self._install(NOT_BEFORE - dt.timedelta(minutes=1))
+
+            rc = self._run(0)
+
+            self.assertEqual(rc, 4)
+            self.assertEqual(fake.sleeps, [])
+
+    def test_a_runnable_unit_is_dispatched_before_the_wait_is_considered(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _write_feature(root, _not_before_block())
+            self._stub_driver()
+            self._install(NOT_BEFORE - dt.timedelta(hours=3))
+
+            rc = self._run(DEFAULT_LIMIT)
+
+            self.assertEqual(rc, 4)
+            self.assertEqual(self.dispatched, [f"{FEATURE_ID}/T04"])
+
+
+class GiveUpTest(_CheckHarness):
+    def _park(self, root, since, block):
+        fdir = _write_feature(root, block)
+        loop.write_frontmatter_field(fdir / "WU-T02.md", "status", "waiting")
+        loop.write_frontmatter_field(
+            fdir / "WU-T02.md", "waiting_since", since.isoformat())
+        subprocess.run(["git", "-C", str(root), "commit", "-qam", "parked"],
+                       check=True)
+        return fdir
+
+    def test_wait_older_than_the_default_seven_days_is_given_up(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            since = NOT_BEFORE - dt.timedelta(days=8)
+            fdir = self._park(root, since, _not_before_block(
+                NOT_BEFORE + dt.timedelta(days=30)))
+            self._stub_driver()
+            self._clock(NOT_BEFORE)
+
+            rc = self._run(DEFAULT_LIMIT)
+
+            self.assertEqual(rc, 1)
+            self.assertEqual(self._fm(fdir, "T02")["status"], "blocked_human")
+            self.assertNotIn(f"{FEATURE_ID}/T02", self.dispatched)
+            self.assertIn(f"{FEATURE_ID}/T02", self.output_text)
+            self.assertIn("a time", self.output_text)
+
+    def test_wait_younger_than_seven_days_is_not_given_up(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            since = NOT_BEFORE - dt.timedelta(days=6)
+            fdir = self._park(root, since, _not_before_block(
+                NOT_BEFORE + dt.timedelta(days=30)))
+            self._stub_driver()
+            self._clock(NOT_BEFORE)
+
+            self.assertEqual(self._run(0), 4)
+            self.assertEqual(self._fm(fdir, "T02")["status"], "waiting")
+
+    def test_configured_give_up_after_is_honoured(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            since = NOT_BEFORE - dt.timedelta(hours=3)
+            block = (_not_before_block(NOT_BEFORE + dt.timedelta(days=30))
+                     + "  give_up_after: 2h\n")
+            fdir = self._park(root, since, block)
+            self._stub_driver()
+            self._clock(NOT_BEFORE)
+
+            self.assertEqual(self._run(0), 1)
+            self.assertEqual(self._fm(fdir, "T02")["status"], "blocked_human")
+
+    def test_brief_names_the_check_and_its_last_result(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _set_wait_checks(root, _entry())
+            since = NOT_BEFORE - dt.timedelta(days=9)
+            fdir = self._park(root, since, _check_block(every=15))
+            self._stub_driver()
+            self._stub_runner(3)
+            self._clock(NOT_BEFORE)
+
+            rc = self._run(0)
+
+            self.assertEqual(rc, 1)
+            self.assertEqual(self._fm(fdir, "T02")["status"], "blocked_human")
+            self.assertIn(CHECK_NAME, self.output_text)
+            self.assertIn("exited 3", self.output_text)
+            self.assertIn(NOT_BEFORE.isoformat(), self.output_text)
+
+    def test_a_wait_satisfied_this_run_is_not_given_up(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            since = NOT_BEFORE - dt.timedelta(days=9)
+            fdir = self._park(root, since, _not_before_block(
+                NOT_BEFORE - dt.timedelta(minutes=1)))
+            self._stub_driver()
+            self._clock(NOT_BEFORE)
+
+            self._run(0)
+
+            self.assertEqual(self._fm(fdir, "T02")["status"], "done")
+
+    def test_re_arming_starts_a_fresh_clock(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            since = NOT_BEFORE - dt.timedelta(days=9)
+            fdir = self._park(root, since, _not_before_block(
+                NOT_BEFORE + dt.timedelta(days=30)))
+            self._stub_driver()
+            self._clock(NOT_BEFORE)
+            self.assertEqual(self._run(0), 1)
+
+            loop.write_frontmatter_field(fdir / "WU-T02.md", "status", "pending")
+            subprocess.run(["git", "-C", str(root), "commit", "-qam", "re-arm"],
+                           check=True)
+
+            self.assertEqual(self._run(0), 4)
+            self.assertEqual(self._fm(fdir, "T02")["status"], "waiting")
+
+    @property
+    def output_text(self):
+        return self.output

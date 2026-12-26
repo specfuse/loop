@@ -1,2 +1,4 @@
 - **FEAT-LOOP-2026-0263/T01**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0263/T02**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0263/T03**: Added --wait-limit with sleep-within-limit, exit-4-beyond-limit and give_up_after halt (blocked_human, rc 1) to the run loop, with tests.
+  - note: apply_waits now also writes a `wait_check_exit` frontmatter field (exit code or "timeout") that the give-up brief reads; T05 can reuse it for wait_check_ran events. The give-up halt emits human_escalation reason `wait_gave_up` and clears waiting_since.

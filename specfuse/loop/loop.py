@@ -1046,6 +1046,9 @@ class WorkUnit:
     # When the driver last ran this unit's `waits.check`; the clock of `every`
     # across runs. Empty until the first run.
     wait_checked_at: str = ""
+    # What the last `waits.check` run exited with (`timeout` when it timed out
+    # or could not start); the brief a give-up prints. Empty until a check ran.
+    wait_check_exit: str = ""
 
 
 @dataclass
@@ -1619,6 +1622,7 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
         waits=dict(raw_waits) if raw_waits else None,
         waiting_since=str(fm.get("waiting_since", "") or "").strip(),
         wait_checked_at=str(fm.get("wait_checked_at", "") or "").strip(),
+        wait_check_exit=str(fm.get("wait_check_exit", "") or "").strip(),
     )
 
 
@@ -14400,6 +14404,8 @@ def apply_waits(units: "list[WorkUnit]", done_ids: "set[str]", backend,
                 except (subprocess.TimeoutExpired, OSError):
                     exit_code = None
                 _set(wu, "wait_checked_at", now.isoformat())
+                _set(wu, "wait_check_exit",
+                     "timeout" if exit_code is None else str(exit_code))
                 _note(wu)
                 satisfied = exit_code == 0
         if satisfied:
@@ -14426,6 +14432,156 @@ def format_waiting_halt(waiting: "list[WorkUnit]", gate_number: int,
                      f"{until.isoformat() if until else '(a check)'}")
     lines.append(f"Run again later to resume: {resume_command}")
     return "\n".join(lines)
+
+
+#: How long a unit may stay `waiting` before it becomes a person's problem
+#: when its `waits:` names no `give_up_after`.
+WAIT_GIVE_UP_DEFAULT = "7d"
+
+#: Default `--wait-limit`: the longest a run sleeps for one tick.
+WAIT_LIMIT_DEFAULT = "60m"
+
+HALT_REASON_WAIT_GAVE_UP = "wait_gave_up"
+
+#: Sleeps between wait ticks. Tests replace this; nothing else sleeps for a wait.
+_wait_sleep = time.sleep
+
+
+def parse_wait_limit(value: str) -> int:
+    """`--wait-limit` as seconds: `<integer><unit>` (s/m/h/d) or a bare `0`
+    (never sleep). Raises ValueError naming the value otherwise."""
+    if str(value).strip() == "0":
+        return 0
+    from specfuse.monitor.durations import parse_duration_seconds
+    return parse_duration_seconds(str(value).strip(), "--wait-limit")
+
+
+def wait_give_up_seconds(wu: "WorkUnit") -> int:
+    """The unit's `give_up_after` in seconds; the default when absent or
+    invalid (lint reports an invalid one)."""
+    from specfuse.monitor.durations import parse_duration_seconds
+    raw = (wu.waits or {}).get("give_up_after")
+    for candidate in (raw, WAIT_GIVE_UP_DEFAULT):
+        if candidate is None:
+            continue
+        try:
+            return parse_duration_seconds(str(candidate).strip(),
+                                          "give_up_after")
+        except ValueError:
+            continue
+    return 7 * 86400
+
+
+def wait_given_up(wu: "WorkUnit", now: "dt.datetime") -> bool:
+    """True when `wu` has been `waiting` for longer than its `give_up_after`."""
+    if wu.status != stop_rules.WAITING:
+        return False
+    since = _parse_moment(wu.waiting_since)
+    if since is None:
+        return False
+    return (now - since).total_seconds() > wait_give_up_seconds(wu)
+
+
+def next_wait_tick(waiting: "list[WorkUnit]",
+                   now: "dt.datetime") -> "dt.datetime | None":
+    """The earliest moment a waiting unit's wait is worth looking at again: its
+    `not_before` when that is ahead, else (a check, `not_before` past) the last
+    check's time plus `every`. None when no unit has a tick ahead of `now`."""
+    ticks = []
+    for wu in waiting:
+        not_before = wait_not_before(wu)
+        if not_before is not None and not_before > now:
+            ticks.append(not_before)
+            continue
+        if not (wu.waits or {}).get("check"):
+            continue
+        last = _parse_moment(wu.wait_checked_at)
+        if last is None:
+            continue
+        every = _positive_int(wu.waits.get("every"), WAIT_CHECK_EVERY_MINUTES)
+        due = last + dt.timedelta(minutes=every)
+        if due > now:
+            ticks.append(due)
+    return min(ticks) if ticks else None
+
+
+def format_wait_given_up_brief(wu: "WorkUnit", gate_number: int,
+                               remaining_wu_ids: list, resume_command: str,
+                               now: "dt.datetime") -> str:
+    """The brief for a unit whose wait outlived `give_up_after`: what it
+    waited on, for how long, and the last check's exit and time."""
+    waits = wu.waits or {}
+    awaited = []
+    not_before = wait_not_before(wu)
+    if not_before is not None:
+        awaited.append(f"a time ({not_before.isoformat()})")
+    check = str(waits.get("check") or "").strip()
+    if check:
+        awaited.append(f"the check `{check}`")
+    awaited_text = " and ".join(awaited) or "its `waits:`"
+    since = _parse_moment(wu.waiting_since)
+    if check:
+        if wu.wait_checked_at:
+            last = (f"The last check ran at {wu.wait_checked_at} and "
+                    + ("timed out" if wu.wait_check_exit == "timeout"
+                       else f"exited {wu.wait_check_exit or 'with no recorded code'}")
+                    + ".")
+        else:
+            last = "The check never ran."
+    else:
+        last = "No check was configured."
+    give_up = waits.get("give_up_after") or WAIT_GIVE_UP_DEFAULT
+    remaining = ", ".join(remaining_wu_ids) if remaining_wu_ids else "(none)"
+    lines = [
+        f"WAIT GAVE UP — {wu.wu_id} ({wu.title})",
+        "",
+        f"{wu.wu_id} has waited on {awaited_text} since "
+        f"{since.isoformat() if since else wu.waiting_since or '(unknown)'}, "
+        f"longer than its `give_up_after` ({give_up}); it is now "
+        f"`blocked_human`. Gate {gate_number} is open.",
+        last,
+        f"Work units still waiting behind it: {remaining}.",
+        "",
+        "Options:",
+        "1. Look into why the wait never ended, then re-arm the unit "
+        "(`/unblock-wu`): its clock starts again. Pros: the run resumes by "
+        "itself. Cons: it waits again.",
+        "2. Abandon the unit (`/unblock-wu`, choose abandon). Pros: the rest "
+        "of the gate proceeds. Cons: anything depending on it is stranded.",
+        "Recommended: option 1, after checking what the wait expected.",
+        "",
+        f"Resume after re-arming:\n  {resume_command}",
+    ]
+    return "\n".join(lines)
+
+
+def halt_for_wait_given_up(wu: "WorkUnit", backend: "Backend",
+                           gate_number: int, feature_id: str,
+                           events_path: Path, remaining_wu_ids: list,
+                           resume_command: str, now: "dt.datetime") -> int:
+    """Run-loop halt: a wait outlived `give_up_after`. Sets the unit
+    `blocked_human` (clearing `waiting_since`, so re-arming starts a fresh
+    clock), emits the same `human_escalation` a human unit does, prints the
+    brief and returns 1."""
+    message = format_wait_given_up_brief(
+        wu, gate_number, remaining_wu_ids, resume_command, now)
+    backend.set_wu(wu, "status", "blocked_human")
+    backend.set_wu(wu, "waiting_since", "")
+    flush_events(events_path, [build_event(
+        "human_escalation", wu.wu_id, {
+            "reason": HALT_REASON_WAIT_GAVE_UP,
+            "gate": gate_number,
+            "remaining_wu_ids": remaining_wu_ids,
+            "resume_command": resume_command,
+            "message": message,
+        })])
+    commit_bookkeeping(
+        [wu.file, events_path],
+        f"chore(loop): gate {gate_number} halted, wait gave up "
+        f"({wu.wu_id})\n\nFeature: {feature_id}",
+    )
+    print(f"\n{message}")
+    return 1
 
 
 def reset_interrupted_units(units: "list[WorkUnit]", backend) -> "list[WorkUnit]":
@@ -14692,6 +14848,7 @@ def run(
     prepare: bool = False,
     prepare_only: bool = False,
     no_baseline_probe: bool = False,
+    wait_limit_seconds: int = 3600,
 ) -> int:
     # Fail-fast on a malformed verification.yml BEFORE we touch any WU state.
     # The per-gate `verify()` call lazy-loads the same file; if it's malformed,
@@ -15015,8 +15172,41 @@ def run(
                         f"{wu.wu_id} {wu.status}" for wu in _waited)
                     + f"\n\nFeature: {feature_id}",
                 )
+            # A wait that outlived `give_up_after` is a person's problem; the
+            # run halts as for a human unit (FEAT-LOOP-2026-0263/T03).
+            if not dry_run:
+                _gave_up = next((u for u in units
+                                 if wait_given_up(u, _now())), None)
+                if _gave_up is not None:
+                    _print_batch_summary()
+                    return halt_for_wait_given_up(
+                        _gave_up, backend, gate.number, feature_id,
+                        events_path,
+                        [w.wu_id for w in units
+                         if w.wu_id != _gave_up.wu_id
+                         and w.status not in (DONE, "abandoned")],
+                        resume_command_for(feature_id), _now())
             pending = ready(units, done_ids)
             if not pending:
+                # Only waiting units stand in the way: sleep through a near
+                # tick and look again, inside this same gate; a far tick (or
+                # `--wait-limit 0`) falls through to the exit-4 stop below.
+                if not dry_run and wait_limit_seconds > 0:
+                    _wstop = stop_rules.waiting_stop(
+                        units, done_ids, gate_number=gate.number)
+                    if _wstop is not None:
+                        _wnow = _now()
+                        _tick = next_wait_tick(
+                            [u for u in units if u.wu_id in _wstop.wu_ids],
+                            _wnow)
+                        if _tick is not None:
+                            _delay = (_tick - _wnow).total_seconds()
+                            if _delay <= wait_limit_seconds:
+                                print(f"\nGate {gate.number} is waiting; "
+                                      f"sleeping {int(_delay)}s until "
+                                      f"{_tick.isoformat()}.")
+                                _wait_sleep(max(_delay, 0))
+                                continue
                 break
             # The brakes act before a batch launches, never between the
             # members of a running one (FEAT-LOOP-2026-0105/T05).
@@ -17711,6 +17901,11 @@ def main() -> int:
                     "unchanged; only the preexisting_gate_failure pre-dispatch "
                     "halt is disabled, since with no probe there is no failing "
                     "set for it to fire on.")
+    ap.add_argument("--wait-limit", default=WAIT_LIMIT_DEFAULT, metavar="DURATION",
+                    help="When only `waiting` units (waits: not_before / check) "
+                    "block progress, sleep until the next tick if it is within "
+                    "this long (<integer><s|m|h|d>, default 60m); otherwise "
+                    "exit with code 4. `0` never sleeps.")
     ap.add_argument("--recheck-verdict", metavar="FEATURE_ID",
                     help="Re-read the named feature's terminal close WU verdict "
                     "from disk and fire the terminal flips (gate/roadmap-row/"
@@ -17760,13 +17955,19 @@ def main() -> int:
         # the run cannot continue, so the run does not continue.
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
+    try:
+        wait_limit_seconds = parse_wait_limit(args.wait_limit)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     _progress.forget_run()
     raised = True
     try:
         rc = run(args.feature, args.dry_run,
                  force_full_close=args.force_full_close,
                  prepare=args.prepare, prepare_only=args.prepare_only,
-                 no_baseline_probe=args.no_baseline_probe)
+                 no_baseline_probe=args.no_baseline_probe,
+                 wait_limit_seconds=wait_limit_seconds)
         raised = False
         return rc
     finally:

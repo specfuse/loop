@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0263/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 6.00
 effort: high
 produces:
@@ -10,6 +10,12 @@ produces:
   - tests/test_unit_waits.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T18:59:37.213829+00:00
+duration_seconds: 295.483
+cost_usd: 0.659813
+input_tokens: 42
+output_tokens: 19209
 ---
 
 # T03 — sleep within `--wait-limit`, exit beyond it, give up after `give_up_after`
