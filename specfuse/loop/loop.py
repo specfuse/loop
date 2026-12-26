@@ -2505,23 +2505,93 @@ def detect_degraded_oracle(stdout: str) -> str | None:
 # gate has already failed — a passing gate is never reclassified.
 ENVIRONMENT_MARKERS: "list[tuple[re.Pattern[str], str, str]]" = [
     (re.compile(r"\blisten EPERM\b"), "listen EPERM", "sandbox"),
+    # bind/mkdir/mktemp refused: the verb and the refusal on one line, either
+    # order. `\b` keeps a test named `test_bind` (underscore is a word
+    # character) from matching.
+    (re.compile(r"\b(?:bind|mkdir|mktemp)\b.*(?:Operation not permitted|\bEACCES\b)"
+                r"|(?:Operation not permitted|\bEACCES\b).*\b(?:bind|mkdir|mktemp)\b"),
+     "bind/mkdir/mktemp refused (Operation not permitted or EACCES)",
+     "sandbox"),
+    # A refused connection to this machine only: a non-local host refusing
+    # is an ordinary failure of the code under test.
+    (re.compile(
+        r"(?i)connection refused.*(?:(?<![\w.])localhost(?![\w-]|\.\w)|(?<![\w.])127\.0\.0\.1(?!\d)"
+        r"|(?<![\w:])::1(?![\w:]))"
+        r"|(?:(?<![\w.])localhost(?![\w-]|\.\w)|(?<![\w.])127\.0\.0\.1(?!\d)"
+        r"|(?<![\w:])::1(?![\w:])).*connection refused"),
+     "connection refused to localhost", "environment"),
+    (re.compile(r"\bECONNREFUSED\b"), "ECONNREFUSED", "environment"),
+    (re.compile(r"Cannot connect to the Docker daemon"),
+     "Cannot connect to the Docker daemon", "environment"),
 ]
+
+ENVIRONMENT_MARKER_CLASSES = ("sandbox", "environment")
+
+
+def resolve_environment_markers(
+        verification_cfg: dict) -> "list[tuple[re.Pattern[str], str, str]]":
+    """Project markers from `defaults.environment_markers` (FEAT-LOOP-2026-0267/T02).
+
+    Each entry is `{pattern, class}`: `pattern` a regular expression, `class`
+    `sandbox` or `environment`. Returns `(compiled, pattern text, class)` in
+    declaration order; no key means an empty list. A malformed entry raises
+    `ValueError` naming it, as `resolve_max_attempts` does for its own key.
+    """
+    project = (verification_cfg or {}).get("defaults") or {}
+    entries = project.get("environment_markers")
+    if entries is None:
+        return []
+    if not isinstance(entries, list):
+        raise ValueError(  # noqa: TRY004 — the contract is ValueError
+            "verification.yml defaults.environment_markers must be a list of "
+            f"{{pattern, class}} entries, got {entries!r}")
+    markers: "list[tuple[re.Pattern[str], str, str]]" = []
+    for index, entry in enumerate(entries):
+        where = f"verification.yml defaults.environment_markers[{index}]"
+        if not isinstance(entry, dict):
+            raise ValueError(  # noqa: TRY004 — the contract is ValueError
+                f"{where} must be a {{pattern, class}} entry, got {entry!r}")
+        pattern = entry.get("pattern")
+        if not isinstance(pattern, str) or not pattern:
+            raise ValueError(
+                f"{where} has no pattern (entry {entry!r})")
+        klass = entry.get("class")
+        if klass not in ENVIRONMENT_MARKER_CLASSES:
+            raise ValueError(
+                f"{where} has class {klass!r}, expected `sandbox` or "
+                f"`environment` (entry {entry!r})")
+        try:
+            compiled = re.compile(pattern)
+        except re.error as exc:
+            raise ValueError(
+                f"{where} pattern {pattern!r} does not compile: {exc}"
+            ) from exc
+        markers.append((compiled, pattern, klass))
+    return markers
+
 
 _GATE_FAIL_HEADER_RE = re.compile(r"^### ([\w-]+): FAIL", re.MULTILINE)
 _GATE_ANY_HEADER_RE = re.compile(r"^### ", re.MULTILINE)
 
 
-def detect_could_not_run(report: str) -> "dict | None":
+def detect_could_not_run(report: str,
+                         verification_cfg: "dict | None" = None
+                         ) -> "dict | None":
     """Return the evidence when a failing gate's output matches an environment
-    marker, else None (FEAT-LOOP-2026-0267/T01).
+    marker, else None (FEAT-LOOP-2026-0267/T01, T02).
 
     *report* is the verify() output. Each `### <gate>: FAIL` section is
-    searched in turn, so a marker in a passing gate's section is ignored. The
-    result carries `gate`, `command` (the section's `$ ` line), `marker`,
-    `failure_class` and `output` (the matching line, trimmed to one line).
+    searched in turn, so a marker in a passing gate's section is ignored.
+    Project markers (`defaults.environment_markers` in *verification_cfg*) are
+    tried before the built-in catalogue. The result carries `gate`, `command`
+    (the section's `$ ` line), `marker`, `failure_class` and `output` (the
+    first line that matched, trimmed to one line: a re-arm entry goes through
+    a front-matter parser with no block scalars).
     """
     if not isinstance(report, str):
         return None
+    markers = resolve_environment_markers(verification_cfg or {}) \
+        + ENVIRONMENT_MARKERS
     headers = list(_GATE_FAIL_HEADER_RE.finditer(report))
     sections: "list[tuple[str, str]]" = []
     for m in headers:
@@ -2531,23 +2601,22 @@ def detect_could_not_run(report: str) -> "dict | None":
     if not sections:
         sections = [("unknown", report)]
     for gate, body in sections:
-        for pattern, label, failure_class in ENVIRONMENT_MARKERS:
-            hit = pattern.search(body)
-            if not hit:
-                continue
-            line_start = body.rfind("\n", 0, hit.start()) + 1
-            line_end = body.find("\n", hit.end())
-            line = body[line_start:line_end if line_end >= 0 else len(body)]
-            command = next(
-                (ln[2:].strip() for ln in body.splitlines()
-                 if ln.startswith("$ ")), "")
-            return {
-                "gate": gate,
-                "command": command,
-                "marker": label,
-                "failure_class": failure_class,
-                "output": " ".join(line.split())[:300],
-            }
+        lines = body.splitlines()
+        for pattern, label, failure_class in markers:
+            for line in lines:
+                # The `$ ` line is the command, not its output.
+                if line.startswith("$ ") or not pattern.search(line):
+                    continue
+                command = next(
+                    (ln[2:].strip() for ln in lines if ln.startswith("$ ")),
+                    "")
+                return {
+                    "gate": gate,
+                    "command": command,
+                    "marker": label,
+                    "failure_class": failure_class,
+                    "output": " ".join(line.split())[:300],
+                }
     return None
 
 
@@ -16972,7 +17041,7 @@ def run(
                     # Fold the rejected working-tree diff into the buffered
                     # evidence NOW, before the reset below discards it (#168).
                     # Signature/excerpt parsing stays on the raw payload.
-                    _cnr = detect_could_not_run(payload)
+                    _cnr = detect_could_not_run(payload, cfg)
                     if _cnr is not None:
                         # FEAT-LOOP-2026-0267: the environment refused the gate.
                         # Given back like `undeclared_driver_edit`, never

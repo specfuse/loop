@@ -140,5 +140,135 @@ class BriefTest(_Base):
         self.assertIn("could not run: tests, listen EPERM", esc["message"])
 
 
+def _report(output: str, gate: str = "tests", command: str = "npm test") -> str:
+    return f"### {gate}: FAIL\n```\n$ {command}\n{output}\n```"
+
+
+class CatalogueTest(unittest.TestCase):
+    def _detect(self, output: str):
+        return loop.detect_could_not_run(_report(output))
+
+    def test_each_built_in_marker_yields_its_class(self):
+        cases = [
+            ("Error: listen EPERM: operation not permitted 127.0.0.1", "sandbox"),
+            ("bind: Operation not permitted", "sandbox"),
+            ("OSError: bind failed with EACCES", "sandbox"),
+            ("mkdir: /var/x: Operation not permitted", "sandbox"),
+            ("Error: EACCES: permission denied, mkdir '/var/x'", "sandbox"),
+            ("mktemp: failed to create directory: Operation not permitted",
+             "sandbox"),
+            ("dial tcp: connection refused to localhost:5432", "environment"),
+            ("connect: Connection refused 127.0.0.1:8080", "environment"),
+            ("failed: connection refused ([::1]:6379)", "environment"),
+            ("127.0.0.1:5432 - Connection refused", "environment"),
+            ("Error: connect ECONNREFUSED 10.0.0.5:5432", "environment"),
+            ("Cannot connect to the Docker daemon at unix:///var/run/docker.sock",
+             "environment"),
+        ]
+        for output, failure_class in cases:
+            with self.subTest(output=output):
+                found = self._detect(output)
+                self.assertIsNotNone(found)
+                self.assertEqual(found["failure_class"], failure_class)
+
+    def test_near_misses_stay_failed(self):
+        cases = [
+            "FAIL: test_bind (tests.test_net.NetTest)",
+            "AssertionError: permission denied for user role 'viewer'",
+            "AssertionError: Operation not permitted for role guest",
+            "requests.ConnectionError: connection refused by db.example.com:5432",
+            "connection refused: localhost.example.com",
+        ]
+        for output in cases:
+            with self.subTest(output=output):
+                self.assertIsNone(self._detect(output))
+
+    def test_command_line_is_not_searched(self):
+        self.assertIsNone(loop.detect_could_not_run(
+            _report("AssertionError: 1 != 2",
+                    command="run bind-check --no-EACCES Operation not permitted")))
+
+
+class ProjectMarkerTest(unittest.TestCase):
+    POOL = "pool exhausted: could not reach db"
+
+    def _cfg(self, *entries):
+        return {"defaults": {"environment_markers": list(entries)}}
+
+    def test_declared_marker_classifies_a_failing_gate(self):
+        cfg = self._cfg({"pattern": self.POOL, "class": "environment"})
+        found = loop.detect_could_not_run(_report(self.POOL), cfg)
+        self.assertEqual(found["failure_class"], "environment")
+        self.assertEqual(found["marker"], self.POOL)
+        self.assertIsNone(loop.detect_could_not_run(_report(self.POOL)))
+
+    def test_project_marker_wins_over_built_in_on_the_same_output(self):
+        output = "listen EPERM while reaching " + self.POOL
+        cfg = self._cfg({"pattern": self.POOL, "class": "environment"})
+        self.assertEqual(
+            loop.detect_could_not_run(_report(output), cfg)["failure_class"],
+            "environment")
+        self.assertEqual(
+            loop.detect_could_not_run(_report(output))["failure_class"],
+            "sandbox")
+
+    def test_malformed_entry_raises_naming_it(self):
+        bad = [
+            {"class": "sandbox"},
+            {"pattern": "(unclosed", "class": "sandbox"},
+            {"pattern": "x", "class": "other"},
+            {"pattern": "x"},
+            "not-a-mapping",
+        ]
+        for entry in bad:
+            with self.subTest(entry=entry):
+                with self.assertRaises(ValueError) as ctx:
+                    loop.detect_could_not_run(
+                        _report("boom"), self._cfg(entry))
+                self.assertIn("environment_markers[0]", str(ctx.exception))
+
+    def test_no_key_behaves_as_before(self):
+        for cfg in (None, {}, {"defaults": {}}):
+            with self.subTest(cfg=cfg):
+                self.assertEqual(loop.resolve_environment_markers(cfg or {}), [])
+                self.assertIsNone(
+                    loop.detect_could_not_run(_report("boom"), cfg))
+                self.assertEqual(
+                    loop.detect_could_not_run(EPERM_REPORT, cfg)["marker"],
+                    "listen EPERM")
+
+
+class EvidenceTest(unittest.TestCase):
+    def test_detector_returns_gate_command_marker_and_one_line_output(self):
+        report = ("### lint: PASS\n```\n$ ruff check\n```\n\n"
+                  "### integration: FAIL\n```\n$ make it\n"
+                  "start\n  Cannot connect to the Docker daemon  at   sock\n"
+                  "end\n```")
+        found = loop.detect_could_not_run(report)
+        self.assertEqual(found["gate"], "integration")
+        self.assertEqual(found["command"], "make it")
+        self.assertEqual(found["marker"], "Cannot connect to the Docker daemon")
+        self.assertEqual(found["output"],
+                         "Cannot connect to the Docker daemon at sock")
+
+    def test_event_payload_carries_the_evidence(self):
+        base = _Base("setUp")
+        base.setUp()
+        try:
+            _rc, _out, _fm, events = base._run(
+                _report("first\nconnect ECONNREFUSED 127.0.0.1:5432\nlast",
+                        gate="integration", command="make it"))
+        finally:
+            base.tearDown()
+        payload = [e["payload"] for e in events
+                   if e["event_type"] == "attempt_outcome"][0]
+        self.assertEqual(payload["outcome"], "could_not_run")
+        self.assertEqual(payload["gate"], "integration")
+        self.assertEqual(payload["command"], "make it")
+        self.assertEqual(payload["marker"], "ECONNREFUSED")
+        self.assertEqual(payload["output"],
+                         "connect ECONNREFUSED 127.0.0.1:5432")
+
+
 if __name__ == "__main__":
     unittest.main()

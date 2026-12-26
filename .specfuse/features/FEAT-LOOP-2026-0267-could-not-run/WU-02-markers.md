@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0267/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 6.00
 effort: high
 produces:
@@ -10,6 +10,12 @@ produces:
   - tests/test_could_not_run.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T21:00:24.958618+00:00
+duration_seconds: 96.413
+cost_usd: 0.380161
+input_tokens: 26
+output_tokens: 10944
 ---
 
 # T02 — the marker catalogue, project markers, and the evidence on the event
