@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0267/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 7.00
 effort: high
 produces:
@@ -10,6 +10,12 @@ produces:
   - tests/test_could_not_run.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T20:57:26.859021+00:00
+duration_seconds: 177.472
+cost_usd: 0.709895
+input_tokens: 62
+output_tokens: 14806
 ---
 
 # T01 — walking skeleton: a `listen EPERM` gate failure is `could_not_run`, uncharged, and halts
