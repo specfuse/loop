@@ -20,9 +20,9 @@ driver_version: 0.37.2
 verdict: met
 started_at: 2026-12-26T20:07:50.885550+00:00
 duration_seconds: 1931.304
-cost_usd: 1.886238
-input_tokens: 108
-output_tokens: 57003
+cost_usd: 2.127142
+input_tokens: 118
+output_tokens: 58245
 ---
 
 # G1-CLOSE — terminal close
