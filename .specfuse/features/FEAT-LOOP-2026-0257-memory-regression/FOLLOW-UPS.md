@@ -10,6 +10,8 @@ with the unmodified code behaving as the clause says (`GATE-01.md`, "How a mutat
 
 ### The default `min_delta` is not isolated from the default `ratio` (clause 4)
 
+**Tracked as #3857.**
+
 **Criterion (clause 4, verbatim):** "A new median at least `ratio` (default `1.3`) × the previous median and at
 least `min_delta` (default `64Mi`) more files one finding".
 
@@ -23,6 +25,8 @@ MiB (for example 100 MiB against 140 MiB) files nothing, and fails when the defa
 
 ### The version median is not separated from a mean (clause 2)
 
+**Tracked as #3858.**
+
 **Criterion (clause 2, verbatim):** "a version's value is the median of its pods' values".
 
 **Evidence:** `statistics.median(release["pods"].values())` replaced by `statistics.mean(...)` in a scratch
@@ -33,6 +37,8 @@ across the firing threshold. The real code takes the median.
 stays under (or the reverse), and fails when the version value becomes a mean.
 
 ### The query's join keys are not asserted (clause 1)
+
+**Tracked as #3859.**
 
 **Criterion (clause 1, verbatim):** "The query joins the component's role instances and versions
 (`AppRequests`, `AppDependencies`, `AppTraces`) to `KubePodInventory` pods by name and to their `Perf`
@@ -49,6 +55,8 @@ changes.
 
 ### The lint accepts a `Ti` quantity and no test refuses it (clause 5)
 
+**Tracked as #3860.**
+
 **Criterion (clause 5, verbatim):** "a `min_delta` that is neither a non-negative integer of bytes nor a
 `<integer>Ki|Mi|Gi` quantity".
 
@@ -59,6 +67,8 @@ changes.
 **Re-run condition:** `test_bad_min_delta` includes `1Ti` and fails when the pattern accepts it.
 
 ### The schema doc's keys, defaults and skip line are not asserted (clause 5)
+
+**Tracked as #3861.**
 
 **Criterion (clause 5, verbatim):** "`docs/concepts/monitoring-schema.md` (and its packaged copy) documents the
 check".
