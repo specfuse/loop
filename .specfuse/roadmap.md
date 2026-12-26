@@ -134,7 +134,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0253 | Run independent verification gates in parallel, and reuse a passing gate whose inputs are unchanged | done | `.specfuse/features/FEAT-LOOP-2026-0253-gate-parallel-cache/` | [→ archive](roadmap-archive.md#feat-loop-2026-0253) |
 | FEAT-LOOP-2026-0254 | Project-declared test selection for the per-attempt tier | done | `.specfuse/features/FEAT-LOOP-2026-0254-project-declared-test-selection/` | [→ archive](roadmap-archive.md#feat-loop-2026-0254) |
 | FEAT-LOOP-2026-0255 | Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next | done | `.specfuse/features/FEAT-LOOP-2026-0255-release-milestones/` | [→ archive](roadmap-archive.md#feat-loop-2026-0255) |
-| FEAT-LOOP-2026-0256 | Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule | active | `.specfuse/features/FEAT-LOOP-2026-0256-resource-pressure/` | [→ detail](#feat-loop-2026-0256) |
+| FEAT-LOOP-2026-0256 | Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule | done | `.specfuse/features/FEAT-LOOP-2026-0256-resource-pressure/` | [→ archive](roadmap-archive.md#feat-loop-2026-0256) |
 | FEAT-LOOP-2026-0257 | Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age) | planned | — | [→ detail](#feat-loop-2026-0257) |
 | FEAT-LOOP-2026-0258 | Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance | done | `.specfuse/features/FEAT-LOOP-2026-0258-heartbeat-outcome/` | [→ archive](roadmap-archive.md#feat-loop-2026-0258) |
 | FEAT-LOOP-2026-0259 | Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight | done | `.specfuse/features/FEAT-LOOP-2026-0259-agent-permission-profile/` | [→ archive](roadmap-archive.md#feat-loop-2026-0259) |
@@ -942,19 +942,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Benefits.** No feature ships without a changelog trace, whatever path it closed through; features with nothing to announce keep a cheap auto-close; a wrong `n/a` or a manual close is caught before release, not by a downstream consumer.
 
 **Status: planned.**
-
-<a id="feat-loop-2026-0256"></a>
-## FEAT-LOOP-2026-0256 — Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule
-
-**Why.** `monitoring.yml` cannot see a component running out of memory (#3729). An OOM-killed pod often logs nothing for its in-flight requests, so every declared check stays quiet: a consumer on AKS saw its API OOM-killed 48 times in 31 days at a 1Gi limit, both replicas sometimes within two seconds, with no finding filed. The stop-gap is a hand-written `invariant` query over Container Insights that every consumer must copy and maintain, and its findings carry no structured coordinates. A leak, an unbounded cache or an undersized limit is fixed by a pull request on the component, so this is in the schema's scope; node pressure and cluster capacity are not.
-
-**Goal.** A `resource-pressure` check type for components on a container platform, with a required `workloads` list of `{namespace, name}` controllers and three signals, one finding per (component, workload, signal): `oom-killed` (a container was OOM-killed since the last run), `memory-near-limit` (every sample over `sustain`, default 30m, at or above `memory_ratio`, default 0.85, of the limit) and `restart-loop` (restarts in the window at or above `max_restarts`, default 3, or CrashLoopBackOff). The Azure adapter reads Container Insights (`KubePodInventory`, `Perf` working set and limit) in the component's existing workspace, with no new credential; each finding names the pods, the peak working set against the limit, the last kill's time and a query that reproduces it. `monitor-lint` validates the fields. `design-for-diagnosis.md` gains a rule that a component exports its runtime's memory metrics (for example .NET's `System.Runtime` meter), without which a finding shows that a pod grew but not what grew. Out of scope: CPU throttling, node pressure, latency regressions (#3577's deferral stands).
-
-**Benefits.** OOM kills and memory creep become findings with coordinates instead of silence; consumers drop their copied stop-gap invariant; the diagnosis that follows has runtime metrics to work from.
-
-**Status: active.**
-
-**Tracking issue.** #3729
 
 <a id="feat-loop-2026-0257"></a>
 ## FEAT-LOOP-2026-0257 — Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age)

@@ -5,7 +5,7 @@ slug: resource-pressure
 branch: feat/FEAT-LOOP-2026-0256-resource-pressure
 roadmap_goal: A component on a container platform that is OOM-killed, sits near its memory limit, or restart-loops becomes a monitoring finding with coordinates instead of silence, and components export the runtime memory metrics a diagnosis needs.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3729
 planned_cost_usd: 25.00
 ---

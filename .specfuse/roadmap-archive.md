@@ -43,6 +43,25 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0256"></a>
+## FEAT-LOOP-2026-0256 — Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule
+
+**Why.** `monitoring.yml` cannot see a component running out of memory (#3729). An OOM-killed pod often logs nothing for its in-flight requests, so every declared check stays quiet: a consumer on AKS saw its API OOM-killed 48 times in 31 days at a 1Gi limit, both replicas sometimes within two seconds, with no finding filed. The stop-gap is a hand-written `invariant` query over Container Insights that every consumer must copy and maintain, and its findings carry no structured coordinates. A leak, an unbounded cache or an undersized limit is fixed by a pull request on the component, so this is in the schema's scope; node pressure and cluster capacity are not.
+
+**Goal.** A `resource-pressure` check type for components on a container platform, with a required `workloads` list of `{namespace, name}` controllers and three signals, one finding per (component, workload, signal): `oom-killed` (a container was OOM-killed since the last run), `memory-near-limit` (every sample over `sustain`, default 30m, at or above `memory_ratio`, default 0.85, of the limit) and `restart-loop` (restarts in the window at or above `max_restarts`, default 3, or CrashLoopBackOff). The Azure adapter reads Container Insights (`KubePodInventory`, `Perf` working set and limit) in the component's existing workspace, with no new credential; each finding names the pods, the peak working set against the limit, the last kill's time and a query that reproduces it. `monitor-lint` validates the fields. `design-for-diagnosis.md` gains a rule that a component exports its runtime's memory metrics (for example .NET's `System.Runtime` meter), without which a finding shows that a pod grew but not what grew. Out of scope: CPU throttling, node pressure, latency regressions (#3577's deferral stands).
+
+**Benefits.** OOM kills and memory creep become findings with coordinates instead of silence; consumers drop their copied stop-gap invariant; the diagnosis that follows has runtime metrics to work from.
+
+**Status: done.**
+
+**Tracking issue.** #3729
+
+**Post-merge checklist.**
+
+- On the AKS consumer from #3729, a monitor run with a `resource-pressure` check over its API
+  workload files `oom-killed` for a real kill, with pod names and the last kill's time, and the
+  consumer drops its hand-written invariant.
+
 <a id="feat-loop-2026-0262"></a>
 ## FEAT-LOOP-2026-0262 — A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json`
 
