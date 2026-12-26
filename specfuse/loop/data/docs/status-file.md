@@ -36,9 +36,9 @@ Rules for a reader:
 | `updated_at` | string | ISO 8601 UTC time of this write. | Every write |
 | `elapsed_seconds` | number | Seconds since `started_at`. | Every write |
 | `files_touched` | array of strings | Files the running attempt has changed so far; refreshed only while an attempt runs. | Every write |
-| `stop_reason` | string or null | Why the run stopped; null while it runs. | Stop write |
+| `stop_reason` | string or null | Why the run stopped; null while it runs. `waiting` when the run ended at return code 4. | Stop write |
 | `batch_sessions` | array of objects | Batched sessions running ahead (`wu_id`, `started_at`). Absent when none runs. | While batched sessions run |
-| `plan` | object | What is left: `{gate, gates: [{gate, status, units: [{id, status, type}]}]}`. `gate` is the gate number this run entered; `gates` lists every gate of the plan, in order, with its status and its units' statuses and types as they are on disk. Recomputed at the start of the run, after each unit outcome and after each gate status write; a heartbeat write repeats the last value. | Every write after the run starts |
+| `plan` | object | What is left: `{gate, gates: [{gate, status, units: [{id, status, type}]}]}`; a unit with status `waiting` also carries `waits_on` and `resume_at` (see "Waiting units" below). `gate` is the gate number this run entered; `gates` lists every gate of the plan, in order, with its status and its units' statuses and types as they are on disk. Recomputed at the start of the run, after each unit outcome and after each gate status write; a heartbeat write repeats the last value. | Every write after the run starts |
 | `halt_at` | object | Where this run stops: `{gate, kind, unit, units_left, arms_next, needs_person, reason}`. See below. Recomputed with `plan`. | Every write after the run starts |
 | `eta` | object or null | Estimated time to `halt_at`: `{mid_seconds, lo_seconds, hi_seconds, to, basis, samples}`. See below. Recomputed with `halt_at`; `mid_seconds` is re-derived on every write. | Every write after the run starts |
 
@@ -54,16 +54,43 @@ predicted.
 - `kind`: `arm` (the entered gate still has `draft` units: nothing is dispatched), `human`
   (a `human` unit is reached), `budget` (the gate's cost budget is reached), `blocked` (a unit
   can never finish: it is `blocked_human`, or depends on one), `gate_end` (every unit of the
-  gate is done), `done` (the terminal gate ends, or every gate has passed).
-- `unit`: the unit the run stops before, for `human`, `budget` and `blocked`; otherwise null.
+  gate is done), `waiting` (every unit left only waits on a time or a check: see "Waiting
+  units"), `done` (the terminal gate ends, or every gate has passed).
+- `unit`: the unit the run stops before, for `human`, `budget`, `blocked` and `waiting` (the
+  first waiting unit); otherwise null.
 - `units_left`: units still to finish before the stop, including any running now.
 - `arms_next`: for `gate_end` only. `false` when `autonomy_default` is not `auto`; under
   `auto`, whether the arm predicate would arm the next gate, or null when that gate's drafts do
   not exist yet (plan-next writes them at the gate end). Null for every other kind.
 - `needs_person`: true for `arm`, `human`, `budget`, `blocked`, and for `gate_end` with
-  `arms_next` false; false for `done` and for `gate_end` with `arms_next` true; null when
-  `arms_next` is null.
+  `arms_next` false; false for `waiting`, for `done` and for `gate_end` with `arms_next` true;
+  null when `arms_next` is null.
 - `reason`: one line in words for `kind`.
+
+## Waiting units
+
+A unit whose front matter has `waits:` (a `not_before` time and/or a named `check`) is parked by
+the driver as `waiting` when its dependencies are done and its wait is not over. It is not a
+person's problem: no human step is needed, and a later run resumes it by itself once the wait is
+over.
+
+- `plan` units with status `waiting` carry two more keys. `waits_on` is an object with only the
+  keys the unit's `waits:` has: `not_before` (ISO 8601 with an offset) and `check` (the name of
+  the `wait_checks:` entry in `.specfuse/verification.yml`). `resume_at` is the ISO 8601 time the
+  driver will next look at the wait: the `not_before` when it is ahead, else the last check's time
+  plus `every`, else now (a check is due). Units in any other status carry neither key.
+- `halt_at.kind` is `waiting` when nothing can run but waiting units (and the units behind them);
+  `halt_at.needs_person` is false and `halt_at.unit` is the first waiting unit.
+- A run that stops only for that reason sleeps while the next `resume_at` is within `--wait-limit`
+  (default `60m`; `0` never sleeps), and otherwise exits with **return code `4`**. Its
+  `stop_reason` is `waiting`. Return code 4 is distinct from 1 (a person is needed), 2 (unarmed
+  drafts) and 3 (driver restart); nobody needs to act, and running the feature again resumes the
+  waiting units once their time has come.
+- A wait older than the unit's `give_up_after` (default `7d`, counted from `waiting_since`) is
+  given up: the unit becomes `blocked_human`, the run halts for a person (return code 1) and the
+  usual `blocked` reporting applies.
+- `eta` is `null` while `halt_at.kind` is `waiting`. Herdr shows a run stopped for `waiting` as
+  `idle`, not `blocked`.
 
 ## `eta`
 
@@ -85,8 +112,9 @@ inside it half the time, below it a quarter of the time and above it a quarter.
 - `samples`: the number of intervals the mean is taken over.
 
 `eta` is `null` when fewer than three intervals exist, when `halt_at.units_left` is 0, and when
-`halt_at.kind` is `arm`, `human`, `budget` or `blocked`: the stop then waits on a person or on
-something that has no duration to estimate. `specfuse-loop --watch` shows it as
+`halt_at.kind` is `arm`, `human`, `budget`, `blocked` or `waiting`: the stop then waits on a
+person, or on a time or a check that has no duration to estimate (a waiting unit says when the
+driver will look again in its own `resume_at`). `specfuse-loop --watch` shows it as
 `~42m (28m–60m) to gate 2`.
 
 ## `--watch --json`
@@ -135,6 +163,9 @@ as its last argument. It runs on:
 | `unit_blocked` | A unit stops for a person: its status is written `blocked_human`, or a `human_escalation` names it. Sent once per attempt. |
 | `gate_reached` | The gate's status is written at its end (after `plan` and `halt_at` follow it). |
 | `stop` | The run ends. |
+| `unit_waiting` | The driver parks a unit `waiting`: its `waits:` is not yet satisfied. Sent once per park. |
+| `wait_check_ran` | A named wait check ran for a waiting unit. |
+| `unit_wait_satisfied` | A waiting unit's wait is over (its time has come or its check exited 0): it is dispatched in the same run. |
 
 Its environment carries (an absent value is the empty string):
 
@@ -150,11 +181,18 @@ Its environment carries (an absent value is the empty string):
 | `SPECFUSE_HALT_GATE`, `SPECFUSE_HALT_KIND`, `SPECFUSE_UNITS_LEFT` | `halt_at`'s `gate`, `kind` and `units_left` at that moment. |
 | `SPECFUSE_NEEDS_PERSON` | `halt_at.needs_person`: `true`, `false`, or empty for null. |
 | `SPECFUSE_MESSAGE` | One plain line in words. |
-| `SPECFUSE_STOP_REASON` | On `stop` only: `halted`, `awaiting_review`, `complete`, `error` or `stopped`, the same value as `stop_reason`. |
+| `SPECFUSE_STOP_REASON` | On `stop` only: `halted`, `awaiting_review`, `complete`, `waiting`, `error` or `stopped`, the same value as `stop_reason`. |
 
 `SPECFUSE_HALT_*` is what the run **predicts**: it is copied from `halt_at`, never worked out
 again. `SPECFUSE_STOP_REASON` is what **happened**, including the stops `halt_at` does not
 predict (an escalation, a failing broad run, an error).
+
+`unit_waiting`, `wait_check_ran` and `unit_wait_satisfied` are also appended by the driver to
+the feature's `events.jsonl` (the driver's own log, registered in `driver-event.schema.json`),
+each with the unit as `correlation_id`: `unit_waiting` carries `waits_on` and `resume_at`;
+`wait_check_ran` carries `check`, `exit_code` (null on a timeout), `timed_out`,
+`duration_seconds` and `output_tail`; `unit_wait_satisfied` carries `waits_on`. The hook only tells
+a coordinator at the moment it happens.
 
 Guarantees:
 

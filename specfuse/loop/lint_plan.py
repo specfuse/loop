@@ -28,6 +28,7 @@ Usage:  specfuse lint .specfuse/features/FEAT-XXXX-slug
 
 from __future__ import annotations
 
+import datetime as _dt
 import fnmatch
 import os
 import re
@@ -49,7 +50,7 @@ REQUIRED_FEATURE_KEYS = {"feature_id", "title", "branch", "roadmap_goal", "statu
 VALID_TYPES = {"implementation", "retrospective", "lessons", "docs", "plan-next", "close",
                "close-intermediate", "human"}
 VALID_STATUS = {"draft", "pending", "ready", "in_progress", "in_review", "done",
-                "blocked_human", "abandoned"}
+                "blocked_human", "abandoned", "waiting"}
 # Feature (PLAN.md) and gate status vocabularies the DRIVER branches on. Kept
 # here (duplicated from loop.py's status literals, like VALID_TYPES/VALID_STATUS
 # above) so the linter validates the same set the driver acts on — an
@@ -538,7 +539,118 @@ def lint_close_verdict_not_predecided(feature_dir: Path) -> list[str]:
     return errs
 
 
-def wu_frontmatter_errors(wfm: dict, wfile: str) -> list[str]:
+WAITS_KEYS = ("not_before", "check", "every", "give_up_after")
+WAITS_FORBIDDEN_TYPES = ("human", "close", "close-intermediate", "plan-next")
+
+
+def _verification_config(feature_dir: Path) -> dict:
+    """The parsed `<project>/.specfuse/verification.yml`; empty when absent or
+    unparseable (other checks own that failure)."""
+    vpath = feature_dir.parent.parent / "verification.yml"
+    if not vpath.is_file():
+        return {}
+    try:
+        cfg = _miniyaml.parse(vpath.read_text()) or {}
+    except _miniyaml.MiniYAMLError:
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def wait_checks_errors(cfg: dict, vfile: str = "verification.yml") -> list[str]:
+    """Findings for the `wait_checks:` list of a parsed verification config."""
+    raw = (cfg or {}).get("wait_checks")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        return [f"{vfile}: `wait_checks` must be a list, got {type(raw).__name__!r}"]
+    errs: list[str] = []
+    seen: set[str] = set()
+    for i, entry in enumerate(raw):
+        if not isinstance(entry, dict):
+            errs.append(f"{vfile}: `wait_checks` entry {i} must be a mapping "
+                        f"with `name` and `command`")
+            continue
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            errs.append(f"{vfile}: `wait_checks` entry {i} has no `name`")
+        if not str(entry.get("command") or "").strip():
+            errs.append(f"{vfile}: `wait_checks` entry {name or i!s} has no "
+                        f"`command`")
+        if name:
+            if name in seen:
+                errs.append(f"{vfile}: duplicate `wait_checks` name `{name}`")
+            seen.add(name)
+    return errs
+
+
+def waits_errors(wfm: dict, wfile: str,
+                 check_names: "set[str] | None" = None) -> list[str]:
+    """Findings for a unit's `waits:` block. `check_names` is the set of
+    `wait_checks` names in verification.yml; None skips the name lookup."""
+    if "waits" not in wfm or wfm.get("waits") is None:
+        return []
+    waits = wfm["waits"]
+    errs: list[str] = []
+    if wfm.get("type") in WAITS_FORBIDDEN_TYPES:
+        errs.append(f"{wfile}: `waits` is not allowed on a `{wfm.get('type')}` "
+                    f"unit")
+    if not isinstance(waits, dict):
+        errs.append(f"{wfile}: `waits` must be a block mapping, got "
+                    f"{type(waits).__name__!r}")
+        return errs
+    for key in waits:
+        if key not in WAITS_KEYS:
+            errs.append(f"{wfile}: unknown `waits.{key}` key — expected one of "
+                        f"{list(WAITS_KEYS)}")
+    not_before = waits.get("not_before")
+    check = waits.get("check")
+    if not_before is None and check is None:
+        errs.append(f"{wfile}: `waits` needs `not_before` or `check`")
+    if not_before is not None:
+        raw = str(not_before).strip()
+        try:
+            moment = _dt.datetime.fromisoformat(raw)
+        except ValueError:
+            moment = None
+            errs.append(f"{wfile}: `waits.not_before` {raw!r} is not an "
+                        f"ISO-8601 time")
+        if moment is not None and moment.tzinfo is None:
+            errs.append(f"{wfile}: `waits.not_before` {raw!r} has no UTC "
+                        f"offset — write e.g. 2026-12-26T13:00:00+00:00")
+    if check is not None:
+        cname = str(check).strip()
+        if not cname:
+            errs.append(f"{wfile}: `waits.check` is empty")
+        elif check_names is not None and cname not in check_names:
+            errs.append(f"{wfile}: `waits.check` `{cname}` is not in "
+                        f"`wait_checks:` of verification.yml")
+    if "every" in waits:
+        every = waits["every"]
+        ok = False
+        if isinstance(every, int) and not isinstance(every, bool):
+            ok = every >= 1
+        elif isinstance(every, str) and re.fullmatch(r"\d+", every.strip()):
+            ok = int(every.strip()) >= 1
+        if not ok:
+            errs.append(f"{wfile}: `waits.every` {every!r} must be an integer "
+                        f"number of minutes >= 1")
+        if check is None:
+            errs.append(f"{wfile}: `waits.every` is set without `waits.check`")
+    if "give_up_after" in waits:
+        try:
+            from specfuse.monitor.durations import parse_duration_seconds
+            if int(parse_duration_seconds(str(waits["give_up_after"]),
+                                          "waits.give_up_after")) < 1:
+                raise ValueError("zero")
+        except ValueError:
+            errs.append(f"{wfile}: `waits.give_up_after` "
+                        f"{waits['give_up_after']!r} is not a duration — "
+                        f"expected <integer><unit> with unit s/m/h/d, e.g. '7d'")
+    return errs
+
+
+def wu_frontmatter_errors(wfm: dict, wfile: str,
+                          wait_check_names: "set[str] | None" = None) -> list[str]:
     """Lint counterparts for the invariants `load_wu` raises `ValueError` on (#3331).
 
     `specfuse lint <feature-dir>` is the gate that must exit 0 before arming or
@@ -593,6 +705,7 @@ def wu_frontmatter_errors(wfm: dict, wfile: str) -> list[str]:
             f"{wfile}: `{key}` must be a string or list of strings{problem}"
         )
 
+    errs.extend(waits_errors(wfm, wfile, wait_check_names))
     return errs
 
 
@@ -2126,6 +2239,12 @@ def _lint_impl(feature_dir: Path) -> list[str]:
                 f"empty/whitespace-only/non-string: {base_val!r}"
             )
 
+    _vcfg = _verification_config(feature_dir)
+    errs.extend(wait_checks_errors(_vcfg))
+    _wait_check_names = {
+        str(e.get("name")).strip() for e in (_vcfg.get("wait_checks") or [])
+        if isinstance(e, dict) and str(e.get("name") or "").strip()}
+
     graph = _find_task_graph_block(body)
     if graph is None:
         return errs + ["PLAN.md has no ```yaml graph block"]
@@ -2220,7 +2339,7 @@ def _lint_impl(feature_dir: Path) -> list[str]:
                 )
             # #3331: the invariants load_wu raises on, so a folder this lint
             # passes actually dispatches.
-            errs.extend(wu_frontmatter_errors(wfm, wfile))
+            errs.extend(wu_frontmatter_errors(wfm, wfile, _wait_check_names))
             types_in_order.append(wfm.get("type"))
 
             # Dispatchable WUs must have the five mandatory prompt sections

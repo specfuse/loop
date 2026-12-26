@@ -43,6 +43,23 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0263"></a>
+## FEAT-LOOP-2026-0263 — A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own
+
+**Why.** Every unit with a human part is parked `blocked_human` with `human_step_required`, even when the person's part is done and the unit only waits on the world: a soak period, a scheduled time, a check that will pass later. A consumer's infra unit is a release followed by a 24 h soak checked by a verification run and a status script, and every coordinator shows that as a person being needed. The status vocabulary has no word for "waiting, and the driver will continue by itself". Hub handoff 2026-12-19, "loop run progress contract", item 9. Unlike FEAT-LOOP-2026-0262 this is not a report: a new unit status changes scheduling, and every place that decides a gate must know it.
+
+**Goal.** A unit declares what it waits on, for example `waits: {not_before: <ISO time>, check: <command>, every: <minutes>}`. The driver parks it as `waiting` (not `blocked_human`), re-runs `check` on its own or waits out `not_before`, and continues when the check passes. STATUS.json and the events say what it waits on and until when. Nothing that decides a gate, arm or close treats a `waiting` unit as a human block or as done, and lint validates `waits:`. A unit like the infra example splits into a human "release" unit and an automatic "soak, collect the evidence" unit. Settle in drafting how a run that only has waiting units left behaves: it exits and a later run resumes, or it sleeps until the earliest `not_before`/`every` tick, and how this interacts with the run-level budgets. Herdr's stopgap until then is front matter `waiting:` and `wait_until:` read only by Herdr; checked 2026-12-19: `lint_plan` output is identical with and without those keys, and the driver's `read_frontmatter` / `write_frontmatter_field` read them and keep them when it rewrites `status` and `attempts`.
+
+**Benefits.** Coordinators stop reporting a person as needed when nobody is. A soak or a scheduled check no longer needs a human to come back and re-arm the unit when the world is ready. The evidence of the wait (what was checked, when, and with what result) lands in the event log instead of in someone's memory.
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- On the consumer from the hub handoff, the infra unit split into a human "release" unit and a
+  waiting "soak, collect the evidence" unit shows `waiting` with a resume time in Herdr, and resumes
+  without anyone re-arming it.
+
 <a id="feat-loop-2026-0257"></a>
 ## FEAT-LOOP-2026-0257 — Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age)
 

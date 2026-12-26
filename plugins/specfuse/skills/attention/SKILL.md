@@ -51,6 +51,9 @@ five classes of state, purely from files on disk:
    `payload.halted: true` and no later `attempt_outcome` follows it.
 2. **`blocked_human` work units** — any WU file whose frontmatter `status` is
    `blocked_human`, in any feature folder, not just the active feature.
+   A WU at `waiting` is **not** an inbox item: the driver resumes it when its time or
+   check is satisfied. Show it as "waiting, resumes <resume_at>" only; it needs nobody
+   until it gives up and becomes `blocked_human`.
 3. **`awaiting_review` gates** — any `GATE-NN.md` whose frontmatter `status` is
    `awaiting_review`.
 4. **`blocked` features** — any roadmap row whose `Status` is `blocked`; read the
