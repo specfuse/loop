@@ -196,7 +196,11 @@
 ### T05#1
 
 - **criterion:** On this feature's branch, with the class's environment set to a workspace that has Container
-- **state:** `unverified`
+- **oracle:** read `work/FEAT-LOOP-2026-0256_T05/live-run.txt` (operator-recorded; not re-run here)
+- **kind:** `narrow`
+- **state:** `pass`
+- **proved_at_sha:** `6b6f2214`
+- **attempt:** `1`
 
 ### T05#2
 

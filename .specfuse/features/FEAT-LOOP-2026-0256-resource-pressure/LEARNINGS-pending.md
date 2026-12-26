@@ -17,3 +17,8 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
   `tests` gate showed the driver's `#207` signature and `coverage` showed `no_gate_marker`, though no test
   failed and the log simply stops mid-run. A log with no `Ran N tests` line and no `FAIL:` line is a
   timeout; raise `timeout_seconds` rather than hunting a defect.
+- [FEAT-LOOP-2026-0256/G1-CLOSE] A human unit that records a live-environment check needs the output, not a
+  sentence. T05's first `evidence` ("Operation ran successfully with my az account") had no date, no test
+  line and no query name, so the judge lowered a `met` close to `not_met`; a file holding the date, commit,
+  command, `ok` line and exit code settled it on re-close. Put that checklist in the human unit's acceptance
+  criteria, and have the operator paste the unittest output into `evidence` or a file it names.

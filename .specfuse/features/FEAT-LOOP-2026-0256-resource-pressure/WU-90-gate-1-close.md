@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0256/G1-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 auto_close_disabled: true
 judge_edit_acknowledged:
@@ -15,11 +15,11 @@ model: sonnet
 effort: high
 gate_set: plannext
 driver_version: 0.37.2
-started_at: 2026-12-25T23:44:57.219981+00:00
-duration_seconds: 0.0
-cost_usd: 0.0
-input_tokens: 0
-output_tokens: 0
+started_at: 2026-12-26T01:47:21.673201+00:00
+duration_seconds: 162.691
+cost_usd: 0.48973
+input_tokens: 26
+output_tokens: 13169
 re_arm_count: 1
 re_arm_history:
   - timestamp: 2026-12-26T00:20:00Z
@@ -34,7 +34,7 @@ cumulative_input_tokens: 114
 cumulative_output_tokens: 34617
 cumulative_attempts: 1
 folded_through_re_arm: 1
-verdict: 
+verdict: met
 ---
 
 # G1-CLOSE — terminal close

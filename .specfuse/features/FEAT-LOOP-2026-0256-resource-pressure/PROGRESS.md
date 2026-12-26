@@ -6,3 +6,5 @@
 - **FEAT-LOOP-2026-0256/T06**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0256/G1-CLOSE**: Wrote the G1 close — RETROSPECTIVE.md with a per-clause test map, measurements, probes, not-verified list and cost analysis, plus FOLLOW-UPS.md, LEARNINGS-pending.md, two changelog fragments citing
   - note: Operator should read FOLLOW-UPS.md (3 proof gaps) and the clause 6 caveat — T05 evidence is undated and doesn't quote the unittest line.
+- **FEAT-LOOP-2026-0256/G1-CLOSE**: Re-closed G1. I re-ran the feature oracle and the three module-list oracles fresh, and all passed. I rewrote RETROSPECTIVE.md so clause 6 rests on the operator's recorded live run. The close lint now exits 0.
+  - note: Judge should treat clause 6 as resting on the operator's live-run.txt (dated 2026-12-26T00:18:19Z, one test ok, exit 0). I read it but could not re-run it, because no workspace is available here. T05's frontmatter evidence is still the old undated sentence, and that edit belongs to a human. FOLLOW-UPS.md entries T05#1 and T05#2 (#3846,
