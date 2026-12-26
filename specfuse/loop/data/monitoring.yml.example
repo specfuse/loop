@@ -154,6 +154,21 @@ components:
             stall_after: 15m
             silent_after: 30m
 
+      # resource-pressure: alerts when a workload is short of memory or
+      # crash-looping — failure classes `oom-killed`, `memory-near-limit` and
+      # `restart-loop`. Reads Container Insights in the component's own
+      # workspace, so no new credential. CPU and node pressure are out of
+      # scope. All four keys are optional; the defaults are shown. A target
+      # may override any of them.
+      - type: resource-pressure
+        window: 1h            # how far back to look for kills and restarts
+        sustain: 30m          # memory must stay high this long
+        memory_ratio: 0.85    # working set / memory limit, in (0, 1]
+        max_restarts: 3       # restarts within `window`, integer >= 1
+        targets:
+          - namespace: acme-widget
+            name: order-worker
+
       - type: heartbeat
 
   # acme-functions-host: the motivating shape this feature exists for. One

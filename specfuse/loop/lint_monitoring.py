@@ -55,6 +55,7 @@ CHECK_TYPES = frozenset(
         "heartbeat",
         "invariant",
         "queue-stalled",
+        "resource-pressure",
     }
 )
 HARVEST_MODE_VALUES = frozenset({"peek", "quarantine"})
@@ -285,6 +286,18 @@ def _check_checks(
                     f"'backlog-stalled' check requires 'targets' — each target "
                     f"needs 'name' and 'stall_after'"
                 )
+        elif check_type == "resource-pressure":
+            findings.extend(
+                _check_resource_pressure_keys(
+                    check, f"{source}: component '{component_label}': checks[{index}]"
+                )
+            )
+            if check.get("targets") is None:
+                findings.append(
+                    f"component '{component_label}': checks[{index}]: "
+                    f"'resource-pressure' check requires 'targets' — each target "
+                    f"needs 'namespace' and 'name'"
+                )
         elif check_type == "dependency-regression":
             findings.extend(_check_dependency_regression(check, component_label, index))
         elif check_type == "invariant":
@@ -313,6 +326,7 @@ _TARGET_REQUIRED_FIELDS = {
     "dlq": ("subscription", "function"),
     "heartbeat": ("name",),
     "queue-stalled": ("subscription", "function"),
+    "resource-pressure": ("namespace", "name"),
 }
 DEPLOY_SIGNAL_KINDS = frozenset({"app-version"})
 
@@ -478,6 +492,12 @@ def _check_targets(
             findings.extend(
                 _check_heartbeat_keys(target, f"{source}: {where}", t_index)
             )
+        if check_type == "resource-pressure":
+            findings.extend(
+                _check_resource_pressure_keys(
+                    target, f"{source}: {where}: targets[{t_index}]"
+                )
+            )
         if check_type == "queue-stalled" and target.get("stall_after") is not None:
             try:
                 parse_duration_seconds(str(target["stall_after"]))
@@ -509,6 +529,46 @@ def _check_backlog_durations(target: dict, where: str, t_index: int) -> list[str
                 f"'{field}' value {value!r} is not a valid duration — "
                 f"expected {DURATION_GRAMMAR}"
             )
+    return findings
+
+
+def _check_resource_pressure_keys(node: dict, where: str) -> list[str]:
+    """The optional `window`, `sustain`, `memory_ratio` and `max_restarts` of a
+    `resource-pressure` check or one of its targets. *where* names the file and
+    location."""
+    prefix = f"{where}: 'resource-pressure'"
+    findings: list[str] = []
+    for field in ("window", "sustain"):
+        value = node.get(field)
+        if value is None:
+            continue
+        try:
+            parse_duration_seconds(str(value), field)
+        except ValueError:
+            findings.append(
+                f"{prefix} '{field}' value {value!r} is not a valid duration — "
+                f"expected {DURATION_GRAMMAR}"
+            )
+
+    ratio = node.get("memory_ratio")
+    if ratio is not None and (
+        isinstance(ratio, bool)
+        or not isinstance(ratio, (int, float))
+        or not 0 < ratio <= 1
+    ):
+        findings.append(
+            f"{prefix} 'memory_ratio' must be a number above 0 and at most 1, "
+            f"got {ratio!r}"
+        )
+
+    limit = node.get("max_restarts")
+    if limit is not None and (
+        not isinstance(limit, int) or isinstance(limit, bool) or limit < 1
+    ):
+        findings.append(
+            f"{prefix} 'max_restarts' must be an integer of at least 1, "
+            f"got {limit!r}"
+        )
     return findings
 
 

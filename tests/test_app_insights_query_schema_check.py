@@ -63,6 +63,29 @@ WORKSPACE_SCHEMA: dict[str, frozenset[str]] = {
         "Data", "DependencyType", "DurationMs", "Id", "Name", "ResultCode",
         "Success", "Target",
     },
+    # Container Insights, read by `resource-pressure` (#3729). Source:
+    # Microsoft Learn, "Azure Monitor Logs reference" table page
+    # .../reference/tables/kubepodinventory, documented Columns minus the
+    # underscore-prefixed system columns.
+    "KubePodInventory": frozenset({
+        "ClusterId", "ClusterName", "Computer", "ContainerCreationTimeStamp",
+        "ContainerID", "ContainerLastStatus", "ContainerName",
+        "ContainerRestartCount", "ContainerStartTime", "ContainerStatus",
+        "ContainerStatusReason", "ControllerKind", "ControllerName",
+        "InstanceName", "Name", "Namespace", "PodCreationTimeStamp",
+        "PodIp", "PodLabel", "PodRestartCount", "PodStartTime", "PodStatus",
+        "PodUid", "ServiceName", "SourceSystem", "TenantId", "TimeGenerated",
+        "Type",
+    }),
+    # Container Insights counters, read by `resource-pressure` (#3729).
+    # Source: .../reference/tables/perf, documented Columns minus the
+    # underscore-prefixed system columns. `K8SContainer` rows name a
+    # container by `InstanceName` ending `/<PodUid>/<ContainerName>`.
+    "Perf": frozenset({
+        "Computer", "CounterName", "CounterPath", "CounterValue", "InstanceName",
+        "Max", "Min", "ObjectName", "SampleCount", "SourceSystem",
+        "StandardDeviation", "TenantId", "TimeGenerated", "Type",
+    }),
 }
 
 # Operators, keywords and literals the built-in queries use. Function calls
@@ -72,6 +95,7 @@ _KQL_KEYWORDS = frozenset({
     "and", "or", "not", "startswith", "endswith", "contains", "has", "in",
     "true", "false", "asc", "desc", "order", "sort",
     "join", "kind", "inner", "leftouter", "on", "mv", "expand",
+    "matches", "regex",
 })
 
 # Tabular operator names KQL reserves: a bare output alias spelled like one
@@ -133,6 +157,21 @@ _BUILT_IN_QUERIES = {
         component, 3600, ["401", "403"]
     ),
     "backlog-stalled": aai._backlog_stalled_query,
+    "resource-pressure": lambda component: aai._resource_pressure_query(
+        ["acme-widget"], 3600
+    ),
+    "resource-pressure (named workloads)": lambda component: aai._resource_pressure_query(
+        ["acme-widget"], 3600, ["orders-api"]
+    ),
+    "resource-pressure oom reproduce": lambda component: aai._oom_reproduce_query(
+        "acme-widget", "orders-api", 3600
+    ),
+    "resource-pressure memory reproduce": lambda component: aai._memory_reproduce_query(
+        "acme-widget", "orders-api", 1800
+    ),
+    "resource-pressure restart reproduce": lambda component: aai._restart_reproduce_query(
+        "acme-widget", "orders-api", 3600
+    ),
     "dependency-regression": lambda component: aai._dependency_regression_query(
         component, 3600, ["SQL", "Azure blob"], 5
     ),

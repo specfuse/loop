@@ -1613,6 +1613,499 @@ class BacklogStalledAdapter:
         return context
 
 
+# The `resource-pressure` check (#3729) reads Container Insights, not the
+# Application Insights tables: a container killed for memory leaves no
+# application telemetry, only the platform's own pod inventory and counters.
+_RESOURCE_PRESSURE_WINDOW = "1h"
+_RESOURCE_PRESSURE_SUSTAIN = "30m"
+_RESOURCE_PRESSURE_MEMORY_RATIO = 0.85
+_RESOURCE_PRESSURE_MAX_RESTARTS = 3
+_OOM_REASON = "OOMKilled"
+_CRASH_LOOP_REASON = "CrashLoopBackOff"
+_WORKING_SET_COUNTER = "memoryWorkingSetBytes"
+_MEMORY_LIMIT_COUNTER = "memoryLimitBytes"
+_MIB = 1024 * 1024
+
+
+def _controller_clause(names: Sequence[str]) -> str:
+    """KQL predicate: a pod belongs to workload *name* when its controller is
+    *name* itself, or is a ReplicaSet ``<name>-<pod-template-hash>`` (what
+    Container Insights reports for a Deployment's pods; the ReplicaSet name
+    changes on every rollout). ``matches regex`` is a partial match, so the
+    pattern is anchored. Names come from configuration only."""
+    clauses = []
+    for name in sorted(set(names)):
+        pattern = _kql_literal(f"^{re.escape(name)}-[a-z0-9]+$")
+        clauses.append(
+            f"ControllerName == '{_kql_literal(name)}' "
+            f"or (ControllerKind == 'ReplicaSet' "
+            f"and ControllerName matches regex '{pattern}')"
+        )
+    return "(" + " or ".join(clauses) + ")"
+
+
+def _is_workload_controller(name: str, kind: str, controller: str) -> bool:
+    """Python twin of :func:`_controller_clause` for one workload name."""
+    if controller == name:
+        return True
+    return kind == "ReplicaSet" and re.fullmatch(
+        re.escape(name) + r"-[a-z0-9]+", controller
+    ) is not None
+
+
+def _resource_pressure_query(
+    namespaces: Sequence[str],
+    window_seconds: int,
+    names: Sequence[str] = (),
+) -> str:
+    """One query for every target over *window_seconds* (the longest of the
+    targets' ``window`` and ``sustain``). Built only from operator-configured
+    namespaces, workload names and durations — never from a returned row.
+
+    One row per pod-container snapshot in the window. Each carries what the
+    inventory knows (last termination, restart count, current status reason)
+    and, joined on pod UID and container, that container's ``Perf`` working-set
+    and limit samples as one dynamic list, so the adapter decides each target's
+    own thresholds in Python from a single round trip. ``Perf`` names a
+    container by an ``InstanceName`` ending ``/<PodUid>/<ContainerName>``."""
+    scope = ", ".join(f"'{_kql_literal(ns)}'" for ns in sorted(set(namespaces)))
+    controller_filter = f" and {_controller_clause(names)}" if names else ""
+    return (
+        "KubePodInventory "
+        f"| where TimeGenerated > ago({window_seconds}s) and Namespace in ({scope})"
+        f"{controller_filter} "
+        "| extend lastStatus = todynamic(ContainerLastStatus) "
+        "| extend lastReason = tostring(lastStatus.reason), "
+        "finishedAt = todatetime(lastStatus.finishedAt), "
+        "container = ContainerName "
+        "| join kind=leftouter ("
+        "Perf "
+        f"| where TimeGenerated > ago({window_seconds}s) and ObjectName == 'K8SContainer' "
+        f"and CounterName in ('{_WORKING_SET_COUNTER}', '{_MEMORY_LIMIT_COUNTER}') "
+        "| extend instanceParts = split(InstanceName, '/') "
+        "| extend PodUid = tostring(instanceParts[-2]), "
+        "container = tostring(instanceParts[-1]) "
+        "| summarize samples = make_list(pack('t', TimeGenerated, "
+        "'counter', CounterName, 'value', CounterValue)) by PodUid, container"
+        ") on PodUid, container "
+        "| project TimeGenerated, namespace = Namespace, "
+        "controller = ControllerName, controller_kind = ControllerKind, "
+        "pod = Name, container, "
+        "reason = lastReason, finished_at = finishedAt, "
+        "restarts = ContainerRestartCount, status_reason = ContainerStatusReason, "
+        "samples"
+    )
+
+
+def _oom_reproduce_query(namespace: str, name: str, window_seconds: int) -> str:
+    return (
+        "KubePodInventory\n"
+        f"| where TimeGenerated > ago({window_seconds}s) "
+        f"and Namespace == '{_kql_literal(namespace)}' "
+        f"and {_controller_clause([name])}\n"
+        "| extend lastStatus = todynamic(ContainerLastStatus)\n"
+        f"| where tostring(lastStatus.reason) == '{_OOM_REASON}'\n"
+        "| project TimeGenerated, Name, ContainerName, ContainerLastStatus, "
+        "ContainerRestartCount\n"
+        "| order by TimeGenerated desc"
+    )
+
+
+def _memory_reproduce_query(namespace: str, name: str, window_seconds: int) -> str:
+    return (
+        "KubePodInventory\n"
+        f"| where TimeGenerated > ago({window_seconds}s) "
+        f"and Namespace == '{_kql_literal(namespace)}' "
+        f"and {_controller_clause([name])}\n"
+        "| extend container = ContainerName\n"
+        "| summarize by PodUid, container, Name\n"
+        "| join kind=inner ("
+        "Perf "
+        f"| where TimeGenerated > ago({window_seconds}s) and ObjectName == 'K8SContainer' "
+        f"and CounterName in ('{_WORKING_SET_COUNTER}', '{_MEMORY_LIMIT_COUNTER}') "
+        "| extend instanceParts = split(InstanceName, '/') "
+        "| extend PodUid = tostring(instanceParts[-2]), "
+        "container = tostring(instanceParts[-1]) "
+        "| project TimeGenerated, PodUid, container, CounterName, CounterValue"
+        ") on PodUid, container\n"
+        "| project TimeGenerated, Name, container, CounterName, CounterValue\n"
+        "| order by TimeGenerated desc"
+    )
+
+
+def _restart_reproduce_query(namespace: str, name: str, window_seconds: int) -> str:
+    return (
+        "KubePodInventory\n"
+        f"| where TimeGenerated > ago({window_seconds}s) "
+        f"and Namespace == '{_kql_literal(namespace)}' "
+        f"and {_controller_clause([name])}\n"
+        "| project TimeGenerated, Name, ContainerName, ContainerRestartCount, "
+        "ContainerStatusReason\n"
+        "| order by TimeGenerated desc"
+    )
+
+
+def _threshold_number(value: object, key: str, *, integer: bool) -> float:
+    """A numeric threshold from configuration, refused rather than coerced."""
+    try:
+        if isinstance(value, bool):
+            raise TypeError(key)
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise ValueError(f"invalid {key} value {value!r} — expected a number") from None
+    if integer:
+        if number != int(number) or number < 1:
+            raise ValueError(f"invalid {key} value {value!r} — expected an integer >= 1")
+    elif not 0 < number <= 1:
+        raise ValueError(f"invalid {key} value {value!r} — expected a number in (0, 1]")
+    return number
+
+
+def _dynamic_list(value: object) -> list:
+    """A KQL ``dynamic`` array as the transport delivers it: a list, or its
+    JSON text."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return []
+    return value if isinstance(value, list) else []
+
+
+def _mib(value: float) -> str:
+    return f"{value / _MIB:.0f} MiB"
+
+
+def _ratio_text(value: float) -> str:
+    return f"{value:g}"
+
+
+class ResourcePressureAdapter:
+    """``TelemetryAdapter`` for the ``resource-pressure`` check type (#3729).
+
+    Each target is a ``{namespace, name}`` workload (``name`` is the pod
+    controller's name). One Container Insights query serves every target per
+    run. For each target it yields up to three findings, one per failure class:
+
+    - ``oom-killed``: a container of the workload last terminated with
+      ``OOMKilled`` inside ``window``. Two pods killed in the run are one
+      finding naming both.
+    - ``memory-near-limit``: every working-set sample of a container over the
+      last ``sustain`` is at or above ``memory_ratio`` x its memory limit.
+      A container with no limit, or no sample in the span, is skipped.
+    - ``restart-loop``: a container's ``ContainerRestartCount`` rose by at
+      least ``max_restarts`` within ``window``, or its current status reason
+      is ``CrashLoopBackOff``.
+
+    ``window`` (default ``1h``), ``sustain`` (``30m``), ``memory_ratio``
+    (``0.85``) and ``max_restarts`` (``3``) are set on the check; a target's
+    own value wins. The check assigns no severity.
+    """
+
+    def __init__(
+        self,
+        *,
+        component: str,
+        environment: Mapping[str, object],
+        transport: AppInsightsTransport,
+        targets: Sequence[Mapping[str, str]],
+        reference_time: datetime,
+        window: Optional[str] = None,
+        sustain: Optional[str] = None,
+        memory_ratio: Optional[float] = None,
+        max_restarts: Optional[int] = None,
+    ) -> None:
+        self._component = component
+        self._telemetry = resolve_telemetry(component, environment)
+        self._transport = transport
+        self._targets = [
+            t for t in targets if t.get("namespace") and t.get("name")
+        ]
+        self._reference_time = reference_time
+        self._window = window
+        self._sustain = sustain
+        self._memory_ratio = memory_ratio
+        self._max_restarts = max_restarts
+
+    def _setting(self, target: Mapping[str, object], key: str, check_value: object, default: object):
+        for value in (target.get(key), check_value):
+            if value is not None and value != "":
+                return value
+        return default
+
+    def _window_seconds(self, target: Mapping[str, str]) -> int:
+        text = self._setting(target, "window", self._window, _RESOURCE_PRESSURE_WINDOW)
+        return parse_duration_seconds(str(text), "window")
+
+    def _sustain_seconds(self, target: Mapping[str, str]) -> int:
+        text = self._setting(target, "sustain", self._sustain, _RESOURCE_PRESSURE_SUSTAIN)
+        return parse_duration_seconds(str(text), "sustain")
+
+    def _ratio(self, target: Mapping[str, str]) -> float:
+        value = self._setting(
+            target, "memory_ratio", self._memory_ratio, _RESOURCE_PRESSURE_MEMORY_RATIO
+        )
+        return _threshold_number(value, "memory_ratio", integer=False)
+
+    def _restart_limit(self, target: Mapping[str, str]) -> int:
+        value = self._setting(
+            target, "max_restarts", self._max_restarts, _RESOURCE_PRESSURE_MAX_RESTARTS
+        )
+        return int(_threshold_number(value, "max_restarts", integer=True))
+
+    def fetch_failures(self) -> Iterator[FailureArtifact]:
+        if not self._targets:
+            return
+        settings = [
+            (
+                self._window_seconds(t),
+                self._sustain_seconds(t),
+                self._ratio(t),
+                self._restart_limit(t),
+            )
+            for t in self._targets
+        ]
+        query = _resource_pressure_query(
+            [str(t["namespace"]) for t in self._targets],
+            max(max(window, sustain) for window, sustain, _, _ in settings),
+            [str(t["name"]) for t in self._targets],
+        )
+        rows = list(self._transport.run_query(query))
+        reference = _as_utc(self._reference_time) or datetime.now(timezone.utc)
+        for target, (window, sustain, ratio, max_restarts) in zip(
+            self._targets, settings, strict=True
+        ):
+            mine = [r for r in rows if self._is_of(r, target)]
+            window_start = reference - timedelta(seconds=window)
+            kills = self._kills(mine, window_start)
+            if kills:
+                yield self._oom_killed(target, kills, window)
+            near = self._near_limit(
+                mine, reference - timedelta(seconds=sustain), ratio
+            )
+            if near:
+                yield self._memory_near_limit(target, near, sustain, ratio)
+            loops, crashing = self._restarts(mine, window_start, max_restarts)
+            if loops or crashing:
+                yield self._restart_loop(target, loops, crashing, window, max_restarts)
+
+    @staticmethod
+    def _is_of(row: Mapping[str, object], target: Mapping[str, str]) -> bool:
+        return (
+            str(row.get("namespace") or "") == target["namespace"]
+            and _is_workload_controller(
+                target["name"],
+                str(row.get("controller_kind") or ""),
+                str(row.get("controller") or ""),
+            )
+        )
+
+    @staticmethod
+    def _kills(
+        rows: Sequence[Mapping[str, object]],
+        since: datetime,
+    ) -> dict[tuple[str, str], datetime]:
+        """The (pod, container) -> latest kill time of the workload whose last
+        termination was an OOM kill at or after *since*."""
+        kills: dict[tuple[str, str], datetime] = {}
+        for row in rows:
+            if str(row.get("reason") or "") != _OOM_REASON:
+                continue
+            finished = _as_utc(row.get("finished_at")) if row.get("finished_at") else None
+            pod = str(row.get("pod") or "")
+            if finished is None or finished < since or not pod:
+                continue
+            key = (pod, str(row.get("container") or ""))
+            if key not in kills or finished > kills[key]:
+                kills[key] = finished
+        return kills
+
+    @staticmethod
+    def _near_limit(
+        rows: Sequence[Mapping[str, object]],
+        since: datetime,
+        ratio: float,
+    ) -> dict[tuple[str, str], tuple[float, float]]:
+        """The (pod, container) -> (peak, limit) bytes of every container whose
+        working-set samples since *since* are all at or above *ratio* x its
+        limit. A container with no usable limit or no sample is left out."""
+        samples: dict[tuple[str, str], dict[str, dict[datetime, float]]] = {}
+        for row in rows:
+            pod = str(row.get("pod") or "")
+            if not pod:
+                continue
+            per_counter = samples.setdefault((pod, str(row.get("container") or "")), {})
+            for sample in _dynamic_list(row.get("samples")):
+                if not isinstance(sample, Mapping):
+                    continue
+                moment = _as_utc(sample.get("t")) if sample.get("t") else None
+                value = _threshold_value(sample.get("value"))
+                counter = str(sample.get("counter") or "")
+                if moment is None or value is None or counter not in (
+                    _WORKING_SET_COUNTER,
+                    _MEMORY_LIMIT_COUNTER,
+                ):
+                    continue
+                per_counter.setdefault(counter, {})[moment] = value
+        near: dict[tuple[str, str], tuple[float, float]] = {}
+        for key, per_counter in samples.items():
+            limits = per_counter.get(_MEMORY_LIMIT_COUNTER) or {}
+            if not limits:
+                continue
+            limit = limits[max(limits)]
+            if limit <= 0:
+                continue
+            used = [v for t, v in (per_counter.get(_WORKING_SET_COUNTER) or {}).items() if t >= since]
+            if used and all(v >= ratio * limit for v in used):
+                near[key] = (max(used), limit)
+        return near
+
+    @staticmethod
+    def _restarts(
+        rows: Sequence[Mapping[str, object]],
+        since: datetime,
+        max_restarts: int,
+    ) -> tuple[dict[tuple[str, str], tuple[int, int]], dict[tuple[str, str], str]]:
+        """Containers restarting at or above *max_restarts* inside the window,
+        as (pod, container) -> (first, last) count, and those whose latest
+        snapshot in the window reports ``CrashLoopBackOff``."""
+        seen: dict[tuple[str, str], list[tuple[datetime, Optional[int], str]]] = {}
+        for row in rows:
+            pod = str(row.get("pod") or "")
+            moment = _as_utc(row.get("TimeGenerated")) if row.get("TimeGenerated") else None
+            if not pod or moment is None or moment < since:
+                continue
+            seen.setdefault((pod, str(row.get("container") or "")), []).append(
+                (moment, _count(row.get("restarts")), str(row.get("status_reason") or ""))
+            )
+        loops: dict[tuple[str, str], tuple[int, int]] = {}
+        crashing: dict[tuple[str, str], str] = {}
+        for key, snapshots in seen.items():
+            snapshots.sort(key=lambda item: item[0])
+            counts = [c for _, c, _ in snapshots if c is not None]
+            if counts and max(counts) - min(counts) >= max_restarts:
+                loops[key] = (min(counts), max(counts))
+            if snapshots[-1][2] == _CRASH_LOOP_REASON:
+                crashing[key] = _CRASH_LOOP_REASON
+        return loops, crashing
+
+    def _artifact(
+        self,
+        target: Mapping[str, str],
+        failure_class: str,
+        observed_text: str,
+        context: dict[str, str],
+    ) -> FailureArtifact:
+        namespace, name = str(target["namespace"]), str(target["name"])
+        artifact = FailureArtifact.from_target(
+            component=self._component,
+            check_type="resource-pressure",
+            target={"namespace": namespace, "name": name},
+            failure_class=failure_class,
+            failure_signature=f"resource-pressure:{namespace}/{name}",
+            observed_text=observed_text,
+        )
+        return redact_artifact(replace(artifact, context=context))
+
+    def _oom_killed(
+        self,
+        target: Mapping[str, str],
+        kills: Mapping[tuple[str, str], datetime],
+        window: int,
+    ) -> FailureArtifact:
+        namespace, name = str(target["namespace"]), str(target["name"])
+        pods = sorted({pod for pod, _ in kills})
+        containers = sorted({c for _, c in kills if c})
+        last = max(kills.values())
+        observed_text = (
+            f"workload '{namespace}/{name}': {len(pods)} pod(s) OOMKilled within "
+            f"the last {_duration_text(timedelta(seconds=window))} "
+            f"({', '.join(pods)}); last kill at {_iso(last)}"
+        )
+        context = {
+            "Pods": "\n".join(pods),
+            "Last kill (UTC)": _iso(last),
+            "Thresholds": f"window: {_duration_text(timedelta(seconds=window))}",
+            "Investigate": _oom_reproduce_query(namespace, name, window),
+        }
+        if containers:
+            context = {"Containers": "\n".join(containers), **context}
+        return self._artifact(target, "oom-killed", observed_text, context)
+
+    def _memory_near_limit(
+        self,
+        target: Mapping[str, str],
+        near: Mapping[tuple[str, str], tuple[float, float]],
+        sustain: int,
+        ratio: float,
+    ) -> FailureArtifact:
+        namespace, name = str(target["namespace"]), str(target["name"])
+        pods = sorted({pod for pod, _ in near})
+        containers = sorted({c for _, c in near if c})
+        # The container closest to its limit speaks for the workload.
+        (worst_pod, worst_container), (peak, limit) = max(
+            near.items(), key=lambda item: item[1][0] / item[1][1]
+        )
+        span = _duration_text(timedelta(seconds=sustain))
+        observed_text = (
+            f"workload '{namespace}/{name}': {len(pods)} pod(s) held their working "
+            f"set at or above {_ratio_text(ratio)} of the memory limit for the last "
+            f"{span}; peak {_mib(peak)} of {_mib(limit)} "
+            f"({worst_pod}{'/' + worst_container if worst_container else ''})"
+        )
+        context = {
+            "Pods": "\n".join(pods),
+            "Peak working set": _mib(peak),
+            "Memory limit": _mib(limit),
+            "Thresholds": f"sustain: {span}, memory_ratio: {_ratio_text(ratio)}",
+            "Investigate": _memory_reproduce_query(namespace, name, sustain),
+        }
+        if containers:
+            context = {"Containers": "\n".join(containers), **context}
+        return self._artifact(target, "memory-near-limit", observed_text, context)
+
+    def _restart_loop(
+        self,
+        target: Mapping[str, str],
+        loops: Mapping[tuple[str, str], tuple[int, int]],
+        crashing: Mapping[tuple[str, str], str],
+        window: int,
+        max_restarts: int,
+    ) -> FailureArtifact:
+        namespace, name = str(target["namespace"]), str(target["name"])
+        involved = sorted(set(loops) | set(crashing))
+        pods = sorted({pod for pod, _ in involved})
+        containers = sorted({c for _, c in involved if c})
+        restarts = sum(last - first for first, last in loops.values())
+        span = _duration_text(timedelta(seconds=window))
+        parts = []
+        if loops:
+            parts.append(f"{restarts} restart(s) within the last {span}")
+        if crashing:
+            parts.append(f"{len(crashing)} container(s) in {_CRASH_LOOP_REASON}")
+        observed_text = (
+            f"workload '{namespace}/{name}': {'; '.join(parts)} ({', '.join(pods)})"
+        )
+        context = {
+            "Pods": "\n".join(pods),
+            "Restart count": str(restarts),
+            "Thresholds": f"window: {span}, max_restarts: {max_restarts}",
+            "Investigate": _restart_reproduce_query(namespace, name, window),
+        }
+        if crashing:
+            context["Status reason"] = _CRASH_LOOP_REASON
+        if containers:
+            context = {"Containers": "\n".join(containers), **context}
+        return self._artifact(target, "restart-loop", observed_text, context)
+
+
+def _threshold_value(value: object) -> Optional[float]:
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
 def build_app_insights_transport(
     *, workspace_id: str, credential: object
 ) -> AppInsightsTransport:

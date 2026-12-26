@@ -1,0 +1,13 @@
+date: 2026-12-26T00:18:19Z
+branch: feat/FEAT-LOOP-2026-0256-resource-pressure @ e7f056b0
+workspace: DefaultWorkspace (canadacentral), SPECFUSE_LIVE_WORKSPACE_ID=<the operator's workspace ID, not recorded>
+built-in queries checked: error-logs heartbeat http-status-regression backlog-stalled resource-pressure
+command: SPECFUSE_LIVE_TESTS=1 SPECFUSE_LIVE_WORKSPACE_ID=<above> python -m unittest tests.test_app_insights_query_schema_check.TestBuiltInQueriesRunAgainstLiveWorkspace -v
+--- output ---
+test_every_built_in_query_resolves_in_the_workspace (tests.test_app_insights_query_schema_check.TestBuiltInQueriesRunAgainstLiveWorkspace.test_every_built_in_query_resolves_in_the_workspace) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 3.572s
+
+OK
+exit: 0

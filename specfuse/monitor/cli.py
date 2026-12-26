@@ -272,6 +272,10 @@ def _build_adapter(
         codes=check.get("codes"),
         dependency_types=check.get("dependency_types"),
         min_failures=check.get("min_failures"),
+        window=check.get("window"),
+        sustain=check.get("sustain"),
+        memory_ratio=check.get("memory_ratio"),
+        max_restarts=check.get("max_restarts"),
         # The harvest window (#3480): adapters that read event history
         # accept it; those that need older history by design do not.
         since=since,

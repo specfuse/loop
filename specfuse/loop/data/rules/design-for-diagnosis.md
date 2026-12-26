@@ -174,6 +174,31 @@ not moving" signal, not volume alerting. The component reports its own backlog
 so the monitor never needs credentials to, or knowledge of the schema of, the
 data store itself.
 
+## A container workload exports its runtime's memory metrics
+
+A component that runs as a container workload exports its language runtime's
+memory metrics — managed heap size and garbage-collection counts — to the same
+telemetry the monitor reads, under the component's role name. Use the runtime's
+own instrumentation rather than inventing a figure:
+
+- .NET: the `System.Runtime` meter (`dotnet.gc.heap.total_allocated`,
+  `dotnet.gc.collections`, `dotnet.process.memory.working_set`);
+- JVM: the memory pool MXBeans (`MemoryPoolMXBean` usage per pool, plus the
+  `GarbageCollectorMXBean` collection count and time);
+- Node: `process.memoryUsage()` (`heapUsed`, `heapTotal`, `rss`, `external`)
+  and the GC statistics from `perf_hooks`.
+
+The `resource-pressure` check needs them. A container-level memory figure says
+only that the pod grew; it cannot say whether a managed heap leaked, a native
+buffer grew, or the GC is thrashing. A `resource-pressure` finding whose
+workload exports these metrics says what grew; one whose workload does not is
+reported as pressure with an undiagnosed cause.
+
+Emit on a fixed interval from the component's own process. Example: a .NET
+service registers the `System.Runtime` meter with its metrics exporter, so
+heap size and gen-2 collection counts arrive beside the pod's working-set
+figure.
+
 ## DLQ entries carry failure context, not just the payload
 
 A message that lands in a dead-letter queue carries, alongside its original
