@@ -5,7 +5,7 @@ slug: memory-regression
 branch: feat/FEAT-LOOP-2026-0257-memory-regression
 roadmap_goal: A release that makes a component's pods use markedly more memory than the previous release's pods at the same age becomes one monitoring finding naming both versions, while that release is still fresh.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3729
 planned_cost_usd: 20.00
 ---
