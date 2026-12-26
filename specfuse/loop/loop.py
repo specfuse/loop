@@ -14639,7 +14639,10 @@ def describe_stranded_units(
     """
     abandoned_ids = abandoned_ids or set()
     blocked, interrupted, waiting_on_abandoned, other = [], [], [], []
+    waiting = [wu for wu in stranded if wu.status == "waiting"]
     for wu in stranded:
+        if wu.status == "waiting":
+            continue  # named as waiting below, not as a problem
         if wu.status == "blocked_human":
             blocked.append(wu)
         elif wu.status == "in_progress":
@@ -14649,9 +14652,18 @@ def describe_stranded_units(
         else:
             other.append(wu)
 
-    cause_ids = {wu.wu_id for wu in blocked + interrupted + waiting_on_abandoned}
+    cause_ids = {wu.wu_id for wu in blocked + interrupted
+                 + waiting_on_abandoned + waiting}
     lines = [f"\nGate {gate_number} halted: {len(stranded)} work unit(s) "
              f"never became ready."]
+
+    # A unit waiting on a time or a check is not a fault (FEAT-LOOP-2026-0263):
+    # name it and what sits behind it as waiting, and ask nobody to act.
+    for wu in waiting:
+        lines.append(
+            f"\n  {wu.wu_id} is waiting on a time or a check; nothing is "
+            f"wrong. A later run resumes it once its wait is over.")
+        lines.append(_downstream_line(wu.wu_id, other, cause_ids))
 
     for wu in blocked:
         reason = ""
@@ -14683,7 +14695,8 @@ def describe_stranded_units(
 
     unattributed = [wu for wu in other
                     if not any(d in cause_ids for d in (wu.depends_on or []))]
-    if unattributed and not (blocked or interrupted or waiting_on_abandoned):
+    if unattributed and not (blocked or interrupted or waiting_on_abandoned
+                             or waiting):
         ids = ", ".join(wu.wu_id for wu in unattributed)
         lines.append(
             f"\n  {ids} never became ready and no blocked, interrupted or "

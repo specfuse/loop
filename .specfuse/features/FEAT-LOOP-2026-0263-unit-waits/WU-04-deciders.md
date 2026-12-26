@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0263/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 6.00
 effort: high
 produces:
@@ -11,6 +11,12 @@ produces:
   - tests/test_unit_waits_deciders.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T19:04:33.095073+00:00
+duration_seconds: 195.688
+cost_usd: 0.670427
+input_tokens: 44
+output_tokens: 18846
 ---
 
 # T04 — every decider treats `waiting` as neither done nor a human block

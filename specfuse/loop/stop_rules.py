@@ -223,17 +223,12 @@ def ready_units(units, done_ids) -> list:
             and all(d in done_ids for d in _unit_deps(u))]
 
 
-def blocked_stop(units, done_ids, gate_number=None) -> "Stop | None":
-    """P5. The gate cannot end: once every unit that can run has run (each
-    assumed to pass; `human` units never run without a person), some unit is
-    neither `done` nor `abandoned` -- a `blocked_human` unit, or a unit
-    depending on one. The run dispatches what does not depend on it, then
-    stops here with rc 1, the gate neither reached nor armed. None when the
-    gate can end.
-
-    Mid-run (after the dispatch loop, where the frontier is already empty) the
-    simulation adds nothing and this is exactly "some unit is not done".
-    """
+def _stranded(units, done_ids) -> "tuple[dict, set, tuple]":
+    """The P5 simulation: once every unit that can run has run (each assumed
+    to pass; `human` units never run without a person), the units still
+    neither `done` nor `abandoned`. Returns `(status, done, stranded_ids)`:
+    each unit's simulated status, the simulated done set, the stranded ids in
+    plan order. A `waiting` unit never runs here, so it is stranded."""
     status = {_unit_id(u): _unit_status(u) for u in units}
     done = set(done_ids)
     while True:
@@ -247,6 +242,48 @@ def blocked_stop(units, done_ids, gate_number=None) -> "Stop | None":
             done.add(_unit_id(u))
     stranded = tuple(_unit_id(u) for u in units
                      if status[_unit_id(u)] not in (DONE, ABANDONED))
+    return status, done, stranded
+
+
+def _explained_by_waiting(units, status, done, stranded) -> set:
+    """The stranded units that only time explains: every `waiting` unit, and
+    every stranded unit whose unmet dependencies are all themselves explained
+    by waiting. A unit that also depends on a `blocked_human` or `abandoned`
+    unit is not explained by waiting alone."""
+    by_id = {_unit_id(u): u for u in units}
+    explained = {i for i in stranded if status[i] == WAITING}
+    grew = True
+    while grew:
+        grew = False
+        for i in stranded:
+            if i in explained or status[i] in (BLOCKED_HUMAN, IN_PROGRESS):
+                continue
+            unmet = [d for d in _unit_deps(by_id[i]) if d not in done]
+            if unmet and all(d in explained for d in unmet):
+                explained.add(i)
+                grew = True
+    return explained
+
+
+def blocked_stop(units, done_ids, gate_number=None) -> "Stop | None":
+    """P5. The gate cannot end: once every unit that can run has run (each
+    assumed to pass; `human` units never run without a person), some unit is
+    neither `done` nor `abandoned` -- a `blocked_human` unit, or a unit
+    depending on one. The run dispatches what does not depend on it, then
+    stops here with rc 1, the gate neither reached nor armed. None when the
+    gate can end.
+
+    A `waiting` unit (and what sits only behind it) is not reported: nothing
+    is wrong and nobody is needed, so that stop is `waiting_stop`'s, rc 4
+    (FEAT-LOOP-2026-0263/T04). The gate still cannot end, which the caller
+    reads from `waiting_stop`.
+
+    Mid-run (after the dispatch loop, where the frontier is already empty) the
+    simulation adds nothing and this is exactly "some unit is not done".
+    """
+    status, done, stranded_ids = _stranded(units, done_ids)
+    explained = _explained_by_waiting(units, status, done, stranded_ids)
+    stranded = tuple(i for i in stranded_ids if i not in explained)
     if not stranded:
         return None
     human = tuple(_unit_id(u) for u in units
@@ -267,27 +304,15 @@ def waiting_stop(units, done_ids, gate_number=None) -> "Stop | None":
     another reason (`blocked_human`, an `abandoned` dependency): that stop is
     `blocked_stop`'s, rc 1, and a person is needed.
     """
-    stranded = blocked_stop(units, done_ids, gate_number=gate_number)
-    if stranded is None:
-        return None
-    by_id = {_unit_id(u): u for u in units}
-    waiting = [i for i in stranded.wu_ids if _unit_status(by_id[i]) == WAITING]
+    status, done, stranded = _stranded(units, done_ids)
+    waiting = tuple(i for i in stranded if status[i] == WAITING)
     if not waiting:
         return None
-    behind = set(waiting)
-    grew = True
-    while grew:
-        grew = False
-        for i in stranded.wu_ids:
-            if i not in behind and any(
-                    d in behind for d in _unit_deps(by_id[i])):
-                behind.add(i)
-                grew = True
-    if any(i not in behind or _unit_status(by_id[i]) == BLOCKED_HUMAN
-           for i in stranded.wu_ids):
+    explained = _explained_by_waiting(units, status, done, stranded)
+    if any(i not in explained for i in stranded):
         return None
     return Stop(kind=STOP_WAITING, rc=4, gate=gate_number,
-                wu_ids=tuple(waiting), needs_person=False)
+                wu_ids=waiting, needs_person=False)
 
 
 # --------------------------------------------------------------------------- #
@@ -378,10 +403,15 @@ def next_stop(
             done.add(wu["id"])
             dispatched.append(wu["id"])
 
-    blocked = blocked_stop([_as_of_now(u) for u in units], done,
-                           gate_number=number)
+    as_of_now = [_as_of_now(u) for u in units]
+    blocked = blocked_stop(as_of_now, done, gate_number=number)
     if blocked is not None:
         return _with_dispatched(blocked, dispatched)
+    # Only time stands in the way: the gate does not end, and no person is
+    # needed (FEAT-LOOP-2026-0263/T04).
+    waiting = waiting_stop(as_of_now, done, gate_number=number)
+    if waiting is not None:
+        return _with_dispatched(waiting, dispatched)
 
     terminal = terminal_gate(gate, gates)
     arms = gate_end_arms(plan_fm, arm_payload) and not terminal
