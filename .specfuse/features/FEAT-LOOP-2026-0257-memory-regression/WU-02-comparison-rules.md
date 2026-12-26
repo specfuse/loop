@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0257/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.50
 effort: high
 produces:
@@ -11,6 +11,12 @@ produces:
   - tests/test_memory_regression.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T16:30:18.707300+00:00
+duration_seconds: 159.351
+cost_usd: 0.708578
+input_tokens: 36
+output_tokens: 25859
 ---
 
 # T02 — equal-age measurement, release selection, thresholds and the skip line

@@ -860,6 +860,12 @@ def run_cycle(
                 )
 
             for skip in skipped:
+                if hasattr(skip, "check_type"):
+                    summary.append(
+                        f"{env_name}/{component_name}: skipped {skip.check_type} — "
+                        f"{skip.reason}"
+                    )
+                    continue
                 summary.append(
                     f"{env_name}/{component_name}: skipped "
                     f"{getattr(skip, 'subscription', '?')}/{getattr(skip, 'function', '?')} — "

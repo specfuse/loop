@@ -30,7 +30,8 @@ from __future__ import annotations
 import json
 import re
 import statistics
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from fractions import Fraction
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Iterator, Mapping, Optional, Protocol, Sequence
 
@@ -2137,10 +2138,11 @@ def _memory_regression_query(component: str, at_age_seconds: int) -> str:
     Each version's first sighting and role instances come from the component's
     App rows; a role instance equal to a ``KubePodInventory`` pod name is that
     pod; ``Perf`` working-set samples join on pod UID (``InstanceName`` ends
-    ``/<PodUid>/<ContainerName>``). One row per (version, first sighting, pod,
-    container): the median of the container's samples in
-    ``[created + at_age, created + at_age + 15m)``. The comparison is the
-    adapter's."""
+    ``/<PodUid>/<ContainerName>``). Left joins, so a version with no matching
+    pod still returns a row (no ``created``) and a pod with no sample in the
+    slice returns a row with no ``sampled_at``. One row per (version, first
+    sighting, pod, container, sample) in ``[created + at_age, created + at_age
+    + 15m)``; the medians and the comparison are the adapter's."""
     start = f"created + {int(at_age_seconds)}s"
     end = f"created + {int(at_age_seconds) + _MEMORY_SLICE_SECONDS}s"
     return (
@@ -2153,11 +2155,11 @@ def _memory_regression_query(component: str, at_age_seconds: int) -> str:
         "instances = make_set(AppRoleInstance) by AppVersion "
         "| mv-expand instances "
         "| extend AppRoleInstance = tostring(instances) "
-        "| join kind=inner (KubePodInventory "
+        "| join kind=leftouter (KubePodInventory "
         f"| where TimeGenerated > ago({_REGRESSION_LOOKBACK}) "
         "| summarize created = min(PodCreationTimeStamp) by Name, PodUid "
         "| project AppRoleInstance = Name, PodUid, created) on AppRoleInstance "
-        "| join kind=inner (Perf "
+        "| join kind=leftouter (Perf "
         f"| where TimeGenerated > ago({_REGRESSION_LOOKBACK}) "
         f"and ObjectName == 'K8SContainer' and CounterName == '{_WORKING_SET_COUNTER}' "
         "| extend instanceParts = split(InstanceName, '/') "
@@ -2165,9 +2167,9 @@ def _memory_regression_query(component: str, at_age_seconds: int) -> str:
         "container = tostring(instanceParts[-1]) "
         "| project PodUid, container, sampled_at = TimeGenerated, CounterValue) "
         "on PodUid "
-        f"| where sampled_at >= {start} and sampled_at < {end} "
-        "| summarize value = percentile(CounterValue, 50) "
-        "by version = AppVersion, first_seen, created, pod = AppRoleInstance, container"
+        f"| where isnull(sampled_at) or (sampled_at >= {start} and sampled_at < {end}) "
+        "| project version = AppVersion, first_seen, created, "
+        "pod = AppRoleInstance, container, sampled_at, value = CounterValue"
     )
 
 
@@ -2192,6 +2194,15 @@ def _byte_count(value: object, key: str) -> int:
             f"invalid {key} value {value!r} — expected bytes or <integer>Ki|Mi|Gi"
         )
     return int(match.group(1)) * _BYTE_UNITS[match.group(2)]
+
+
+@dataclass(frozen=True)
+class SkippedCheck:
+    """A whole check the adapter could not evaluate, and why. The monitor's run
+    summary prints it as ``<env>/<component>: skipped <check_type> — <reason>``."""
+
+    check_type: str
+    reason: str
 
 
 class MemoryRegressionAdapter:
@@ -2230,6 +2241,7 @@ class MemoryRegressionAdapter:
         self._container = str(container) if container else None
         self._reference_time = reference_time
         self._since = since
+        self.skipped_targets: list = []
 
     def fetch_failures(self) -> Iterator[FailureArtifact]:
         window_seconds = parse_duration_seconds(
@@ -2242,7 +2254,21 @@ class MemoryRegressionAdapter:
         min_delta = _byte_count(self._min_delta, "min_delta")
         reference = _as_utc(self._reference_time) or datetime.now(timezone.utc)
         query = _memory_regression_query(self._component, at_age_seconds)
-        releases = self._releases(self._transport.run_query(query))
+        rows = list(self._transport.run_query(query))
+        releases = self._releases(rows, at_age_seconds)
+        self.skipped_targets = []
+        if self._no_pod_matched(rows):
+            self.skipped_targets.append(
+                SkippedCheck(
+                    check_type="memory-regression",
+                    reason=(
+                        "the component has versions in its telemetry but no "
+                        "Container Insights pod matches any of its role instances "
+                        "(the SDK must report the pod name as AppRoleInstance)"
+                    ),
+                )
+            )
+            return
         # Oldest first: a release is compared with the one measured before it.
         ordered = sorted(releases.values(), key=lambda r: r["first_seen"])
         newest = None
@@ -2257,39 +2283,82 @@ class MemoryRegressionAdapter:
             )
             if release["median"] is None or previous is None:
                 continue
-            if release["median"] < ratio * previous["median"]:
+            if Fraction(release["median"]) < Fraction(str(ratio)) * Fraction(
+                previous["median"]
+            ):
                 continue
             if release["median"] - previous["median"] < min_delta:
                 continue
             newest = (previous, release)
         if newest is not None:
-            yield self._build_artifact(
-                *newest, at_age_seconds, ratio, min_delta
-            )
+            yield self._build_artifact(*newest, at_age_seconds, ratio, min_delta)
 
-    def _releases(self, rows: Iterable[Mapping[str, object]]) -> dict:
-        """version -> ``{version, first_seen, pods: {pod: value}, median}``,
-        a pod's value being the sum of its containers' medians (or only the
-        configured container's)."""
-        releases: dict = {}
+    @staticmethod
+    def _no_pod_matched(rows: Sequence[Mapping[str, object]]) -> bool:
+        """The query returned versions but no row carries a joined pod (a pod
+        row has a ``created`` time; a version with no matching pod has none)."""
+        has_version = False
+        for row in rows:
+            if not row.get("version") or _as_utc(row.get("first_seen")) is None:
+                continue
+            has_version = True
+            if _as_utc(row.get("created")) is not None:
+                return False
+        return has_version
+
+    def _releases(
+        self, rows: Iterable[Mapping[str, object]], at_age_seconds: int
+    ) -> dict:
+        """version -> ``{version, first_seen, pods: {pod: value}, median}``.
+
+        A pod's value is the sum, over its containers (or only the configured
+        one), of the median of that container's samples in ``[created + at_age,
+        created + at_age + 15m)``; a pod with no sample in the slice is left
+        out. A pod counts for a version only when created at or after that
+        version's first sighting, and a pod whose telemetry reports two
+        versions is left out of both."""
+        first_seen: dict = {}
+        pod_versions: dict = {}
+        pod_created: dict = {}
+        samples: dict = {}
         for row in rows:
             version = str(row.get("version") or "")
-            first_seen = _as_utc(row.get("first_seen"))
+            seen = _as_utc(row.get("first_seen"))
+            if not version or seen is None:
+                continue
+            first_seen[version] = min(first_seen.get(version, seen), seen)
             pod = str(row.get("pod") or "")
+            created = _as_utc(row.get("created"))
+            if not pod or created is None:
+                continue
+            pod_versions.setdefault(pod, set()).add(version)
+            pod_created[(version, pod)] = created
+            container = str(row.get("container") or "")
+            if self._container and container != self._container:
+                continue
+            sampled_at = _as_utc(row.get("sampled_at"))
             try:
                 value = float(row.get("value"))  # type: ignore[arg-type]
             except (TypeError, ValueError):
                 continue
-            if not version or first_seen is None or not pod:
+            slice_start = created + timedelta(seconds=at_age_seconds)
+            slice_end = slice_start + timedelta(seconds=_MEMORY_SLICE_SECONDS)
+            if sampled_at is None or not slice_start <= sampled_at < slice_end:
                 continue
-            if self._container and str(row.get("container") or "") != self._container:
+            samples.setdefault((version, pod), {}).setdefault(container, []).append(value)
+        releases: dict = {}
+        for version, seen in first_seen.items():
+            releases[version] = {
+                "version": version, "first_seen": seen, "pods": {}, "median": None,
+            }
+        for (version, pod), by_container in samples.items():
+            if len(pod_versions[pod]) > 1:
                 continue
-            release = releases.setdefault(
-                version,
-                {"version": version, "first_seen": first_seen, "pods": {}, "median": None},
+            if pod_created[(version, pod)] < first_seen[version]:
+                continue
+            releases[version]["pods"][pod] = sum(
+                statistics.median(values) for values in by_container.values()
             )
-            release["first_seen"] = min(release["first_seen"], first_seen)
-            release["pods"][pod] = release["pods"].get(pod, 0.0) + value
         for release in releases.values():
             if release["pods"]:
                 release["median"] = statistics.median(release["pods"].values())
