@@ -1,0 +1,39 @@
+{
+  "gates": [
+    {
+      "gate": 1,
+      "work_units": [
+        {
+          "goal": "T01 \u2014 walking skeleton: a `listen EPERM` gate failure is `could_not_run`, uncharged, and halts",
+          "id": "FEAT-LOOP-2026-0267/T01",
+          "planned_cost_usd": 7.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T02 \u2014 the marker catalogue, project markers, and the evidence on the event",
+          "id": "FEAT-LOOP-2026-0267/T02",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T03 \u2014 the broad run, and nothing retries or blames the branch",
+          "id": "FEAT-LOOP-2026-0267/T03",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T04 \u2014 document the outcome, the classes and the markers",
+          "id": "FEAT-LOOP-2026-0267/T04",
+          "planned_cost_usd": 4.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "G1-CLOSE \u2014 terminal close",
+          "id": "FEAT-LOOP-2026-0267/G1-CLOSE",
+          "planned_cost_usd": 5.0,
+          "type": "close"
+        }
+      ]
+    }
+  ]
+}
