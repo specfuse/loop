@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0267/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 effort: medium
 produces:
@@ -11,6 +11,12 @@ produces:
   - tests/test_could_not_run_docs.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T21:10:56.978277+00:00
+duration_seconds: 78.957
+cost_usd: 0.185512
+input_tokens: 20
+output_tokens: 3489
 ---
 
 # T04 — document the outcome, the classes and the markers

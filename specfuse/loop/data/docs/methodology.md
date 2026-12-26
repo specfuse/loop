@@ -500,6 +500,7 @@ bound to the emitter by `tests/test_attempt_outcome_contract.py`:
 | `squash_commit_failed` | `git commit` for the squash was rejected |
 | `smoke_import_failed` | a declared smoke-import line failed post-squash |
 | `parallel_apply_conflict` | a parallel session's diff did not apply to the moved `HEAD`; its cost is recorded, no attempt is consumed, and the same attempt is dispatched serially, so that attempt emits a second, ordinary outcome (FEAT-LOOP-2026-0105) |
+| `could_not_run` | a verification gate failed and its output matched an environment marker (`failure_class` `sandbox`); the attempt is given back, not charged, the unit becomes `blocked_human`, and the run halts with `human_escalation` reason `could_not_run`; the event carries `gate`, `command`, `marker` and `output` (FEAT-LOOP-2026-0267) |
 | `undeclared_driver_edit` | in an unpinned run, a parallel session edited a driver module (`specfuse/loop/`) its unit does not declare in `produces:`; its squash is rolled back and its work kept at `refs/specfuse/attempts/<WU-ID>/1`, no attempt is consumed, the rest of the batch is judged, and the run halts before the next dispatch; later runs keep the unit out of any batch, so its retry is serial (#3673) |
 | `learnings_not_staged` | a closing WU under `autonomy_default: auto` touched `.specfuse/LEARNINGS.md` directly instead of staging to `LEARNINGS-pending.md` (FEAT-2026-0053/T09) |
 
@@ -545,6 +546,7 @@ consumer that queries only those concludes the record is empty when it is not.
 | `files_changed_mismatch` (pre-0.3.23) | **`unchanged_paths`** only — `failure_*` was added by #182 |
 | `zero_token_skip` | nothing, correctly — no attempt ran |
 | `parallel_apply_conflict` | nothing beyond the outcome name and the session's usage |
+| `could_not_run` | `gate`, `command`, `marker`, `output` |
 | `undeclared_driver_edit` | `driver_paths` (the undeclared driver paths), `saved_ref`, `summary` |
 
 **Read every field in that table before concluding a record is undiagnosable.**
@@ -567,6 +569,27 @@ guard, only the deliverable refusal is recorded, and the other check runs on a
 later attempt. Because the early refusal follows `retain_on_guard_refusal`, such
 an attempt keeps its tree by default where the smoke-import and
 closing-deliverable refusals would have reset it.
+
+**Could not run (FEAT-LOOP-2026-0267).** A gate that fails because the
+session's environment refused something it needs is not the code's fault, so
+the driver does not charge the attempt or blame the branch. Two failure
+classes carry that meaning: `sandbox` (the sandbox refused an operation) and
+`environment` (something outside the code was unreachable). The built-in marker
+catalogue, matched only against the output of a gate that already failed, is:
+`listen EPERM`, a `bind`/`mkdir`/`mktemp` line with `Operation not permitted`
+or `EACCES` (`sandbox`); a refused connection to `localhost`, `127.0.0.1` or
+`::1`, `ECONNREFUSED`, and `Cannot connect to the Docker daemon`
+(`environment`). A passing gate is never reclassified, and no retry runs. The
+unit becomes `blocked_human` and the run halts with `human_escalation` reason
+`could_not_run`. A close lists a gate that could not run under
+"What the loop did NOT verify"; it is never `met_locally`.
+
+`defaults.environment_markers` in `verification.yml` adds project markers: a
+list of `{pattern, class}` entries, where `pattern` is a regular expression
+and `class` is `sandbox` or `environment`. Project markers are tried before
+the built-in catalogue. An entry that is not a mapping, has no pattern, has a
+pattern that does not compile, or has any other class is a configuration
+error.
 
 **Retain-and-repair (FEAT-2026-0103).** `files_changed_mismatch`,
 `produces_not_in_diff`, `deliverable_missing`, and `no_deliverable_files` —

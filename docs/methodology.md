@@ -570,6 +570,27 @@ later attempt. Because the early refusal follows `retain_on_guard_refusal`, such
 an attempt keeps its tree by default where the smoke-import and
 closing-deliverable refusals would have reset it.
 
+**Could not run (FEAT-LOOP-2026-0267).** A gate that fails because the
+session's environment refused something it needs is not the code's fault, so
+the driver does not charge the attempt or blame the branch. Two failure
+classes carry that meaning: `sandbox` (the sandbox refused an operation) and
+`environment` (something outside the code was unreachable). The built-in marker
+catalogue, matched only against the output of a gate that already failed, is:
+`listen EPERM`, a `bind`/`mkdir`/`mktemp` line with `Operation not permitted`
+or `EACCES` (`sandbox`); a refused connection to `localhost`, `127.0.0.1` or
+`::1`, `ECONNREFUSED`, and `Cannot connect to the Docker daemon`
+(`environment`). A passing gate is never reclassified, and no retry runs. The
+unit becomes `blocked_human` and the run halts with `human_escalation` reason
+`could_not_run`. A close lists a gate that could not run under
+"What the loop did NOT verify"; it is never `met_locally`.
+
+`defaults.environment_markers` in `verification.yml` adds project markers: a
+list of `{pattern, class}` entries, where `pattern` is a regular expression
+and `class` is `sandbox` or `environment`. Project markers are tried before
+the built-in catalogue. An entry that is not a mapping, has no pattern, has a
+pattern that does not compile, or has any other class is a configuration
+error.
+
 **Retain-and-repair (FEAT-2026-0103).** `files_changed_mismatch`,
 `produces_not_in_diff`, `deliverable_missing`, and `no_deliverable_files` —
 the guard-refusal outcomes — record `tree_retained: true` in `extras` by
