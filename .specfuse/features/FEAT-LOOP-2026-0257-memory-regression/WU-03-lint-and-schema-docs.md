@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0257/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 effort: medium
 produces:
@@ -14,6 +14,12 @@ produces:
   - tests/test_lint_monitoring_memory_regression.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T16:32:58.291620+00:00
+duration_seconds: 168.139
+cost_usd: 0.381796
+input_tokens: 42
+output_tokens: 9869
 ---
 
 # T03 — lint the check's keys and document it
