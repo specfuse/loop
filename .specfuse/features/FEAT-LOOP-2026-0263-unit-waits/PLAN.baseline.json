@@ -1,0 +1,57 @@
+{
+  "gates": [
+    {
+      "gate": 1,
+      "work_units": [
+        {
+          "goal": "T01 \u2014 walking skeleton: a unit waits until `not_before`, the run exits 4, a later run resumes it",
+          "id": "FEAT-LOOP-2026-0263/T01",
+          "planned_cost_usd": 7.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T02 \u2014 named wait checks from `verification.yml`",
+          "id": "FEAT-LOOP-2026-0263/T02",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T03 \u2014 sleep within `--wait-limit`, exit beyond it, give up after `give_up_after`",
+          "id": "FEAT-LOOP-2026-0263/T03",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T04 \u2014 every decider treats `waiting` as neither done nor a human block",
+          "id": "FEAT-LOOP-2026-0263/T04",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T05 \u2014 STATUS.json, events and the status-file contract know `waiting`",
+          "id": "FEAT-LOOP-2026-0263/T05",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T06 \u2014 lint `waits:` and `wait_checks:`",
+          "id": "FEAT-LOOP-2026-0263/T06",
+          "planned_cost_usd": 5.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T07 \u2014 document `waits:` for unit authors and teach the skills `waiting`",
+          "id": "FEAT-LOOP-2026-0263/T07",
+          "planned_cost_usd": 4.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "G1-CLOSE \u2014 terminal close",
+          "id": "FEAT-LOOP-2026-0263/G1-CLOSE",
+          "planned_cost_usd": 5.0,
+          "type": "close"
+        }
+      ]
+    }
+  ]
+}
