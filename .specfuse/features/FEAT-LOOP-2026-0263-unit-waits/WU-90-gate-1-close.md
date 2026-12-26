@@ -1,10 +1,18 @@
 ---
 id: FEAT-LOOP-2026-0263/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
+judge_edit_acknowledged:
+  paths:
+    - specfuse/loop/data/schemas/driver-event.schema.json
+    - specfuse/loop/data/templates/WU.template.md
+    - specfuse/loop/lint_plan.py
+    - specfuse/loop/loop.py
+    - specfuse/loop/stop_rules.py
+  reason: "Accepted, it is required to support the new 'waiting' functionality"
 model: sonnet
 effort: high
 gate_set: plannext
