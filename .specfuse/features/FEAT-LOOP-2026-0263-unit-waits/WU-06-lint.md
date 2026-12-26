@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0263/T06
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 effort: medium
 produces:
@@ -10,6 +10,12 @@ produces:
   - tests/test_lint_unit_waits.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T19:14:32.813239+00:00
+duration_seconds: 138.437
+cost_usd: 0.383608
+input_tokens: 30
+output_tokens: 11275
 ---
 
 # T06 — lint `waits:` and `wait_checks:`
