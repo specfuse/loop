@@ -17,9 +17,9 @@ gate_set: plannext
 driver_version: 0.37.2
 started_at: 2026-12-26T01:47:21.673201+00:00
 duration_seconds: 162.691
-cost_usd: 0.48973
-input_tokens: 26
-output_tokens: 13169
+cost_usd: 0.694507
+input_tokens: 32
+output_tokens: 13888
 re_arm_count: 1
 re_arm_history:
   - timestamp: 2026-12-26T00:20:00Z
