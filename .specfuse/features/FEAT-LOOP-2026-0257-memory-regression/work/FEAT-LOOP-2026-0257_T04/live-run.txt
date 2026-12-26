@@ -1,0 +1,14 @@
+date: 2026-12-26T17:11:30Z
+branch: feat/FEAT-LOOP-2026-0257-memory-regression @ 1981b50a
+workspace: DefaultWorkspace (canadacentral), SPECFUSE_LIVE_WORKSPACE_ID=<the operator's workspace ID, not recorded>
+table probe (take 0): AppRequests AppDependencies AppTraces KubePodInventory Perf resolved; NoSuchTable123 -> BadArgumentError
+built-in queries checked: error-logs http-5xx heartbeat http-status-regression backlog-stalled resource-pressure resource-pressure (named workloads) resource-pressure oom reproduce resource-pressure memory reproduce resource-pressure restart reproduce memory-regression memory-regression reproduce dependency-regression dependency-regression (all types)
+command: SPECFUSE_LIVE_TESTS=1 SPECFUSE_LIVE_WORKSPACE_ID=<above> python -m unittest tests.test_app_insights_query_schema_check.TestBuiltInQueriesRunAgainstLiveWorkspace -v
+--- output ---
+test_every_built_in_query_resolves_in_the_workspace (tests.test_app_insights_query_schema_check.TestBuiltInQueriesRunAgainstLiveWorkspace.test_every_built_in_query_resolves_in_the_workspace) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 8.287s
+
+OK
+exit: 0

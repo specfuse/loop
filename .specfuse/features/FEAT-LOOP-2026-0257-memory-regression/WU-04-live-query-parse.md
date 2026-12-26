@@ -1,8 +1,9 @@
 ---
 id: FEAT-LOOP-2026-0257/T04
 type: human
-status: blocked_human
+status: done
 attempts: 0
+evidence: "La validation faite en ligne est acceptable"
 planned_cost_usd: 0.00
 ---
 
