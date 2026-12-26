@@ -286,5 +286,50 @@ class TestCostTrackingIntegration(unittest.TestCase):
             self.assertEqual(len(esc["payload"]["attempts_usage"]), 3)
 
 
+    def test_cost_sums_every_attempt_when_the_unit_passes(self):
+        """#3871: a unit that fails once and then passes reports the sum of
+        both attempts in `task_completed.cost_usd` and in its frontmatter, and
+        each attempt's own cost in `attempts_usage`. (Across re-arms the
+        lifetime total is `task_completed.cumulative_cost_usd`; see
+        tests/test_lifetime_accounting.py, #199.)"""
+        with integration_workspace() as root:
+            os.chdir(root)
+            _write_verification_yml(root, cost_tracking=True)
+            write_minimal_feature(root, "FEAT-2026-9205", "cost-pass",
+                                  "feat/cost-pass", [
+                                      ("FEAT-2026-9205/T01", "implementation", "pending"),
+                                  ])
+            calls = {"dispatch": 0}
+
+            def fake_dispatch(wu, failure_note, cost_tracking=True):
+                calls["dispatch"] += 1
+                cost = 0.40 if calls["dispatch"] == 1 else 0.10
+                return ("(stub)\n",
+                        {"cost_usd": cost, "input_tokens": 100, "output_tokens": 50})
+
+            # Attempt 1 fails verification, attempt 2 passes.
+            self._patch("dispatch", fake_dispatch)
+            self._patch("verify", lambda wu, fd, cfg=None: (calls["dispatch"] > 1, "(x)"))
+            rc = loop.run(None, dry_run=False)
+            self.assertEqual(rc, 0)
+
+            fdir = root / ".specfuse/features/FEAT-2026-9205-cost-pass"
+            t01_fm = _read_frontmatter(fdir / "WU-T01.md")
+            self.assertEqual(t01_fm.get("status"), "done")
+            self.assertAlmostEqual(float(t01_fm["cost_usd"]), 0.50, places=6)
+            self.assertEqual(int(t01_fm["input_tokens"]), 200)
+
+            completed = [e for e in _read_events(fdir / "events.jsonl")
+                         if e["event_type"] == "task_completed"
+                         and e["correlation_id"] == "FEAT-2026-9205/T01"]
+            self.assertEqual(len(completed), 1)
+            payload = completed[0]["payload"]
+            self.assertEqual(payload["attempts"], 2)
+            self.assertAlmostEqual(payload["cost_usd"], 0.50, places=6)
+            self.assertAlmostEqual(payload["cumulative_cost_usd"], 0.50, places=6)
+            self.assertEqual([round(a["cost_usd"], 6) for a in payload["attempts_usage"]],
+                             [0.40, 0.10])
+
+
 if __name__ == "__main__":
     unittest.main()
