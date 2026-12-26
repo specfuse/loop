@@ -111,6 +111,7 @@ A compact picture, oriented by the current gate:
 FEAT-YYYY-NNNN ("title") — Gate N [<gate status>]
   ✓ done           T01, T02
   ⏸ blocked_human  T03
+  ⏳ waiting        T05 (resumes <resume_at>; the driver's to resume, not a person's)
   · pending        T04, G1-RETRO, G1-LESSONS, G1-DOCS, G1-PLAN
 ```
 

@@ -151,6 +151,23 @@ it mostly does not need. Author-set unless marked driver-owned.
   its output is injected into the session prompt as real repo state.
 - `extra_gates` — OPTIONAL. A `verification.yml` set unioned onto the
   type-selected gate set **at exit**, ANDed into the same pass/fail verdict.
+- `waits:` — OPTIONAL block mapping (no inline `{…}`) on an `implementation` or `qa_*`
+  unit that only waits on the world, not a person. At least one of `not_before` and
+  `check`; `human`, `close`, `close-intermediate` and `plan-next` units may not carry it.
+  - `not_before` — ISO-8601 time with an offset; the unit is not dispatched earlier.
+  - `check` — a name from `wait_checks:` in `.specfuse/verification.yml`; exit 0
+    satisfies the wait. With `not_before`, the check starts at `not_before`.
+  - `every` — minutes between check runs; integer ≥ 1, default 15, only with `check`.
+  - `give_up_after` — duration, default `7d`, counted from when the unit was first
+    parked (`waiting_since`). Past it the unit becomes `blocked_human`.
+
+  A unit whose dependencies are done and whose wait is unsatisfied is `waiting`: not
+  done, not a human block. The driver resumes it (back to `pending`, dispatched in the
+  same run) when the wait is over; nobody re-arms it. When only `waiting` units remain,
+  the driver sleeps until the next tick if it is within `--wait-limit` (default `60m`;
+  `0` never sleeps), else exits with return code 4 (`EXIT_WAITING`) and STATUS.json
+  names what is awaited and `resume_at`. Example split: a `human` "release" unit, then
+  a `waiting` "soak, collect the evidence" unit with `not_before` or a named `check`.
 - `max_attempts` — OPTIONAL. Attempt ceiling for this unit, overriding the
   project default and the built-in 3. Below 1, non-integer, or `true` is an error.
 - `iterate_on_failure` — OPTIONAL, default false. Opt in only when the oracle is
