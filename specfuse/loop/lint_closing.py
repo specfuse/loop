@@ -27,8 +27,7 @@ from pathlib import Path
 
 from . import closing_requirements as creq
 from . import criteria_state
-from ._wu_sections import slice_wu_section
-from .judge import MEASUREMENTS_SECTION
+from .judge import MEASUREMENTS_SECTION, closing_measurements
 from .loop import (
     _gate_number_from_wu_id,
     read_gate_feature_oracle,
@@ -330,7 +329,7 @@ def check_feature_oracle_verdict_recorded(req: creq.Requirement, ctx: ClosingCon
     if not retro.exists():
         return True, ""  # assert_retrospective_exists already covers this
     retro_text = retro.read_text()
-    section = slice_wu_section(retro_text, MEASUREMENTS_SECTION) or retro_text
+    section = closing_measurements(retro_text, ctx.gate_num) or retro_text
     if creq.FEATURE_ORACLE_VERDICT_RE.search(section):
         return True, ""
     return False, (
@@ -363,7 +362,7 @@ def check_carry_summary_recorded(req: creq.Requirement, ctx: ClosingContext):
     if not retro.exists():
         return True, ""  # assert_retrospective_exists already covers this
     retro_text = retro.read_text()
-    section = slice_wu_section(retro_text, MEASUREMENTS_SECTION) or retro_text
+    section = closing_measurements(retro_text, ctx.gate_num) or retro_text
     expected = creq.render_carry_summary(entries)
     if expected in section:
         return True, ""

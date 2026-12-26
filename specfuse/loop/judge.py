@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import _miniyaml, criteria_state
+from . import closing_requirements as creq
 from ._wu_sections import slice_wu_section
 from .criteria_state import CriterionStateEntry
 
@@ -63,6 +64,8 @@ RETROSPECTIVE_FILENAME = "RETROSPECTIVE.md"
 DEFINITION_OF_DONE_SECTION = "Definition of done"
 MEASUREMENTS_SECTION = "Measurements"
 DROPPED_PRODUCES_SECTION = "Deliverables dropped by amendment"
+_MEASUREMENTS_HEADING_RE = re.compile(
+    rf"(?mi)^#{{1,6}}\s*{re.escape(MEASUREMENTS_SECTION)}\b[^\n]*\n?")
 
 _FRONTMATTER_DELIM_RE = re.compile(r"^---\s*$")
 _GRAPH_BLOCK_RE = re.compile(r"```ya?ml\s*\n(.*?)\n```", re.DOTALL)
@@ -321,6 +324,55 @@ def collect_produces_dropped(
     return results
 
 
+def closing_gate_section(retro_text: str, gate_number: Optional[int]) -> Optional[str]:
+    """The closing gate's own `## Gate N` block of a RETROSPECTIVE.md (#3841).
+
+    A multi-gate feature's retrospective appends one block per gate. The block
+    runs from its `Gate N` heading to the next `Gate M` heading (M != N) at the
+    same or a shallower level, so a gate's own `### Gate N measurements`
+    subheading or its `## Cost analysis` stays inside it. None when the
+    retrospective has no heading for this gate (a single-gate feature).
+    """
+    if gate_number is None:
+        return None
+    m = creq.gate_section_heading_re(gate_number).search(retro_text)
+    if not m:
+        return None
+    level = len(m.group(0)) - len(m.group(0).lstrip("#"))
+    rest = retro_text[m.end():]
+    end_re = re.compile(rf"^#{{1,{level}}} Gate (\d+)\b", re.MULTILINE)
+    for e in end_re.finditer(rest):
+        if int(e.group(1)) != gate_number:
+            return rest[:e.start()]
+    return rest
+
+
+def closing_measurements(retro_text: str, gate_number: Optional[int]) -> str:
+    """The closing gate's measurements in a RETROSPECTIVE.md (#3841).
+
+    In a multi-gate retrospective the first "Measurements" heading is gate 1's,
+    so both the judge and `lint --closing` read the closing gate's block
+    instead: from its Measurements heading to the next heading no deeper than
+    the gate's own (a per-gate `### Measurements` has its `### feature_oracle:`
+    verdict as a sibling, not a child, so it cannot end at the next `###`), or
+    the whole block when it has no such heading. Without a block for this gate
+    the first `Measurements` section is sliced, as before; an empty string
+    means there is none and the caller keeps its own fallback.
+    """
+    block = closing_gate_section(retro_text, gate_number)
+    if block is None:
+        return slice_wu_section(retro_text, MEASUREMENTS_SECTION)
+    m = _MEASUREMENTS_HEADING_RE.search(block)
+    if not m:
+        return block
+    gate_level = len(creq.gate_section_heading_re(gate_number).search(
+        retro_text).group(0).split(" ")[0])
+    own_level = len(m.group(0)) - len(m.group(0).lstrip("#"))
+    after = block[m.end():]
+    end = re.compile(rf"^#{{1,{min(gate_level, own_level)}}}\s", re.M).search(after)
+    return after[:end.start()] if end else after
+
+
 def _render_produces_dropped(dropped: list[tuple[str, str, str]]) -> str:
     if not dropped:
         return "(none)"
@@ -359,7 +411,7 @@ def build_judge_bundle(
     source = measurements
     if source is None:
         source = _read_text(feature_dir / RETROSPECTIVE_FILENAME)
-    sliced = slice_wu_section(source, MEASUREMENTS_SECTION)
+    sliced = closing_measurements(source, gate_number)
     # No `## Measurements` heading in the source means the caller handed over
     # the section's body already; using the source as-is is what keeps the
     # evidence rather than silently dropping it. Either way it is stripped.
