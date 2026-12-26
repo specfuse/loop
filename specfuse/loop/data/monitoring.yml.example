@@ -107,6 +107,20 @@ components:
         dependency_types: [SQL]   # default: every type the component records
         min_failures: 5           # default 5
 
+      # memory-regression: alerts when a release's pods use more memory than
+      # the previous release's, compared at equal pod age (so start-up cost
+      # is not a regression). Same deploy_signal block as
+      # http-status-regression. Needs pod names in the telemetry's role
+      # instance (the Kubernetes default for the SDKs).
+      - type: memory-regression
+        deploy_signal:
+          kind: app-version
+        window_after_deploy: 4h
+        at_age: 2h          # default 2h, at most window_after_deploy
+        ratio: 1.3          # default 1.3, must be > 1
+        min_delta: 64Mi     # default 64Mi; bytes or Ki|Mi|Gi
+        container: api      # default: all containers summed
+
       # heartbeat: alerts when the component stops reporting in at all —
       # the check that catches "it didn't error, it just went silent."
       - type: heartbeat

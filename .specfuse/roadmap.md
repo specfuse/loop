@@ -135,7 +135,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0254 | Project-declared test selection for the per-attempt tier | done | `.specfuse/features/FEAT-LOOP-2026-0254-project-declared-test-selection/` | [→ archive](roadmap-archive.md#feat-loop-2026-0254) |
 | FEAT-LOOP-2026-0255 | Release milestones: every shipped issue on its vX.Y.Z milestone, features planned onto the next | done | `.specfuse/features/FEAT-LOOP-2026-0255-release-milestones/` | [→ archive](roadmap-archive.md#feat-loop-2026-0255) |
 | FEAT-LOOP-2026-0256 | Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule | done | `.specfuse/features/FEAT-LOOP-2026-0256-resource-pressure/` | [→ archive](roadmap-archive.md#feat-loop-2026-0256) |
-| FEAT-LOOP-2026-0257 | Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age) | planned | — | [→ detail](#feat-loop-2026-0257) |
+| FEAT-LOOP-2026-0257 | Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age) | done | `.specfuse/features/FEAT-LOOP-2026-0257-memory-regression/` | [→ archive](roadmap-archive.md#feat-loop-2026-0257) |
 | FEAT-LOOP-2026-0258 | Monitoring: heartbeat outcome findings (failing, stuck and long-unsuccessful schedules) and a per-target ingestion allowance | done | `.specfuse/features/FEAT-LOOP-2026-0258-heartbeat-outcome/` | [→ archive](roadmap-archive.md#feat-loop-2026-0258) |
 | FEAT-LOOP-2026-0259 | Unattended sessions run under a project-controlled permission profile, with a merge-posture preflight | done | `.specfuse/features/FEAT-LOOP-2026-0259-agent-permission-profile/` | [→ archive](roadmap-archive.md#feat-loop-2026-0259) |
 | FEAT-LOOP-2026-0260 | Monitor: cap new issues per component per run and roll the overflow into one summary issue | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0260) |
@@ -942,21 +942,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Benefits.** No feature ships without a changelog trace, whatever path it closed through; features with nothing to announce keep a cheap auto-close; a wrong `n/a` or a manual close is caught before release, not by a downstream consumer.
 
 **Status: planned.**
-
-<a id="feat-loop-2026-0257"></a>
-## FEAT-LOOP-2026-0257 — Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age)
-
-**Why.** A leak-like climb (a pod growing from about 300Mi at start to 700Mi in two hours, then creeping toward its limit over days) is introduced by some release, and nothing ties it back to that release (#3729). `resource-pressure` (FEAT-LOOP-2026-0256) reports the symptom once it reaches the limit; it does not say which deploy caused it.
-
-**Goal.** A deploy-aware `memory-regression` check type with the same `deploy_signal` and `window_after_deploy` block as `http-status-regression` and `dependency-regression`: it measures the median working set of the new version's pods at a fixed age (`at_age`, e.g. 2h), compares it with the previous version's pods at the same age, and fires when the new median is at least `ratio` (default 1.3) times the previous and at least `min_delta` (default 64Mi) more. One finding per component, updated per regressing release. Comparing at equal age is what separates "this release uses more" from "pods grow during warm-up"; a release whose pods start higher but converge stays quiet. It needs the version stamped on the pod, which the deploy signal already requires.
-
-**Benefits.** A memory regression is attributed to the release that introduced it, while that release is still fresh, instead of surfacing days later as an OOM kill with no cause.
-
-Sequenced after FEAT-LOOP-2026-0256, whose Container Insights queries it reuses.
-
-**Status: planned.**
-
-**Tracking issue.** #3729
 
 <a id="feat-loop-2026-0263"></a>
 ## FEAT-LOOP-2026-0263 — A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own

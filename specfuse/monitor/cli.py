@@ -276,6 +276,10 @@ def _build_adapter(
         sustain=check.get("sustain"),
         memory_ratio=check.get("memory_ratio"),
         max_restarts=check.get("max_restarts"),
+        at_age=check.get("at_age"),
+        ratio=check.get("ratio"),
+        min_delta=check.get("min_delta"),
+        container=check.get("container"),
         # The harvest window (#3480): adapters that read event history
         # accept it; those that need older history by design do not.
         since=since,
@@ -856,6 +860,12 @@ def run_cycle(
                 )
 
             for skip in skipped:
+                if hasattr(skip, "check_type"):
+                    summary.append(
+                        f"{env_name}/{component_name}: skipped {skip.check_type} — "
+                        f"{skip.reason}"
+                    )
+                    continue
                 summary.append(
                     f"{env_name}/{component_name}: skipped "
                     f"{getattr(skip, 'subscription', '?')}/{getattr(skip, 'function', '?')} — "

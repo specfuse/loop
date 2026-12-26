@@ -43,6 +43,27 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0257"></a>
+## FEAT-LOOP-2026-0257 — Monitoring: memory-regression check type (a release's working set against the previous release's at the same pod age)
+
+**Why.** A leak-like climb (a pod growing from about 300Mi at start to 700Mi in two hours, then creeping toward its limit over days) is introduced by some release, and nothing ties it back to that release (#3729). `resource-pressure` (FEAT-LOOP-2026-0256) reports the symptom once it reaches the limit; it does not say which deploy caused it.
+
+**Goal.** A deploy-aware `memory-regression` check type with the same `deploy_signal` and `window_after_deploy` block as `http-status-regression` and `dependency-regression`: it measures the median working set of the new version's pods at a fixed age (`at_age`, e.g. 2h), compares it with the previous version's pods at the same age, and fires when the new median is at least `ratio` (default 1.3) times the previous and at least `min_delta` (default 64Mi) more. One finding per component, updated per regressing release. Comparing at equal age is what separates "this release uses more" from "pods grow during warm-up"; a release whose pods start higher but converge stays quiet. It needs the version stamped on the pod, which the deploy signal already requires.
+
+**Benefits.** A memory regression is attributed to the release that introduced it, while that release is still fresh, instead of surfacing days later as an OOM kill with no cause.
+
+Sequenced after FEAT-LOOP-2026-0256, whose Container Insights queries it reuses.
+
+**Status: done.**
+
+**Tracking issue.** #3729
+
+**Post-merge checklist.**
+
+- On the AKS consumer from #3729, a monitor run with a `memory-regression` check over its API
+  component, after a release, either stays quiet with no skip line (the role-instance join matched)
+  or files a finding naming both versions.
+
 <a id="feat-loop-2026-0256"></a>
 ## FEAT-LOOP-2026-0256 — Monitoring: resource-pressure check type (OOM kills, memory near limit, restart loops) and a runtime-metrics emission rule
 

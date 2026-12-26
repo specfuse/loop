@@ -54,6 +54,7 @@ CHECK_TYPES = frozenset(
         "http-status-regression",
         "heartbeat",
         "invariant",
+        "memory-regression",
         "queue-stalled",
         "resource-pressure",
     }
@@ -300,6 +301,8 @@ def _check_checks(
                 )
         elif check_type == "dependency-regression":
             findings.extend(_check_dependency_regression(check, component_label, index))
+        elif check_type == "memory-regression":
+            findings.extend(_check_memory_regression(check, component_label, index))
         elif check_type == "invariant":
             for field in ("query", "fingerprint_by"):
                 if not check.get(field):
@@ -427,9 +430,77 @@ def _check_dependency_regression(
     return findings
 
 
+_MEMORY_BYTES_RE = re.compile(r"^\d+(Ki|Mi|Gi)$")
+
+
+def _check_memory_regression(
+    check: dict, component_label: str, check_index: int
+) -> list[str]:
+    """Field rules for one `memory-regression` check: the shared deploy block
+    plus optional `at_age`, `ratio`, `min_delta` and `container`. `targets` is
+    rejected by `_check_targets`."""
+    where = f"component '{component_label}': checks[{check_index}]"
+    prefix = f"{where}: 'memory-regression' check"
+    findings = _check_deploy_window(check, prefix)
+
+    window_seconds = None
+    window = check.get("window_after_deploy")
+    if window is not None:
+        try:
+            window_seconds = parse_duration_seconds(str(window))
+        except ValueError:
+            pass
+
+    at_age = check.get("at_age")
+    if at_age is not None:
+        try:
+            age_seconds = parse_duration_seconds(at_age)
+        except ValueError:
+            findings.append(
+                f"{prefix} 'at_age' value {at_age!r} is not a valid duration — "
+                f"expected {DURATION_GRAMMAR}"
+            )
+        else:
+            if window_seconds is not None and age_seconds > window_seconds:
+                findings.append(
+                    f"{prefix} 'at_age' {at_age!r} is longer than "
+                    f"'window_after_deploy' {window!r}"
+                )
+
+    ratio = check.get("ratio")
+    if ratio is not None and (
+        isinstance(ratio, bool)
+        or not isinstance(ratio, (int, float))
+        or not ratio > 1
+    ):
+        findings.append(f"{prefix} 'ratio' must be a number greater than 1, got {ratio!r}")
+
+    delta = check.get("min_delta")
+    if delta is not None:
+        is_bytes = isinstance(delta, int) and not isinstance(delta, bool) and delta >= 0
+        is_quantity = isinstance(delta, str) and _MEMORY_BYTES_RE.match(delta)
+        if not (is_bytes or is_quantity):
+            findings.append(
+                f"{prefix} 'min_delta' must be a non-negative integer of bytes or "
+                f"<integer>Ki|Mi|Gi, got {delta!r}"
+            )
+
+    container = check.get("container")
+    if container is not None and (not isinstance(container, str) or not container.strip()):
+        findings.append(f"{prefix} 'container' must be a non-empty string, got {container!r}")
+    return findings
+
+
 # Check types that must never carry `targets` at all.
 _TARGETLESS_CHECK_TYPES = frozenset(
-    {"dependency-regression", "error-logs", "http-5xx", "http-status-regression", "invariant"}
+    {
+        "dependency-regression",
+        "error-logs",
+        "http-5xx",
+        "http-status-regression",
+        "invariant",
+        "memory-regression",
+    }
 )
 
 
