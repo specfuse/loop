@@ -11,6 +11,8 @@ says; the tests do not pin it. Per `GATE-01.md` they are follow-ups and do not m
 
 ### 1. `waiting_since` is written once, across a re-park
 
+**Tracked as #3872.**
+
 - **Criterion (PLAN.md decision 5):** "A unit whose dependencies are done and whose wait is
   unsatisfied is set `waiting` (with `waiting_since`, written once, for `give_up_after`)."
 - **Evidence:** probe `c1-since-overwrite` (`if not wu.waiting_since:` made `if True:` in
@@ -21,6 +23,8 @@ says; the tests do not pin it. Per `GATE-01.md` they are follow-ups and do not m
 
 ### 2. The default `give_up_after` is `7d`
 
+**Tracked as #3873.**
+
 - **Criterion (clause 4):** "Past `give_up_after` (default `7d`) since `waiting_since`..."
 - **Evidence:** probe `c4-default` (`WAIT_GIVE_UP_DEFAULT = "7d"` changed to `"6d"`): green.
   `GiveUpTest` uses ages of 6 and 8 days, so any default between them passes.
@@ -28,6 +32,8 @@ says; the tests do not pin it. Per `GATE-01.md` they are follow-ups and do not m
   7d1h); the probe then fails.
 
 ### 3. `--wait-limit` reaches `run()` from the command line
+
+**Tracked as #3874.**
 
 - **Criterion (clause 3):** "a next tick within `--wait-limit` (default `60m`) makes the run sleep
   ... `--wait-limit 0`, makes the run exit with return code 4."
@@ -39,6 +45,8 @@ says; the tests do not pin it. Per `GATE-01.md` they are follow-ups and do not m
 
 ### 4. `wait_check_ran` carries the check's duration
 
+**Tracked as #3875.**
+
 - **Criterion (WU-05 criterion 3):** "`wait_check_ran` (exit code, duration, output tail) ... emitted
   at the matching moments."
 - **Evidence:** probe `c6-duration-field` (`duration_seconds` forced to `0`): green. The exit code
@@ -48,12 +56,16 @@ says; the tests do not pin it. Per `GATE-01.md` they are follow-ups and do not m
 
 ### 5. The progress hook says no person is needed for a parked unit
 
+**Tracked as #3876.**
+
 - **Criterion (clause 6):** "`unit_waiting` ... forwarded by the progress hook."
 - **Evidence:** probe `c6-hook-message` (the message changed to "blocked: person needed"): green;
   `ProgressHookTest` asserts the event is forwarded, not what it says.
 - **Re-run condition:** assert the forwarded message for `unit_waiting` does not read as a block.
 
 ### 6. A quoted `every: "0"` is reported by lint
+
+**Tracked as #3877.**
 
 - **Criterion (clause 7):** "an `every` that is not an integer >= 1".
 - **Evidence:** probe `c7-every-str` (the digit-string branch made `ok = True`): green. The integer
@@ -62,6 +74,8 @@ says; the tests do not pin it. Per `GATE-01.md` they are follow-ups and do not m
   naming `waits.every`.
 
 ### 7. The sleeper's argument is asserted
+
+**Tracked as #3878.**
 
 - **Criterion (clause 3):** "makes the run call the sleeper once with about 20 minutes" (WU-03
   criterion 2).
