@@ -2117,6 +2117,12 @@ MEMORY_DEFAULT_AT_AGE = "2h"
 MEMORY_DEFAULT_RATIO = 1.3
 MEMORY_DEFAULT_MIN_DELTA = "64Mi"
 _MEMORY_SLICE_SECONDS = 15 * 60
+# How far back a pod's working-set samples are read (#3862). Longer than the
+# 7-day version lookback: the previous release's pods were created at its own
+# deployment, and their at-age slice is that long ago. 30 days is Log
+# Analytics' default retention; a slice older than the workspace keeps leaves
+# that release unmeasured.
+_MEMORY_SAMPLE_LOOKBACK = "30d"
 _MEMORY_TABLES = ("AppRequests", "AppDependencies", "AppTraces")
 _MEMORY_POD_SAMPLES = 5
 _BYTE_UNITS = {"Ki": 1024, "Mi": 1024**2, "Gi": 1024**3}
@@ -2160,16 +2166,22 @@ def _memory_regression_query(component: str, at_age_seconds: int) -> str:
         "| summarize created = min(PodCreationTimeStamp) by Name, PodUid "
         "| project AppRoleInstance = Name, PodUid, created) on AppRoleInstance "
         "| join kind=leftouter (Perf "
-        f"| where TimeGenerated > ago({_REGRESSION_LOOKBACK}) "
+        f"| where TimeGenerated > ago({_MEMORY_SAMPLE_LOOKBACK}) "
         f"and ObjectName == 'K8SContainer' and CounterName == '{_WORKING_SET_COUNTER}' "
         "| extend instanceParts = split(InstanceName, '/') "
         "| extend PodUid = tostring(instanceParts[-2]), "
         "container = tostring(instanceParts[-1]) "
         "| project PodUid, container, sampled_at = TimeGenerated, CounterValue) "
         "on PodUid "
-        f"| where isnull(sampled_at) or (sampled_at >= {start} and sampled_at < {end}) "
+        # Out-of-slice samples are blanked, not filtered out (#3862): a matched
+        # pod with no sample in its slice keeps one row, so it still reads as
+        # matched rather than as a missing pod.
+        f"| extend in_slice = sampled_at >= {start} and sampled_at < {end} "
+        "| extend sampled_at = iff(in_slice, sampled_at, datetime(null)), "
+        "CounterValue = iff(in_slice, CounterValue, real(null)) "
         "| project version = AppVersion, first_seen, created, "
-        "pod = AppRoleInstance, container, sampled_at, value = CounterValue"
+        "pod = AppRoleInstance, container, sampled_at, value = CounterValue "
+        "| distinct version, first_seen, created, pod, container, sampled_at, value"
     )
 
 
