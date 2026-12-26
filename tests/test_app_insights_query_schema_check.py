@@ -98,7 +98,7 @@ _KQL_KEYWORDS = frozenset({
     "and", "or", "not", "startswith", "endswith", "contains", "has", "in",
     "true", "false", "asc", "desc", "order", "sort",
     "join", "kind", "inner", "leftouter", "on", "mv", "expand",
-    "matches", "regex", "union",
+    "matches", "regex", "union", "null", "distinct",
 })
 
 # Tabular operator names KQL reserves: a bare output alias spelled like one
