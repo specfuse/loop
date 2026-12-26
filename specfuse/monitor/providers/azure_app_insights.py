@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import re
+import statistics
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Iterator, Mapping, Optional, Protocol, Sequence
@@ -2104,6 +2105,242 @@ def _threshold_value(value: object) -> Optional[float]:
         return float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
+
+
+# The `memory-regression` check (#3729): a release's working set against the
+# previous release's at the same pod age. A pod's version comes from the
+# application's own telemetry — the component's role instances in the App
+# tables — joined by name to Container Insights pods, then by pod UID to
+# their `Perf` working-set samples.
+MEMORY_DEFAULT_AT_AGE = "2h"
+MEMORY_DEFAULT_RATIO = 1.3
+MEMORY_DEFAULT_MIN_DELTA = "64Mi"
+_MEMORY_SLICE_SECONDS = 15 * 60
+_MEMORY_TABLES = ("AppRequests", "AppDependencies", "AppTraces")
+_MEMORY_POD_SAMPLES = 5
+_BYTE_UNITS = {"Ki": 1024, "Mi": 1024**2, "Gi": 1024**3}
+
+
+def _memory_role_instances(table: str, component: str) -> str:
+    return (
+        f"{table} | where AppRoleName == '{_kql_literal(component)}' "
+        f"and TimeGenerated > ago({_REGRESSION_LOOKBACK}) "
+        "and isnotempty(AppVersion) and isnotempty(AppRoleInstance) "
+        "| project AppVersion, AppRoleInstance, TimeGenerated"
+    )
+
+
+def _memory_regression_query(component: str, at_age_seconds: int) -> str:
+    """One query, built only from operator configuration (the component,
+    ``at_age`` and the fixed lookback and slice) — never from a returned row.
+
+    Each version's first sighting and role instances come from the component's
+    App rows; a role instance equal to a ``KubePodInventory`` pod name is that
+    pod; ``Perf`` working-set samples join on pod UID (``InstanceName`` ends
+    ``/<PodUid>/<ContainerName>``). One row per (version, first sighting, pod,
+    container): the median of the container's samples in
+    ``[created + at_age, created + at_age + 15m)``. The comparison is the
+    adapter's."""
+    start = f"created + {int(at_age_seconds)}s"
+    end = f"created + {int(at_age_seconds) + _MEMORY_SLICE_SECONDS}s"
+    return (
+        _memory_role_instances(_MEMORY_TABLES[0], component)
+        + "".join(
+            f" | union ({_memory_role_instances(table, component)})"
+            for table in _MEMORY_TABLES[1:]
+        )
+        + " | summarize first_seen = min(TimeGenerated), "
+        "instances = make_set(AppRoleInstance) by AppVersion "
+        "| mv-expand instances "
+        "| extend AppRoleInstance = tostring(instances) "
+        "| join kind=inner (KubePodInventory "
+        f"| where TimeGenerated > ago({_REGRESSION_LOOKBACK}) "
+        "| summarize created = min(PodCreationTimeStamp) by Name, PodUid "
+        "| project AppRoleInstance = Name, PodUid, created) on AppRoleInstance "
+        "| join kind=inner (Perf "
+        f"| where TimeGenerated > ago({_REGRESSION_LOOKBACK}) "
+        f"and ObjectName == 'K8SContainer' and CounterName == '{_WORKING_SET_COUNTER}' "
+        "| extend instanceParts = split(InstanceName, '/') "
+        "| extend PodUid = tostring(instanceParts[-2]), "
+        "container = tostring(instanceParts[-1]) "
+        "| project PodUid, container, sampled_at = TimeGenerated, CounterValue) "
+        "on PodUid "
+        f"| where sampled_at >= {start} and sampled_at < {end} "
+        "| summarize value = percentile(CounterValue, 50) "
+        "by version = AppVersion, first_seen, created, pod = AppRoleInstance, container"
+    )
+
+
+def _memory_regression_reproduce_query(
+    component: str, at_age_seconds: int, versions: Sequence[str]
+) -> str:
+    listed = ", ".join(f"'{_kql_literal(v)}'" for v in versions)
+    return (
+        _memory_regression_query(component, at_age_seconds)
+        + f" | where version in ({listed}) | sort by version asc, pod asc, container asc"
+    )
+
+
+def _byte_count(value: object, key: str) -> int:
+    """A byte count from configuration: a non-negative integer, or an
+    ``<integer>Ki|Mi|Gi`` quantity. Refused rather than coerced."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    match = re.fullmatch(r"(\d+)(Ki|Mi|Gi)", value) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError(
+            f"invalid {key} value {value!r} — expected bytes or <integer>Ki|Mi|Gi"
+        )
+    return int(match.group(1)) * _BYTE_UNITS[match.group(2)]
+
+
+class MemoryRegressionAdapter:
+    """``TelemetryAdapter`` for the ``memory-regression`` check type (#3729).
+
+    One finding per component: the newest release whose pods' median working
+    set at ``at_age`` is at least ``ratio`` times, and at least ``min_delta``
+    more than, the previous release's. The signature carries no version, so a
+    component that regresses on several releases keeps one issue. A release is
+    evaluated once, after ``window_after_deploy`` has elapsed since its first
+    sighting and until the watermark passes that point."""
+
+    def __init__(
+        self,
+        *,
+        component: str,
+        environment: Mapping[str, object],
+        transport: AppInsightsTransport,
+        deploy_signal: object = None,
+        window_after_deploy: object = None,
+        at_age: object = None,
+        ratio: object = None,
+        min_delta: object = None,
+        container: object = None,
+        reference_time: Optional[datetime] = None,
+        since: Optional[datetime] = None,
+    ) -> None:
+        self._component = component
+        self._telemetry = resolve_telemetry(component, environment)
+        self._transport = transport
+        self._deploy_signal = deploy_signal
+        self._window_after_deploy = window_after_deploy
+        self._at_age = MEMORY_DEFAULT_AT_AGE if at_age is None else at_age
+        self._ratio = MEMORY_DEFAULT_RATIO if ratio is None else ratio
+        self._min_delta = MEMORY_DEFAULT_MIN_DELTA if min_delta is None else min_delta
+        self._container = str(container) if container else None
+        self._reference_time = reference_time
+        self._since = since
+
+    def fetch_failures(self) -> Iterator[FailureArtifact]:
+        window_seconds = parse_duration_seconds(
+            self._window_after_deploy, "window_after_deploy"  # type: ignore[arg-type]
+        )
+        at_age_seconds = parse_duration_seconds(self._at_age, "at_age")  # type: ignore[arg-type]
+        ratio = _threshold_value(self._ratio)
+        if ratio is None or isinstance(self._ratio, bool):
+            raise ValueError(f"invalid ratio value {self._ratio!r} — expected a number")
+        min_delta = _byte_count(self._min_delta, "min_delta")
+        reference = _as_utc(self._reference_time) or datetime.now(timezone.utc)
+        query = _memory_regression_query(self._component, at_age_seconds)
+        releases = self._releases(self._transport.run_query(query))
+        # Oldest first: a release is compared with the one measured before it.
+        ordered = sorted(releases.values(), key=lambda r: r["first_seen"])
+        newest = None
+        for index, release in enumerate(ordered):
+            window_end = release["first_seen"] + timedelta(seconds=window_seconds)
+            if window_end > reference:
+                continue
+            if self._since is not None and window_end <= _as_utc(self._since):
+                continue
+            previous = next(
+                (p for p in reversed(ordered[:index]) if p["median"] is not None), None
+            )
+            if release["median"] is None or previous is None:
+                continue
+            if release["median"] < ratio * previous["median"]:
+                continue
+            if release["median"] - previous["median"] < min_delta:
+                continue
+            newest = (previous, release)
+        if newest is not None:
+            yield self._build_artifact(
+                *newest, at_age_seconds, ratio, min_delta
+            )
+
+    def _releases(self, rows: Iterable[Mapping[str, object]]) -> dict:
+        """version -> ``{version, first_seen, pods: {pod: value}, median}``,
+        a pod's value being the sum of its containers' medians (or only the
+        configured container's)."""
+        releases: dict = {}
+        for row in rows:
+            version = str(row.get("version") or "")
+            first_seen = _as_utc(row.get("first_seen"))
+            pod = str(row.get("pod") or "")
+            try:
+                value = float(row.get("value"))  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                continue
+            if not version or first_seen is None or not pod:
+                continue
+            if self._container and str(row.get("container") or "") != self._container:
+                continue
+            release = releases.setdefault(
+                version,
+                {"version": version, "first_seen": first_seen, "pods": {}, "median": None},
+            )
+            release["first_seen"] = min(release["first_seen"], first_seen)
+            release["pods"][pod] = release["pods"].get(pod, 0.0) + value
+        for release in releases.values():
+            if release["pods"]:
+                release["median"] = statistics.median(release["pods"].values())
+        return releases
+
+    def _build_artifact(
+        self,
+        previous: Mapping[str, object],
+        release: Mapping[str, object],
+        at_age_seconds: int,
+        ratio: float,
+        min_delta: int,
+    ) -> FailureArtifact:
+        new_median, old_median = release["median"], previous["median"]
+        new_pods, old_pods = release["pods"], previous["pods"]
+        observed_text = (
+            f"Memory rose with release {release['version']}: its pods' median working "
+            f"set at {self._at_age} of age is {_mib(new_median)} against "
+            f"{_mib(old_median)} for {previous['version']}."
+        )
+        largest = sorted(new_pods.items(), key=lambda item: (-item[1], item[0]))
+        context = {
+            "Previous version": f"{previous['version']} ({_mib(old_median)} median, "
+            f"{len(old_pods)} pods)",
+            "New version": f"{release['version']} ({_mib(new_median)} median, "
+            f"{len(new_pods)} pods)",
+            "New version first seen (UTC)": _iso(release["first_seen"]),
+            "Pod age compared": str(self._at_age),
+            "Increase": f"{new_median / old_median:.2f}x and "
+            f"{_mib(new_median - old_median)} more (fires at {_ratio_text(ratio)}x "
+            f"and {_mib(min_delta)})",
+            "Pods": "\n".join(
+                f"{pod}: {_mib(value)}" for pod, value in largest[:_MEMORY_POD_SAMPLES]
+            ),
+            "Investigate": _memory_regression_reproduce_query(
+                self._component,
+                at_age_seconds,
+                [str(previous["version"]), str(release["version"])],
+            ),
+        }
+        artifact = FailureArtifact(
+            component=self._component,
+            check_type="memory-regression",
+            failure_class="memory-regression",
+            # No version: one issue per component, updated per regressing release.
+            failure_signature="memory-regression",
+            observed_text=observed_text,
+            target_coordinates=None,
+            context=context,
+        )
+        return redact_artifact(artifact)
 
 
 def build_app_insights_transport(

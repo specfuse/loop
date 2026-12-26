@@ -54,6 +54,7 @@ CHECK_TYPES = frozenset(
         "http-status-regression",
         "heartbeat",
         "invariant",
+        "memory-regression",
         "queue-stalled",
         "resource-pressure",
     }
@@ -429,7 +430,14 @@ def _check_dependency_regression(
 
 # Check types that must never carry `targets` at all.
 _TARGETLESS_CHECK_TYPES = frozenset(
-    {"dependency-regression", "error-logs", "http-5xx", "http-status-regression", "invariant"}
+    {
+        "dependency-regression",
+        "error-logs",
+        "http-5xx",
+        "http-status-regression",
+        "invariant",
+        "memory-regression",
+    }
 )
 
 

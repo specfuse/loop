@@ -59,6 +59,9 @@ WORKSPACE_SCHEMA: dict[str, frozenset[str]] = {
         "ResultCode", "Source", "Success", "Url",
     },
     "AppEvents": _COMMON_APP_COLUMNS | {"Name"},
+    # Read by `memory-regression` (#3729). Source: .../reference/tables/apptraces,
+    # documented Columns minus the underscore-prefixed system columns.
+    "AppTraces": _COMMON_APP_COLUMNS | {"Message", "SeverityLevel"},
     "AppDependencies": _COMMON_APP_COLUMNS | {
         "Data", "DependencyType", "DurationMs", "Id", "Name", "ResultCode",
         "Success", "Target",
@@ -95,7 +98,7 @@ _KQL_KEYWORDS = frozenset({
     "and", "or", "not", "startswith", "endswith", "contains", "has", "in",
     "true", "false", "asc", "desc", "order", "sort",
     "join", "kind", "inner", "leftouter", "on", "mv", "expand",
-    "matches", "regex",
+    "matches", "regex", "union",
 })
 
 # Tabular operator names KQL reserves: a bare output alias spelled like one
@@ -171,6 +174,10 @@ _BUILT_IN_QUERIES = {
     ),
     "resource-pressure restart reproduce": lambda component: aai._restart_reproduce_query(
         "acme-widget", "orders-api", 3600
+    ),
+    "memory-regression": lambda component: aai._memory_regression_query(component, 7200),
+    "memory-regression reproduce": lambda component: aai._memory_regression_reproduce_query(
+        component, 7200, ["1.4.0", "1.5.0"]
     ),
     "dependency-regression": lambda component: aai._dependency_regression_query(
         component, 3600, ["SQL", "Azure blob"], 5

@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0257/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.50
 effort: high
 produces:
@@ -12,6 +12,12 @@ produces:
   - tests/test_app_insights_query_schema_check.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-26T16:27:43.939794+00:00
+duration_seconds: 154.527
+cost_usd: 0.83349
+input_tokens: 42
+output_tokens: 22864
 ---
 
 # T01 — walking skeleton: a memory regression from one query
