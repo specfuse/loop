@@ -237,6 +237,257 @@ class ResumeOnTimeTest(_RunHarness):
             self.assertIn(f"{FEATURE_ID}/T02", self.dispatched)
 
 
+CHECK_NAME = "soak-ready"
+CHECK_COMMAND = "./scripts/soak-ready.sh --strict"
+
+
+def _set_wait_checks(root: Path, entries: str) -> None:
+    """Append a top-level `wait_checks:` list to the workspace's
+    verification.yml. Call before `_write_feature`, which commits the tree."""
+    path = root / ".specfuse/verification.yml"
+    path.write_text(path.read_text() + "wait_checks:\n" + entries)
+
+
+def _entry(name=CHECK_NAME, command=CHECK_COMMAND, timeout=None) -> str:
+    out = f"  - name: {name}\n    command: \"{command}\"\n"
+    if timeout is not None:
+        out += f"    timeout_seconds: {timeout}\n"
+    return out
+
+
+def _check_block(name=CHECK_NAME, every=None, not_before=None) -> str:
+    out = "waits:\n"
+    if not_before is not None:
+        out += f"  not_before: {not_before.isoformat()}\n"
+    out += f"  check: {name}\n"
+    if every is not None:
+        out += f"  every: {every}\n"
+    return out
+
+
+class _CheckHarness(_RunHarness):
+    """`_RunHarness` with the wait-check runner replaced: no real command."""
+
+    def setUp(self):
+        super().setUp()
+        self.check_calls = []     # (command, cwd, timeout) per run
+        self.check_results = []   # next results, last one repeats; an
+                                  # exception instance is raised
+
+    def _stub_runner(self, *results):
+        self.check_results = list(results) or [1]
+
+        def fake_runner(command, cwd, timeout):
+            self.check_calls.append((command, Path(cwd).resolve(), timeout))
+            result = (self.check_results.pop(0)
+                      if len(self.check_results) > 1 else self.check_results[0])
+            if isinstance(result, BaseException):
+                raise result
+            return result
+
+        self._patch("_run_wait_check", fake_runner)
+
+    def _run(self) -> int:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = loop.run(None, dry_run=False)
+        self.output = out.getvalue()
+        return rc
+
+
+class CheckSatisfiesTest(_CheckHarness):
+    def _setup(self, root, entries=None, block=None):
+        os.chdir(root)
+        _set_wait_checks(root, entries or _entry())
+        fdir = _write_feature(root, block or _check_block())
+        self._stub_driver()
+        self._clock(EARLY)
+        return fdir
+
+    def test_exit_zero_satisfies_the_wait_and_the_unit_runs_in_this_run(self):
+        with integration_workspace() as root:
+            fdir = self._setup(root)
+            self._stub_runner(0)
+
+            self._run()
+
+            self.assertIn(f"{FEATURE_ID}/T02", self.dispatched)
+            self.assertLess(self.dispatched.index(f"{FEATURE_ID}/T02"),
+                            self.dispatched.index(f"{FEATURE_ID}/T03"))
+            self.assertEqual(self._fm(fdir, "T02")["status"], "done")
+
+    def test_non_zero_exit_leaves_the_unit_waiting(self):
+        with integration_workspace() as root:
+            fdir = self._setup(root)
+            self._stub_runner(1)
+
+            rc = self._run()
+
+            self.assertEqual(rc, loop.EXIT_WAITING)
+            self.assertEqual(self._fm(fdir, "T02")["status"], "waiting")
+            self.assertNotIn(f"{FEATURE_ID}/T02", self.dispatched)
+            self.assertNotIn(f"{FEATURE_ID}/T03", self.dispatched)
+
+    def test_timeout_leaves_the_unit_waiting(self):
+        with integration_workspace() as root:
+            fdir = self._setup(root)
+            self._stub_runner(subprocess.TimeoutExpired(CHECK_COMMAND, 300))
+
+            rc = self._run()
+
+            self.assertEqual(rc, loop.EXIT_WAITING)
+            self.assertEqual(self._fm(fdir, "T02")["status"], "waiting")
+
+    def test_runs_the_configured_command_from_the_repo_root_with_its_timeout(self):
+        with integration_workspace() as root:
+            self._setup(root, entries=_entry(timeout=45))
+            self._stub_runner(1)
+
+            self._run()
+
+            self.assertEqual(self.check_calls,
+                             [(CHECK_COMMAND, root.resolve(), 45)])
+
+    def test_timeout_defaults_to_300_seconds(self):
+        with integration_workspace() as root:
+            self._setup(root)
+            self._stub_runner(1)
+
+            self._run()
+
+            self.assertEqual([c[2] for c in self.check_calls], [300])
+
+    def test_default_runner_reports_the_exit_code_and_the_timeout(self):
+        # The one real-subprocess case: `true` and `false`, no sleeping.
+        self.assertEqual(loop._run_wait_check("true", Path("."), 30), 0)
+        self.assertNotEqual(loop._run_wait_check("false", Path("."), 30), 0)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            loop._run_wait_check("sleep 5", Path("."), 0.2)
+
+
+class CheckCadenceTest(_CheckHarness):
+    def _setup(self, root, block=None):
+        os.chdir(root)
+        _set_wait_checks(root, _entry())
+        fdir = _write_feature(root, block or _check_block())
+        self._stub_driver()
+        self._stub_runner(1)
+        return fdir
+
+    def test_check_runs_once_per_run_however_many_times_the_loop_looks(self):
+        with integration_workspace() as root:
+            self._setup(root)
+            self._clock(EARLY)
+
+            self._run()
+
+            self.assertEqual(len(self.check_calls), 1)
+
+    def test_not_rerun_before_every_has_passed_across_runs(self):
+        with integration_workspace() as root:
+            fdir = self._setup(root)
+            self._clock(EARLY)
+            self._run()
+            self.assertEqual(
+                self._fm(fdir, "T02")["wait_checked_at"], EARLY.isoformat())
+
+            self._clock(EARLY + dt.timedelta(minutes=14))
+            self.assertEqual(self._run(), loop.EXIT_WAITING)
+            self.assertEqual(len(self.check_calls), 1)
+
+            self._clock(EARLY + dt.timedelta(minutes=15))
+            self._run()
+            self.assertEqual(len(self.check_calls), 2)
+
+    def test_every_is_taken_from_the_unit(self):
+        with integration_workspace() as root:
+            self._setup(root, _check_block(every=30))
+            self._clock(EARLY)
+            self._run()
+            self._clock(EARLY + dt.timedelta(minutes=29))
+            self._run()
+            self.assertEqual(len(self.check_calls), 1)
+            self._clock(EARLY + dt.timedelta(minutes=30))
+            self._run()
+            self.assertEqual(len(self.check_calls), 2)
+
+    def test_no_check_runs_before_not_before(self):
+        with integration_workspace() as root:
+            fdir = self._setup(root, _check_block(not_before=NOT_BEFORE))
+            self._clock(EARLY)
+
+            rc = self._run()
+
+            self.assertEqual(rc, loop.EXIT_WAITING)
+            self.assertEqual(self.check_calls, [])
+            self.assertEqual(self._fm(fdir, "T02")["status"], "waiting")
+            self.assertNotIn("wait_checked_at", self._fm(fdir, "T02"))
+
+    def test_check_starts_at_not_before(self):
+        with integration_workspace() as root:
+            self._setup(root, _check_block(not_before=NOT_BEFORE))
+            self._clock(NOT_BEFORE)
+
+            self._run()
+
+            self.assertEqual(len(self.check_calls), 1)
+
+
+class CheckResolutionTest(_CheckHarness):
+    def test_unknown_check_name_blocks_the_unit_naming_it(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _set_wait_checks(root, _entry())
+            fdir = _write_feature(root, _check_block(name="no-such-check"))
+            self._stub_driver()
+            self._stub_runner(0)
+            self._clock(EARLY)
+
+            rc = self._run()
+
+            self.assertEqual(self._fm(fdir, "T02")["status"], "blocked_human")
+            self.assertIn("no-such-check", self.output)
+            self.assertIn("wait_checks", self.output)
+            self.assertNotEqual(rc, loop.EXIT_WAITING)
+            self.assertEqual(self.check_calls, [])
+            self.assertNotIn(f"{FEATURE_ID}/T02", self.dispatched)
+            self.assertNotIn(f"{FEATURE_ID}/T03", self.dispatched)
+
+    def test_no_wait_checks_section_at_all_blocks_the_unit(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            fdir = _write_feature(root, _check_block())
+            self._stub_driver()
+            self._stub_runner(0)
+            self._clock(EARLY)
+
+            self._run()
+
+            self.assertEqual(self._fm(fdir, "T02")["status"], "blocked_human")
+            self.assertIn(CHECK_NAME, self.output)
+            self.assertEqual(self.check_calls, [])
+
+    def test_a_units_own_text_never_reaches_the_runner(self):
+        with integration_workspace() as root:
+            os.chdir(root)
+            _set_wait_checks(root, _entry())
+            block = (_check_block()
+                     + "  command: touch /tmp/from-the-unit\n"
+                     + "  run: touch /tmp/from-the-unit-too\n")
+            fdir = _write_feature(root, block)
+            t02 = fdir / "WU-T02.md"
+            t02.write_text(t02.read_text() + "\nRun `touch /tmp/from-the-body`.\n")
+            subprocess.run(["git", "-C", str(root), "commit", "-qam", "body"],
+                           check=True)
+            self._stub_driver()
+            self._stub_runner(1)
+            self._clock(EARLY)
+
+            self._run()
+
+            self.assertEqual([c[0] for c in self.check_calls], [CHECK_COMMAND])
+
+
 class WaitingStopTest(unittest.TestCase):
     """`stop_rules.waiting_stop`: when a stranded gate is waiting, not blocked."""
 

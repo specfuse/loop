@@ -1043,6 +1043,9 @@ class WorkUnit:
     # When the driver first parked the unit `waiting`; written once, the
     # start of `give_up_after`'s clock. Empty until then.
     waiting_since: str = ""
+    # When the driver last ran this unit's `waits.check`; the clock of `every`
+    # across runs. Empty until the first run.
+    wait_checked_at: str = ""
 
 
 @dataclass
@@ -1615,6 +1618,7 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
         replan_stub_trigger=replan_stub_trigger,
         waits=dict(raw_waits) if raw_waits else None,
         waiting_since=str(fm.get("waiting_since", "") or "").strip(),
+        wait_checked_at=str(fm.get("wait_checked_at", "") or "").strip(),
     )
 
 
@@ -14267,18 +14271,90 @@ def wait_not_before(wu: "WorkUnit") -> "dt.datetime | None":
 
 
 def wait_satisfied(wu: "WorkUnit", now: "dt.datetime") -> bool:
-    """True when nothing in the unit's `waits:` still holds it back at `now`."""
+    """True when the time part of the unit's `waits:` no longer holds it back
+    at `now`. A `check` is a separate question: see `apply_waits`."""
     not_before = wait_not_before(wu)
     return not_before is None or now >= not_before
 
 
+#: How long a wait check may run when its `wait_checks:` entry names no
+#: `timeout_seconds`, and how often one runs when the unit names no `every`.
+WAIT_CHECK_TIMEOUT_SECONDS = 300
+WAIT_CHECK_EVERY_MINUTES = 15
+
+
+def _run_wait_check(command: str, cwd: "Path", timeout: float) -> int:
+    """Run a wait check's command through the shell from `cwd`; return its exit
+    code. Raises `subprocess.TimeoutExpired` after killing the whole process
+    group. Tests replace this; nothing else runs a wait check."""
+    kwargs = (
+        {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)}
+        if sys.platform == "win32" else {"start_new_session": True})
+    argv, shell = command, True  # nosec B604 — the project's own verification.yml
+    if sys.platform == "win32":
+        bash = resolve_bash()
+        if not bash:
+            return 127
+        argv, shell = [bash, "-c", command], False
+    proc = subprocess.Popen(  # nosec B602
+        argv, shell=shell, cwd=str(cwd), stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=child_env_without_pin_marker(), **kwargs)
+    try:
+        return proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, check=False)
+        else:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+        proc.wait()
+        raise
+
+
+def wait_check_entry(cfg: "dict | None", name: str) -> "dict | None":
+    """The `wait_checks:` entry called `name` in `verification.yml`'s config, or
+    None. The command comes from here only, never from a unit."""
+    for entry in (cfg or {}).get("wait_checks") or []:
+        if isinstance(entry, dict) and str(entry.get("name", "")) == name \
+                and entry.get("command"):
+            return entry
+    return None
+
+
+def _positive_int(value, default: int) -> int:
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+    return number if number >= 1 else default
+
+
+def _parse_moment(raw: str) -> "dt.datetime | None":
+    try:
+        moment = dt.datetime.fromisoformat(str(raw).strip())
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
 def apply_waits(units: "list[WorkUnit]", done_ids: "set[str]", backend,
-                now: "dt.datetime", dry_run: bool = False) -> "list[WorkUnit]":
+                now: "dt.datetime", dry_run: bool = False,
+                cfg: "dict | None" = None) -> "list[WorkUnit]":
     """Park and resume units whose dependencies are done and that carry
     `waits:`. An unsatisfied wait sets the unit `waiting` (with `waiting_since`
     the first time); a satisfied one returns a `waiting` unit to `pending`,
     leaving `waiting_since` as written. Returns the units whose file changed.
-    A dry run changes memory only."""
+    A dry run changes memory only and runs no check.
+
+    A `waits.check` names an entry of `cfg`'s `wait_checks:`. Once `not_before`
+    (if any) has passed, the entry's command runs (`_run_wait_check`) no more
+    often than every `every` minutes, counted from `wait_checked_at`; exit 0
+    satisfies the wait, any other exit or a timeout does not. A name `cfg` does
+    not list blocks the unit `blocked_human` and says which name."""
     changed: "list[WorkUnit]" = []
 
     def _set(wu, key, value):
@@ -14287,21 +14363,54 @@ def apply_waits(units: "list[WorkUnit]", done_ids: "set[str]", backend,
         else:
             backend.set_wu(wu, key, value)
 
+    def _note(wu):
+        if wu not in changed:
+            changed.append(wu)
+
     for wu in units:
         if not wu.waits or wu.status not in (*stop_rules.DISPATCHABLE,
                                              stop_rules.WAITING):
             continue
         if not all(d in done_ids for d in wu.depends_on):
             continue
-        if wait_satisfied(wu, now):
+        satisfied = wait_satisfied(wu, now)
+        check = str(wu.waits.get("check") or "").strip()
+        if satisfied and check:
+            entry = wait_check_entry(cfg, check)
+            if entry is None:
+                _set(wu, "status", "blocked_human")
+                _note(wu)
+                print(f"   WAIT BLOCKED — {wu.wu_id} waits on check "
+                      f"`{check}`, which is not in `wait_checks:` of "
+                      f".specfuse/verification.yml. Add it there (or fix "
+                      f"the unit's `waits.check`), then re-run.")
+                continue
+            last = _parse_moment(wu.wait_checked_at)
+            every = _positive_int(wu.waits.get("every"),
+                                  WAIT_CHECK_EVERY_MINUTES)
+            satisfied = False
+            if not dry_run and (
+                    last is None
+                    or now >= last + dt.timedelta(minutes=every)):
+                timeout = _positive_int(entry.get("timeout_seconds"),
+                                        WAIT_CHECK_TIMEOUT_SECONDS)
+                try:
+                    exit_code = _run_wait_check(
+                        str(entry["command"]), REPO_ROOT.resolve(), timeout)
+                except (subprocess.TimeoutExpired, OSError):
+                    exit_code = None
+                _set(wu, "wait_checked_at", now.isoformat())
+                _note(wu)
+                satisfied = exit_code == 0
+        if satisfied:
             if wu.status == stop_rules.WAITING:
                 _set(wu, "status", "pending")
-                changed.append(wu)
+                _note(wu)
         elif wu.status != stop_rules.WAITING:
             if not wu.waiting_since:
                 _set(wu, "waiting_since", now.isoformat())
             _set(wu, "status", stop_rules.WAITING)
-            changed.append(wu)
+            _note(wu)
     return changed
 
 
@@ -14898,7 +15007,7 @@ def run(
                 session_batch.close()
                 session_batch = None
             _waited = apply_waits(units, done_ids, backend, _now(),
-                                  dry_run=dry_run)
+                                  dry_run=dry_run, cfg=cfg)
             if _waited and not dry_run:
                 commit_bookkeeping(
                     [wu.file for wu in _waited],
