@@ -52,6 +52,7 @@ _ESCALATING_SKILLS = (
     "pick-feature",    # presents candidates, human picks
     "draft-feature",   # decision questions with pros/cons
     "fix-bug",         # refuses feature-scoped work
+    "adopt-regen",     # adopt or not; land waits for a go-ahead
 )
 
 # The six parts the rule requires. Regexes rather than substrings so the rule can

@@ -21,6 +21,8 @@ The Specfuse gate-cycle methodology's Claude Code skills, installed via the
   `/specfuse:feature-conversion`, `/specfuse:learnings-suggest`,
   `/specfuse:learnings-curate`, `/specfuse:adopt-feature`,
   `/specfuse:migrate-to-auto-close`
+- **Component repos** — `/specfuse:adopt-regen` (audit a regen and plan its
+  adoption before taking a generator update)
 
 See [specfuse/loop `docs/skills.md`](https://github.com/specfuse/loop/blob/main/docs/skills.md)
 for the full catalog and [`docs/methodology.md`](https://github.com/specfuse/loop/blob/main/docs/methodology.md)

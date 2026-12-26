@@ -49,6 +49,7 @@ _HUMAN_FACING_SKILLS = (
     "gate-status",
     "attention",
     "answer-escalation",
+    "adopt-regen",
 )
 
 # The five rules the file must state. Regexes, not substrings, so the prose can
