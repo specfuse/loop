@@ -259,7 +259,31 @@ class EventsTest(_CheckHarness):
             self.assertIn(name, registered)
 
     def test_events_validate_against_the_packaged_schemas(self):
+        import importlib.resources
+        from unittest import mock
+
         from specfuse.loop import validate_event
+        # Pin the validator to the real packaged schemas and clear its module
+        # caches, as tests/test_gate_timings.py does: another test in the full
+        # suite can leave `_DRIVER_EVENT_TYPES_CACHE` holding an empty set,
+        # which drops every driver event type from the enum.
+        schemas = importlib.resources.files("specfuse.loop").joinpath("data", "schemas")
+        for name, value in (
+            ("SCHEMA_ROOT", schemas),
+            ("SCHEMA_PATH", schemas / "event.schema.json"),
+            ("PER_TYPE_SCHEMA_DIR", schemas / "events"),
+            ("DRIVER_SCHEMA_PATH", schemas / "driver-event.schema.json"),
+        ):
+            patcher = mock.patch.object(validate_event, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        validate_event._PER_TYPE_CACHE.clear()
+        validate_event._DRIVER_EVENT_TYPES_CACHE = None
+        validate_event._DRIVER_CORRELATION_PATTERNS_CACHE = validate_event._UNSET
+        self.addCleanup(validate_event._PER_TYPE_CACHE.clear)
+        self.addCleanup(setattr, validate_event, "_DRIVER_EVENT_TYPES_CACHE", None)
+        self.addCleanup(setattr, validate_event,
+                        "_DRIVER_CORRELATION_PATTERNS_CACHE", validate_event._UNSET)
         with integration_workspace() as root:
             os.chdir(root)
             _set_wait_checks(root, _entry())
