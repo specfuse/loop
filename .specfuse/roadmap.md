@@ -146,7 +146,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0265 | Arming warns when a gate's `feature_oracle` cannot pass after its first unit | planned | — | [→ detail](#feat-loop-2026-0265) |
 | FEAT-LOOP-2026-0266 | A re-close at an unchanged code tree reuses the broad run and the full-suite result | planned | — | [→ detail](#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
-| FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | active | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ detail](#feat-loop-2026-0268) |
+| FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -980,19 +980,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Benefits.** A re-close after a bookkeeping-only change costs minutes, not a full suite. Consumers with long suites stop paying hours per re-close, and the evidence trail still says which run proved the tree.
 
 **Status: planned.**
-
-<a id="feat-loop-2026-0268"></a>
-## FEAT-LOOP-2026-0268 — Trace human-only loop fields to the orchestrator's recorded answer
-
-**Why.** Some loop fields must be in the human's own words: re-arm reasons, the reason a judge-edit stop was acknowledged, the evidence of a `type: human` step, and the reason a feature runs without a judge. In orchestrated runs the PM copies the reply into these fields by hand, and nothing ties the field to what the person said (#3869).
-
-**Goal.** Each human-only field gains an optional `answer_ref` citing the orchestrator's recorded answer (`<INIT>#needs_human/<id>` or `<INIT>#standing/<id>`). `specfuse lint` checks, on `INIT-` features only, that the reference resolves through `specfuse pm answer show`, that the text matches byte for byte, and that a standing authorization is used only to re-arm after a `could_not_run` failure (FEAT-LOOP-2026-0267) whose evidence is recorded in `re_arm_history[].failure_evidence`.
-
-**Benefits.** An orchestrated feature's human decisions become auditable against what the person actually said. Standalone features and consumers on the previous scaffold lint exactly as before.
-
-**Tracking issue.** #3869
-
-**Status: active.**
 
 ## Notes
 

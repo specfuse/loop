@@ -5,7 +5,7 @@ slug: answer-refs
 branch: feat/FEAT-LOOP-2026-0268-answer-refs
 roadmap_goal: In an orchestrated feature, every field that must hold a person's own words can name the orchestrator's recorded answer it came from, and `specfuse lint` checks that the reference resolves, that the text is the person's text, and that a standing authorization is used only to re-arm after a failure that was not the code's fault.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3869
 planned_cost_usd: 28.00
 ---
