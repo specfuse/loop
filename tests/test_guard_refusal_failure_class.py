@@ -66,6 +66,8 @@ ALREADY_CLASSIFIED_OUTCOMES = {
     "produces_not_in_diff",
     "files_changed_mismatch",
     "failed",
+    # FEAT-LOOP-2026-0267: carries `sandbox` or `environment`.
+    "could_not_run",
 }
 
 # Deliberately NOT guard refusals. Enumerated rather than left implicit because

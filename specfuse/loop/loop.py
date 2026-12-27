@@ -2549,6 +2549,146 @@ def detect_degraded_oracle(stdout: str) -> str | None:
     return None
 
 
+# Environment markers: output of a FAILING gate that shows the session's sandbox
+# or environment refused something the gate needs, not that the code is wrong
+# (FEAT-LOOP-2026-0267, #3870). Each entry is (compiled pattern, label,
+# failure class); the class is `sandbox` (the sandbox refused an operation) or
+# `environment` (something outside the code was unreachable). Read only when a
+# gate has already failed — a passing gate is never reclassified.
+ENVIRONMENT_MARKERS: "list[tuple[re.Pattern[str], str, str]]" = [
+    (re.compile(r"\blisten EPERM\b"), "listen EPERM", "sandbox"),
+    # bind/mkdir/mktemp refused: the verb and the refusal on one line, either
+    # order. `\b` keeps a test named `test_bind` (underscore is a word
+    # character) from matching.
+    (re.compile(r"\b(?:bind|mkdir|mktemp)\b.*(?:Operation not permitted|\bEACCES\b)"
+                r"|(?:Operation not permitted|\bEACCES\b).*\b(?:bind|mkdir|mktemp)\b"),
+     "bind/mkdir/mktemp refused (Operation not permitted or EACCES)",
+     "sandbox"),
+    # A refused connection to this machine only: a non-local host refusing
+    # is an ordinary failure of the code under test.
+    (re.compile(
+        r"(?i)connection refused.*(?:(?<![\w.])localhost(?![\w-]|\.\w)|(?<![\w.])127\.0\.0\.1(?!\d)"
+        r"|(?<![\w:])::1(?![\w:]))"
+        r"|(?:(?<![\w.])localhost(?![\w-]|\.\w)|(?<![\w.])127\.0\.0\.1(?!\d)"
+        r"|(?<![\w:])::1(?![\w:])).*connection refused"),
+     "connection refused to localhost", "environment"),
+    (re.compile(r"\bECONNREFUSED\b"), "ECONNREFUSED", "environment"),
+    (re.compile(r"Cannot connect to the Docker daemon"),
+     "Cannot connect to the Docker daemon", "environment"),
+]
+
+ENVIRONMENT_MARKER_CLASSES = ("sandbox", "environment")
+
+
+def resolve_environment_markers(
+        verification_cfg: dict) -> "list[tuple[re.Pattern[str], str, str]]":
+    """Project markers from `defaults.environment_markers` (FEAT-LOOP-2026-0267/T02).
+
+    Each entry is `{pattern, class}`: `pattern` a regular expression, `class`
+    `sandbox` or `environment`. Returns `(compiled, pattern text, class)` in
+    declaration order; no key means an empty list. A malformed entry raises
+    `ValueError` naming it, as `resolve_max_attempts` does for its own key.
+    """
+    project = (verification_cfg or {}).get("defaults") or {}
+    entries = project.get("environment_markers")
+    if entries is None:
+        return []
+    if not isinstance(entries, list):
+        raise ValueError(  # noqa: TRY004 — the contract is ValueError
+            "verification.yml defaults.environment_markers must be a list of "
+            f"{{pattern, class}} entries, got {entries!r}")
+    markers: "list[tuple[re.Pattern[str], str, str]]" = []
+    for index, entry in enumerate(entries):
+        where = f"verification.yml defaults.environment_markers[{index}]"
+        if not isinstance(entry, dict):
+            raise ValueError(  # noqa: TRY004 — the contract is ValueError
+                f"{where} must be a {{pattern, class}} entry, got {entry!r}")
+        pattern = entry.get("pattern")
+        if not isinstance(pattern, str) or not pattern:
+            raise ValueError(
+                f"{where} has no pattern (entry {entry!r})")
+        klass = entry.get("class")
+        if klass not in ENVIRONMENT_MARKER_CLASSES:
+            raise ValueError(
+                f"{where} has class {klass!r}, expected `sandbox` or "
+                f"`environment` (entry {entry!r})")
+        try:
+            compiled = re.compile(pattern)
+        except re.error as exc:
+            raise ValueError(
+                f"{where} pattern {pattern!r} does not compile: {exc}"
+            ) from exc
+        markers.append((compiled, pattern, klass))
+    return markers
+
+
+_GATE_FAIL_HEADER_RE = re.compile(r"^### ([\w-]+): FAIL", re.MULTILINE)
+_GATE_ANY_HEADER_RE = re.compile(r"^### ", re.MULTILINE)
+
+
+def detect_could_not_run(report: str,
+                         verification_cfg: "dict | None" = None
+                         ) -> "dict | None":
+    """Return the evidence when a failing gate's output matches an environment
+    marker, else None (FEAT-LOOP-2026-0267/T01, T02).
+
+    *report* is the verify() output. Each `### <gate>: FAIL` section is
+    searched in turn, so a marker in a passing gate's section is ignored.
+    Project markers (`defaults.environment_markers` in *verification_cfg*) are
+    tried before the built-in catalogue. The result carries `gate`, `command`
+    (the section's `$ ` line), `marker`, `failure_class` and `output` (the
+    first line that matched, trimmed to one line: a re-arm entry goes through
+    a front-matter parser with no block scalars).
+    """
+    if not isinstance(report, str):
+        return None
+    markers = resolve_environment_markers(verification_cfg or {}) \
+        + ENVIRONMENT_MARKERS
+    headers = list(_GATE_FAIL_HEADER_RE.finditer(report))
+    sections: "list[tuple[str, str]]" = []
+    for m in headers:
+        nxt = _GATE_ANY_HEADER_RE.search(report, m.end())
+        sections.append((m.group(1),
+                         report[m.end():nxt.start() if nxt else len(report)]))
+    if not sections:
+        sections = [("unknown", report)]
+    for gate, body in sections:
+        lines = body.splitlines()
+        for pattern, label, failure_class in markers:
+            for line in lines:
+                # The `$ ` line is the command, not its output.
+                if line.startswith("$ ") or not pattern.search(line):
+                    continue
+                command = next(
+                    (ln[2:].strip() for ln in lines if ln.startswith("$ ")),
+                    "")
+                return {
+                    "gate": gate,
+                    "command": command,
+                    "marker": label,
+                    "failure_class": failure_class,
+                    "output": " ".join(line.split())[:300],
+                }
+    return None
+
+
+def format_could_not_run_brief(wu: "WorkUnit", evidence: dict,
+                               resume_command: str) -> str:
+    """The halt message for a gate that could not run: names the gate and the
+    marker, quotes the matching output line and gives the re-run command."""
+    return (
+        f"## {wu.wu_id}: could not run: {evidence['gate']}, "
+        f"{evidence['marker']}\n\n"
+        f"The `{evidence['gate']}` gate failed because the session's "
+        f"{evidence['failure_class']} refused something it needs, not because "
+        f"of the code. The attempt was not charged and is not retried here: "
+        f"the same refusal would meet every retry.\n\n"
+        f"Matching output:\n\n    {evidence['output']}\n\n"
+        f"Re-run outside the sandbox (a person decides where it runs):\n\n"
+        f"    {resume_command}\n"
+    )
+
+
 # A failure signature carries no distinguishing content when it is a bare
 # code/markdown fence, whitespace-only, or pure ANSI. Non-Python gate output
 # (e.g. a TypeScript `tests` gate) matches none of the Python-specific
@@ -4771,6 +4911,9 @@ REPLAN_OPTION_SCOPE = {
         "better lead"),
     "human_step_required": (False,
         "not a spin-out; format_human_unit_brief owns it"),
+    "could_not_run": (False,
+        "the environment refused the gate, not the code; a narrower unit "
+        "fixes nothing, and a person decides where it runs"),
 }
 
 
@@ -8196,10 +8339,18 @@ def run_gate_broad_set(feature_dir: Path, cfg: "dict | None" = None) -> tuple[bo
         if g["ok"]:
             continue
         failure_class, failure_signature = parse_gate_failure_signature(g["report"])
-        failing.append({
+        entry = {
             "gate": g["name"], "failure_class": failure_class,
             "failure_signature": failure_signature,
-        })
+        }
+        # FEAT-LOOP-2026-0267/T03: the gate's report is dropped here, so this
+        # is the only seat that can tell a refused gate from a red one. The
+        # evidence rides on the entry (in memory only: `write_gate_broad_run`
+        # persists named keys, and a red record is never reused).
+        _cnr = detect_could_not_run(g["report"], cfg)
+        if _cnr is not None:
+            entry["could_not_run"] = _cnr
+        failing.append(entry)
     return not failing, failing
 
 
@@ -15586,23 +15737,51 @@ def run(
                                 "gate": gate.number,
                                 "tree": _broad_tree,
                                 "ok": _broad_ok,
-                                "failing": _broad_failing,
+                                "failing": [
+                                    {k: v for k, v in g.items()
+                                     if k != "could_not_run"}
+                                    for g in _broad_failing],
                                 "duration_seconds": _broad_duration,
                             }))
                         _broad_events.extend(
                             build_phase_gate_events("broad", feature_id))
                     if not _broad_ok:
                         backend.set_gate(gate, "awaiting_review")
-                        escalation_message = format_broad_run_failure(
-                            gate.number, _broad_failing, _broad_tree)
-                        _broad_events.append(build_event(
-                            "human_escalation", feature_id, {
-                                "reason": "broad_run_gate_failure",
-                                "gate": gate.number,
-                                "failing_gates": _broad_failing,
-                                "message": escalation_message,
-                                "tree": _broad_tree,
-                            }))
+                        _broad_cnr = next(
+                            (g["could_not_run"] for g in _broad_failing
+                             if g.get("could_not_run")), None)
+                        if _broad_cnr is not None:
+                            # The environment refused a gate: say so, not
+                            # "the gate is red" (FEAT-LOOP-2026-0267/T03).
+                            escalation_message = format_could_not_run_brief(
+                                wu, _broad_cnr,
+                                resume_command_for(feature_id))
+                            _broad_events.append(build_event(
+                                "human_escalation", feature_id, {
+                                    "reason": "could_not_run",
+                                    "gate": gate.number,
+                                    "failing_gate": _broad_cnr["gate"],
+                                    "marker": _broad_cnr["marker"],
+                                    "failure_class":
+                                        _broad_cnr["failure_class"],
+                                    "failing_gates": [
+                                        {k: v for k, v in g.items()
+                                         if k != "could_not_run"}
+                                        for g in _broad_failing],
+                                    "message": escalation_message,
+                                    "tree": _broad_tree,
+                                }))
+                        else:
+                            escalation_message = format_broad_run_failure(
+                                gate.number, _broad_failing, _broad_tree)
+                            _broad_events.append(build_event(
+                                "human_escalation", feature_id, {
+                                    "reason": "broad_run_gate_failure",
+                                    "gate": gate.number,
+                                    "failing_gates": _broad_failing,
+                                    "message": escalation_message,
+                                    "tree": _broad_tree,
+                                }))
                         _broad_events.append(build_arm_predicate_event(
                             feature_dir, feature_id, gate.number))
                         flush_events(events_path, _broad_events)
@@ -16950,6 +17129,58 @@ def run(
                     # Fold the rejected working-tree diff into the buffered
                     # evidence NOW, before the reset below discards it (#168).
                     # Signature/excerpt parsing stays on the raw payload.
+                    _cnr = detect_could_not_run(payload, cfg)
+                    if _cnr is not None:
+                        # FEAT-LOOP-2026-0267: the environment refused the gate.
+                        # Given back like `undeclared_driver_edit`, never
+                        # retried, no spinning/re-plan/baseline probe.
+                        reset_preserving_events(
+                            head_before, events_path,
+                            untracked_before=untracked_before)
+                        attempt_notes.append((attempt, payload))
+                        note_paths = persist_attempt_notes(
+                            work_dir, wu.wu_id, attempt_notes)
+                        wu_events.append(emit_attempt_outcome(
+                            wu, attempt, "could_not_run",
+                            attempts_usage[-1],
+                            failure_class=_cnr["failure_class"],
+                            failure_signature=_cnr["marker"],
+                            failure_excerpt=_cnr["output"],
+                            extras={"gate": _cnr["gate"],
+                                    "command": _cnr["command"],
+                                    "marker": _cnr["marker"],
+                                    "output": _cnr["output"]},
+                        ))
+                        _cnr_message = format_could_not_run_brief(
+                            wu, _cnr, resume_command_for(feature_id))
+                        wu_events.append(build_event(
+                            "human_escalation", wu.wu_id, {
+                                "reason": "could_not_run",
+                                "gate": _cnr["gate"],
+                                "marker": _cnr["marker"],
+                                "failure_class": _cnr["failure_class"],
+                                "attempts": attempt - 1,
+                                "attempts_usage": attempts_usage,
+                                "message": _cnr_message,
+                            }))
+                        backend.set_wu(wu, "attempts", attempt - 1)
+                        backend.set_wu(wu, "status", "blocked_human")
+                        backend.set_wu(wu, "escalation_reason",
+                                       "could_not_run")
+                        write_cost_to_wu(backend, wu, cum_usage)
+                        flush_events(events_path, wu_events)
+                        _progress_path = record_progress_entry(
+                            feature_dir, wu, attempt, "could_not_run")
+                        commit_bookkeeping(
+                            [wu.file, events_path, _progress_path,
+                             *note_paths],
+                            f"chore(loop): {wu.wu_id} blocked_human "
+                            f"(could_not_run, attempt {attempt} not charged)"
+                            f"\n\nFeature: {wu.wu_id}",
+                        )
+                        print(f"\n{_cnr_message}")
+                        blocked = True
+                        break
                     _diff = capture_working_tree_diff(head_before)
                     _evidence = payload
                     if _diff:
