@@ -139,6 +139,7 @@ def _lint_roadmap_impl(repo_root: Path) -> list:
     findings += _check_orphan_sections(roadmap_doc, archive_doc, rows)
     findings += _check_section_status(roadmap_doc, archive_doc, rows)
     findings += _check_unkeyed_planned(rows, repo_root)
+    findings += _check_id_slug_binding(repo_root, roadmap_doc, archive_doc)
     findings += _layout.validate(repo_root)
 
     return findings
@@ -304,6 +305,63 @@ def _check_anchor_adjacency(doc: _FileDoc, anchors) -> list:
                 f"'{hid}', not its own — move this anchor directly above its "
                 f"'## {aid.upper()}' heading",
             ))
+    return findings
+
+
+_SLUG_PATH_RE = re.compile(
+    r'features/(' + _ids.FEATURE_ID_PATTERN + r')-([a-z0-9][a-z0-9-]*)', re.IGNORECASE
+)
+_PLAN_FIELD_RE = re.compile(r'^(feature_id|slug):\s*["\']?([^"\'\s#]+)', re.MULTILINE)
+_FOLDER_NAME_RE = re.compile(
+    r'^(' + _ids.FEATURE_ID_PATTERN + r')-([a-z0-9][a-z0-9-]*)$', re.IGNORECASE
+)
+
+
+def _check_id_slug_binding(repo_root, roadmap_doc: _FileDoc, archive_doc: _FileDoc) -> list:
+    """ERROR when one feature ID is claimed by two different slugs.
+
+    Sources: `features/<ID>-<slug>` paths in roadmap.md and roadmap-archive.md,
+    feature folder names, and PLAN.md `feature_id` + `slug` frontmatter. Never
+    raises; an unreadable folder or PLAN.md contributes no claim.
+    """
+    claims = {}  # id -> [(source, slug)]
+
+    def add(fid, slug, source):
+        claims.setdefault(fid.upper(), []).append((source, slug.lower().rstrip("-")))
+
+    for doc in (roadmap_doc, archive_doc):
+        for i, line in enumerate(doc.lines):
+            for m in _SLUG_PATH_RE.finditer(line):
+                add(m.group(1), m.group(2), f"{doc.filename}:{i + 1}")
+
+    features_dir = Path(repo_root) / ".specfuse" / "features"
+    try:
+        folders = sorted(p for p in features_dir.iterdir() if p.is_dir())
+    except OSError:
+        folders = []
+    for folder in folders:
+        m = _FOLDER_NAME_RE.match(folder.name)
+        if m:
+            add(m.group(1), m.group(2), f"folder {folder.name}")
+        plan_text = _read_text_safely(folder / "PLAN.md")
+        if plan_text is None:
+            continue
+        head = plan_text.split("\n---", 1)[0] if plan_text.startswith("---") else ""
+        fields = dict(_PLAN_FIELD_RE.findall(head))
+        if "feature_id" in fields and "slug" in fields:
+            add(fields["feature_id"], fields["slug"], f"{folder.name}/PLAN.md frontmatter")
+
+    findings = []
+    for fid, entries in sorted(claims.items()):
+        if len({slug for _, slug in entries}) <= 1:
+            continue
+        listing = "; ".join(f"{src} claims '{slug}'" for src, slug in entries)
+        findings.append(Finding(
+            SEVERITY_ERROR, ROADMAP_FILENAME, 0,
+            f"{fid} is claimed by more than one slug: {listing} — decide which "
+            "claim is right and correct the others (a renumbering left a stale claim, "
+            "or two features drafted the same ID)",
+        ))
     return findings
 
 

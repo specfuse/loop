@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0081/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 produces_driver_helper: _check_id_slug_binding
 produces:
@@ -10,6 +10,13 @@ produces:
   - tests/test_lint_roadmap_id_binding.py
 model: sonnet
 effort: medium
+gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-27T19:41:42.889931+00:00
+duration_seconds: 51.585
+cost_usd: 0.269585
+input_tokens: 16
+output_tokens: 7709
 ---
 
 # One feature ID, one slug — make a divergence an ERROR at lint time
