@@ -43,6 +43,26 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0268"></a>
+## FEAT-LOOP-2026-0268 — Trace human-only loop fields to the orchestrator's recorded answer
+
+**Why.** Some loop fields must be in the human's own words: re-arm reasons, the reason a judge-edit stop was acknowledged, the evidence of a `type: human` step, and the reason a feature runs without a judge. In orchestrated runs the PM copies the reply into these fields by hand, and nothing ties the field to what the person said (#3869).
+
+**Goal.** Each human-only field gains an optional `answer_ref` citing the orchestrator's recorded answer (`<INIT>#needs_human/<id>` or `<INIT>#standing/<id>`). `specfuse lint` checks, on `INIT-` features only, that the reference resolves through `specfuse pm answer show`, that the text matches byte for byte, and that a standing authorization is used only to re-arm after a `could_not_run` failure (FEAT-LOOP-2026-0267) whose evidence is recorded in `re_arm_history[].failure_evidence`.
+
+**Benefits.** An orchestrated feature's human decisions become auditable against what the person actually said. Standalone features and consumers on the previous scaffold lint exactly as before.
+
+**Tracking issue.** #3869
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- In an orchestrated feature whose PM recorded a `needs_human` answer with the orchestrator release
+  carrying specfuse/orchestrator#222, `specfuse lint` with `SPECFUSE_ORCH_STATE` set resolves a
+  re-arm's `answer_ref` against the real `specfuse pm answer show` and passes. Editing one character
+  of the reason then fails the lint.
+
 <a id="feat-loop-2026-0267"></a>
 ## FEAT-LOOP-2026-0267 — A gate the sandbox or environment refuses is "could not run", not a failed attempt
 

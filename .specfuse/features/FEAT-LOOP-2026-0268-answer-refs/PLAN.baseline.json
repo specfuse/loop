@@ -1,0 +1,39 @@
+{
+  "gates": [
+    {
+      "gate": 1,
+      "work_units": [
+        {
+          "goal": "T01 \u2014 walking skeleton: a re-arm reason's `needs_human` reference is resolved and compared",
+          "id": "FEAT-LOOP-2026-0268/T01",
+          "planned_cost_usd": 7.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T02 \u2014 every human-only field, the missing-reference warning, and the unreachable orchestrator",
+          "id": "FEAT-LOOP-2026-0268/T02",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T03 \u2014 a standing reference re-arms only after a failure that was not the code's fault",
+          "id": "FEAT-LOOP-2026-0268/T03",
+          "planned_cost_usd": 6.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T04 \u2014 `unblock-wu` records the evidence and the reference; the contract is documented",
+          "id": "FEAT-LOOP-2026-0268/T04",
+          "planned_cost_usd": 4.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "G1-CLOSE \u2014 terminal close",
+          "id": "FEAT-LOOP-2026-0268/G1-CLOSE",
+          "planned_cost_usd": 5.0,
+          "type": "close"
+        }
+      ]
+    }
+  ]
+}
