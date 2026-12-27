@@ -309,6 +309,228 @@ class UnreachableTest(_FieldsBase):
         self.assertEqual(len([e for e in errs if "does not resolve" in e]), 4, errs)
 
 
+STANDING = "INIT-2026-0001#standing/rearm-sandbox"
+T_ENTRY = "2026-12-02T10:00:00+00:00"
+
+
+def _standing(**over) -> dict:
+    payload = {
+        "kind": "standing", "ref": STANDING, "initiative": "INIT-2026-0001",
+        "id": "rearm-sandbox", "text": "Re-arm after a sandbox failure.",
+        "at": "2026-12-01T09:00:00+00:00", "via": "cli",
+        "scope": ["re-arm-non-code-failure"],
+        "revoked": False, "revoked_at": None, "revoked_text": None,
+    }
+    payload.update(over)
+    return payload
+
+
+def _outcome(ts: str, outcome: str, failure_class, wu_id: str = "INIT-2026-0001/F01/T01") -> dict:
+    return {"timestamp": ts, "correlation_id": wu_id, "event_type": "attempt_outcome",
+            "source": "driver", "payload": {"attempt": 1, "outcome": outcome,
+                                            "failure_class": failure_class}}
+
+
+_GOOD_EVIDENCE = ('    failure_evidence:\n'
+                  '      gate: tests\n'
+                  '      command: "gh auth status"\n'
+                  '      output: "error: not logged in"\n')
+
+
+class _StandingBase(_Base):
+    """Orchestrated feature whose only re-arm entry cites a standing reference."""
+
+    FID = "INIT-2026-0001/F01"
+
+    def build(self, *, answer=None, events=None, evidence=_GOOD_EVIDENCE,
+              ref=STANDING, entry_ts=T_ENTRY) -> Path:
+        self.answers.write_text(json.dumps({STANDING: answer or _standing()}))
+        feature = self.feature(self.FID, "operator reason", ref)
+        wu = feature / "WU-01-impl.md"
+        text = wu.read_text()
+        text = text.replace("    timestamp: 2026-12-02T10:00:00+00:00\n",
+                            f"    timestamp: {entry_ts}\n")
+        text = text.replace(f"    answer_ref: {ref}\n",
+                            f"    answer_ref: {ref}\n{evidence}")
+        wu.write_text(text)
+        if events is None:
+            events = [_outcome("2026-12-02T09:00:00+00:00", "could_not_run", "sandbox")]
+        (feature / "events.jsonl").write_text(
+            "".join(json.dumps(e) + "\n" for e in events))
+        return feature
+
+    def errs(self, feature: Path) -> list[str]:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return [e for e in lint_plan.lint(feature)
+                    if "answer_ref" in e or "re_arm_history" in e]
+
+    def assertOneError(self, feature: Path, *needles: str) -> None:
+        errs = self.errs(feature)
+        self.assertEqual(len(errs), 1, errs)
+        for needle in needles:
+            self.assertIn(needle, errs[0])
+
+
+class StandingPassTest(_StandingBase):
+    def test_all_conditions_hold(self):
+        self.assertEqual(self.errs(self.build()), [])
+
+    def test_environment_class_passes(self):
+        feature = self.build(events=[
+            _outcome("2026-12-02T09:00:00+00:00", "could_not_run", "environment")])
+        self.assertEqual(self.errs(feature), [])
+
+    def test_revoked_after_entry_passes(self):
+        feature = self.build(answer=_standing(
+            revoked=True, revoked_at="2026-12-03T00:00:00+00:00"))
+        self.assertEqual(self.errs(feature), [])
+
+    def test_at_equal_to_entry_time_passes(self):
+        feature = self.build(answer=_standing(at=T_ENTRY))
+        self.assertEqual(self.errs(feature), [])
+
+    def test_offsets_compare_as_instants(self):
+        feature = self.build(answer=_standing(at="2026-12-02T11:00:00+02:00"))
+        self.assertEqual(self.errs(feature), [])
+
+    def test_reason_text_need_not_equal_standing_text(self):
+        feature = self.build()
+        self.assertNotEqual("operator reason", _standing()["text"])
+        self.assertEqual(self.errs(feature), [])
+
+    def test_last_outcome_before_entry_is_the_one_that_counts(self):
+        feature = self.build(events=[
+            _outcome("2026-12-02T08:00:00+00:00", "failed", "tests"),
+            _outcome("2026-12-02T09:00:00+00:00", "could_not_run", "sandbox"),
+            _outcome("2026-12-02T11:00:00+00:00", "failed", "tests"),
+            _outcome("2026-12-02T09:30:00+00:00", "failed", "tests", wu_id="INIT-2026-0001/F01/T09"),
+        ])
+        self.assertEqual(self.errs(feature), [])
+
+
+class StandingFailTest(_StandingBase):
+    def test_scope_missing(self):
+        self.assertOneError(self.build(answer=_standing(scope=["other"])),
+                            "re-arm-non-code-failure", STANDING)
+
+    def test_scope_absent(self):
+        answer = _standing()
+        del answer["scope"]
+        self.assertOneError(self.build(answer=answer), "re-arm-non-code-failure")
+
+    def test_at_after_entry(self):
+        self.assertOneError(self.build(answer=_standing(at="2026-12-02T10:00:01+00:00")),
+                            "after", STANDING)
+
+    def test_revoked_before_entry(self):
+        feature = self.build(answer=_standing(
+            revoked=True, revoked_at="2026-12-02T09:59:59+00:00"))
+        self.assertOneError(feature, "revoked", STANDING)
+
+    def test_revoked_without_a_date(self):
+        self.assertOneError(self.build(answer=_standing(revoked=True)), "revoked")
+
+    def test_prior_attempt_failed_tests(self):
+        feature = self.build(events=[_outcome("2026-12-02T09:00:00+00:00", "failed", "tests")])
+        self.assertOneError(feature, "could_not_run")
+
+    def test_prior_attempt_null_class(self):
+        feature = self.build(events=[
+            _outcome("2026-12-02T09:00:00+00:00", "could_not_run", None)])
+        self.assertOneError(feature, "failure_class")
+
+    def test_no_prior_attempt(self):
+        self.assertOneError(self.build(events=[]), "attempt_outcome")
+
+    def test_only_later_or_foreign_attempts(self):
+        feature = self.build(events=[
+            _outcome("2026-12-02T11:00:00+00:00", "could_not_run", "sandbox"),
+            _outcome("2026-12-02T09:00:00+00:00", "could_not_run", "sandbox",
+                     wu_id="INIT-2026-0001/F01/T09")])
+        self.assertOneError(feature, "attempt_outcome")
+
+    def test_events_file_missing(self):
+        feature = self.build()
+        (feature / "events.jsonl").unlink()
+        self.assertOneError(feature, "attempt_outcome")
+
+    def test_command_empty(self):
+        evidence = _GOOD_EVIDENCE.replace('"gh auth status"', '""')
+        self.assertOneError(self.build(evidence=evidence), "failure_evidence", "command")
+
+    def test_output_missing(self):
+        evidence = ('    failure_evidence:\n      gate: tests\n'
+                    '      command: "gh auth status"\n')
+        self.assertOneError(self.build(evidence=evidence), "failure_evidence", "output")
+
+    def test_no_failure_evidence(self):
+        errs = self.errs(self.build(evidence=""))
+        self.assertEqual(len(errs), 2, errs)  # command and output, each named
+        self.assertTrue(all("failure_evidence" in e for e in errs))
+
+    def test_does_not_resolve(self):
+        feature = self.build()
+        self.answers.write_text("{}")
+        self.assertOneError(feature, "does not resolve", STANDING)
+
+    def test_failures_are_reported_together(self):
+        feature = self.build(answer=_standing(scope=[]), evidence="", events=[])
+        # scope, no prior attempt, and failure_evidence.command + .output
+        self.assertEqual(len(self.errs(feature)), 4)
+
+    def test_evidence_checked_even_when_orchestrator_unreachable(self):
+        feature = self.build(evidence="")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("SPECFUSE_ORCH_STATE")
+            with contextlib.redirect_stdout(io.StringIO()):
+                errs = [e for e in lint_plan.lint(feature) if "failure_evidence" in e]
+        self.assertEqual(len(errs), 2, errs)
+
+
+class StandingPlacementTest(_FieldsBase):
+    def _standing_only_in(self, where: str) -> list[str]:
+        feature = self.build(None)
+        ref = STANDING
+        if where == "ack":
+            wu = feature / "WU-01-impl.md"
+            wu.write_text(wu.read_text().replace(
+                "  paths: [specfuse/loop/lint_plan.py]\n",
+                f"  paths: [specfuse/loop/lint_plan.py]\n  answer_ref: {ref}\n", 1))
+        elif where == "human":
+            wu = feature / "WU-02-human.md"
+            wu.write_text(wu.read_text().replace(
+                "---\n\n# human", f"answer_ref: {ref}\n---\n\n# human", 1))
+        else:
+            plan = feature / "PLAN.md"
+            plan.write_text(plan.read_text().replace(
+                "judge_disabled: true\n",
+                f"judge_disabled: true\njudge_disabled_answer_ref: {ref}\n", 1))
+        errs, _ = self.lint(feature)
+        return [e for e in errs if STANDING in e]
+
+    def test_in_judge_edit_acknowledged(self):
+        errs = self._standing_only_in("ack")
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("judge_edit_acknowledged.answer_ref", errs[0])
+        self.assertIn("re_arm_history", errs[0])
+
+    def test_in_human_unit(self):
+        errs = self._standing_only_in("human")
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("WU-02-human.md: answer_ref", errs[0])
+
+    def test_in_judge_disabled_answer_ref(self):
+        errs = self._standing_only_in("plan")
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("judge_disabled_answer_ref", errs[0])
+
+    def test_placement_error_with_state_unset(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("SPECFUSE_ORCH_STATE")
+            errs = self._standing_only_in("human")
+        self.assertEqual(len(errs), 1, errs)
+
+
 class PreviousScaffoldTest(unittest.TestCase):
     def test_previous_feature_lints_the_same_without_the_rule(self):
         repo = Path(__file__).resolve().parent.parent
