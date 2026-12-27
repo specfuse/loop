@@ -12,6 +12,7 @@ feature ID is `FEAT-YYYY-NNNN` (legacy) or `FEAT-<KEY>-YYYY-NNNN` where
 Standalone like `layout.py`: must not import the driver.
 
     python3 -m specfuse.loop.ids [--repo DIR] next [--year YYYY]
+    python3 -m specfuse.loop.ids [--repo DIR] confirm ID
     python3 -m specfuse.loop.ids [--repo DIR] migrate --planned-only [--apply]
     python3 -m specfuse.loop.ids [--repo DIR] migrate --all [--apply] [--include-prose [PATH ...]]
         [--exclude-id ID ...]
@@ -22,6 +23,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import fnmatch
+import json
 import re
 import subprocess
 import sys
@@ -96,6 +98,139 @@ def next_id(repo_root, year: Optional[int] = None) -> str:
         default=0,
     )
     return str(FeatureId(layout.load(root).ids.key, year, highest + 1))
+
+
+@dataclass(frozen=True)
+class Claim:
+    source: str  # "this tree" | "worktree" | "origin/main" | "github"
+    detail: str  # worktree path, or the issue/PR reference
+
+    def __str__(self) -> str:
+        return f"{self.source}: {self.detail}"
+
+
+@dataclass
+class Confirmation:
+    feature_id: str
+    claims: list
+    warnings: list
+
+    @property
+    def free(self) -> bool:
+        return not self.claims
+
+
+def _default_runner(argv, cwd=None):
+    return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+
+
+def _run(runner, argv, cwd, warn, what):
+    """Run argv through the injected runner; None (plus a warning) on any failure."""
+    try:
+        proc = runner(argv, cwd=cwd)
+    except (OSError, subprocess.SubprocessError) as exc:
+        warn(f"{what}: {exc}")
+        return None
+    if proc.returncode != 0:
+        detail = (proc.stderr or "").strip().splitlines()
+        warn(f"{what}: exit {proc.returncode}" + (f" ({detail[-1]})" if detail else ""))
+        return None
+    return proc.stdout or ""
+
+
+def _tree_claims(root: Path, feature_id: str) -> bool:
+    """True when the tree at `root` holds `feature_id` (rows, plans or folder names)."""
+    if any(f is not None and str(f) == feature_id for f in _existing_ids(root)):
+        return True
+    features = root / ".specfuse" / "features"
+    if features.is_dir():
+        for d in features.iterdir():
+            parsed = parse(d.name)
+            if d.is_dir() and parsed is not None and str(parsed) == feature_id:
+                return True
+    return False
+
+
+def _worktree_paths(text: str):
+    return [line[len("worktree "):] for line in text.splitlines() if line.startswith("worktree ")]
+
+
+def _github_repo(url: str) -> Optional[str]:
+    m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url.strip())
+    return m.group(1) if m else None
+
+
+def confirm_free(repo_root, feature_id, git=None, gh=None, err=None) -> Confirmation:
+    """Re-check `feature_id` against every place a concurrent draft could claim it.
+
+    Sources: this tree, sibling worktrees of the same repository (read-only
+    `git worktree list --porcelain`), the fetched `origin/main` roadmap, and
+    GitHub issues/PRs. `git` and `gh` are runners `(argv, cwd=None) ->
+    CompletedProcess`; tests inject them. A fetch/gh failure degrades to a
+    warning on `err` and never makes the ID taken.
+    """
+    root = Path(repo_root).resolve()
+    feature_id = str(feature_id)
+    git = git or _default_runner
+    gh = gh or _default_runner
+    err = err if err is not None else sys.stderr
+    warnings: list = []
+
+    def warn(msg):
+        warnings.append(msg)
+        print(f"ids confirm: warning: {msg}", file=err)
+
+    claims: list = []
+    if _tree_claims(root, feature_id):
+        claims.append(Claim("this tree", str(root)))
+
+    listing = _run(git, ["git", "worktree", "list", "--porcelain"], root, warn, "git worktree list")
+    for path in _worktree_paths(listing or ""):
+        other = Path(path)
+        try:
+            if other.resolve() == root:
+                continue
+        except OSError:
+            continue
+        if other.is_dir() and _tree_claims(other, feature_id):
+            claims.append(Claim("worktree", path))
+
+    if _run(git, ["git", "fetch", "origin", "main"], root, warn, "git fetch origin main") is not None:
+        shown = _run(
+            git, ["git", "show", "origin/main:.specfuse/roadmap.md"], root, warn,
+            "git show origin/main roadmap",
+        )
+        for line in (shown or "").splitlines():
+            m = _ROW_ID_RE.match(line)
+            if m and m.group(1) == feature_id:
+                claims.append(Claim("origin/main", ".specfuse/roadmap.md"))
+                break
+
+    remote = _run(git, ["git", "remote", "get-url", "origin"], root, warn, "git remote get-url origin")
+    repo = _github_repo(remote) if remote else None
+    if remote is not None and repo is None:
+        warn(f"cannot derive a GitHub repo from remote {remote.strip()!r}")
+    mention = re.compile(re.escape(feature_id) + _ID_BOUNDARY)
+    if repo:
+        for kind, label in (("issues", "issue"), ("prs", "PR")):
+            out = _run(
+                gh,
+                ["gh", "search", kind, "--repo", repo, feature_id, "--json", "number,title,body"],
+                root, warn, f"gh search {kind}",
+            )
+            if out is None:
+                continue
+            try:
+                items = json.loads(out or "[]")
+            except ValueError:
+                warn(f"gh search {kind}: unparseable output")
+                continue
+            for item in items:
+                text = f"{item.get('title') or ''}\n{item.get('body') or ''}"
+                if mention.search(text):
+                    claims.append(Claim("github", f"{label} #{item.get('number')}"))
+
+    return Confirmation(feature_id, claims, warnings)
 
 
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -814,7 +949,7 @@ def rehearse(repo_root, run_migration, command=None, out=None) -> int:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def main(argv=None) -> int:
+def main(argv=None, git=None, gh=None) -> int:
     parser = argparse.ArgumentParser(
         prog="specfuse.loop.ids", description="Allocate and parse feature IDs."
     )
@@ -822,6 +957,8 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     nextp = sub.add_parser("next", help="print the next free feature ID")
     nextp.add_argument("--year", type=int, default=None)
+    confp = sub.add_parser("confirm", help="exit 1 if the feature ID is claimed anywhere; 0 if free")
+    confp.add_argument("feature_id")
     sub.add_parser("validate", help="lint the tree with its own linters; print ERROR lines")
     mig = sub.add_parser("migrate", help="re-key folderless planned roadmap rows")
     which = mig.add_mutually_exclusive_group(required=True)
@@ -848,6 +985,14 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.command == "next":
         print(next_id(args.repo, args.year))
+    elif args.command == "confirm":
+        if not FEATURE_ID_RE.match(args.feature_id):
+            print(f"ids confirm: invalid feature ID: {args.feature_id!r}", file=sys.stderr)
+            return 2
+        result = confirm_free(args.repo, args.feature_id, git=git, gh=gh)
+        for claim in result.claims:
+            print(f"{args.feature_id} taken: {claim}")
+        return 0 if result.free else 1
     elif args.command == "validate":
         errors = _validate_tree_here(Path(args.repo))
         for e in errors:

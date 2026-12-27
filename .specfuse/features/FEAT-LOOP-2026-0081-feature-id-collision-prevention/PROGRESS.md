@@ -1,0 +1,4 @@
+- **FEAT-LOOP-2026-0081/T01**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0081/T02**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0081/G1-CLOSE**: Closed FEAT-LOOP-2026-0081 with a retrospective, mutation probes, criteria state, follow-ups, learnings and two changelog fragments; specfuse lint --closing exits 0.
+  - note: Judge should read follow-up 1 first: an unreadable PLAN.md or features folder gives no finding, and the only "unreadable" test passes on the pre-existing roadmap.md early return, so it does not reach the new check.
