@@ -4,3 +4,5 @@
   - note: Warnings and the note are printed to stdout, not returned in the error list, so lint() still returns no error for a missing reference. `standing` references are skipped with a `# T03` marker where `lint_answer_refs` branches on them. The fixture puts `judge_edit_acknowledged` on an implementation unit so one folder holds all four fields; lint_plan reports that placement as an unrelated error, so the tests filter it out.
 - **FEAT-LOOP-2026-0268/T03**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0268/T04**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0268/G1-CLOSE**: Closed FEAT-LOOP-2026-0268. RETROSPECTIVE.md maps each clause to its test class, FOLLOW-UPS.md records five proof gaps, three changelog fragments cite
+  - note: Verdict `met` is advisory; the judge settles it. Five proof gaps are in FOLLOW-UPS.md (pattern bounds, byte-for-byte, field selection, standing-reference boundaries, skill copy sentence). Resolution against a real orchestrator is still open, per the PLAN.md post-merge checklist.
