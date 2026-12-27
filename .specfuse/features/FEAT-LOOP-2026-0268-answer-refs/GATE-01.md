@@ -1,0 +1,81 @@
+---
+gate: 1
+status: open
+feature_oracle: "python3 -m unittest tests.test_answer_refs -v -b"
+cost_budget_usd: 34.00
+---
+
+# Gate 1 — human-only fields name the recorded answer, and the lint checks it
+
+## Definition of done
+
+Every clause has a test class in `tests/test_answer_refs.py` (clause 5: the modules named there).
+The tests run `specfuse.loop.lint_plan.lint()` on fixture features. They resolve references through
+a fake `specfuse` executable put first on `PATH`. The fake reads its answers from a JSON file the
+test writes and exits 2 for an unknown reference. No test needs a real orchestrator.
+
+1. **Scope.** The rule runs only when PLAN.md `feature_id` starts with `INIT-`. A `FEAT-…` feature
+   with human-only fields and no `answer_ref` produces no new warning or error. A previous-scaffold
+   feature, one with none of the new keys, lints exactly as before.
+2. **The four fields.** On an orchestrated feature, each of these with text and no `answer_ref`
+   gives one `WARN:` line naming the file and the field:
+   - `re_arm_history[].reason`;
+   - `judge_edit_acknowledged.reason`;
+   - a `type: human` unit's `evidence`;
+   - PLAN.md `judge_disabled_reason` when `judge_disabled: true`.
+
+   With a `needs_human` reference whose `answer.text` equals the field byte for byte, the field
+   passes. Each of these is an error naming the file, the field and the reference:
+   - one changed character;
+   - a reference that does not match the pattern;
+   - a reference the command reports as unknown (exit 2).
+3. **Unreachable orchestrator.** With `SPECFUSE_ORCH_STATE` unset, with no `specfuse` on `PATH`,
+   or with the command failing with any exit other than 0 or 2, the resolution checks are skipped.
+   One note line says why, and the lint does not fail because of it. A malformed reference is
+   still an error.
+4. **Standing references.** A `standing` reference in `re_arm_history[].answer_ref` passes only
+   when all of these hold, taking T as the entry's `timestamp`:
+   - its `scope` holds `re-arm-non-code-failure`;
+   - `at <= T`;
+   - it is not revoked, or `revoked_at > T`;
+   - the unit's last `attempt_outcome` in `events.jsonl` before T is `could_not_run` with
+     `failure_class` `sandbox` or `environment`;
+   - `failure_evidence.command` and `failure_evidence.output` are non-empty.
+
+   Breaking any one condition is an error that names it. A standing reference in any other
+   human-only field is an error.
+5. **Re-arm evidence and docs.** The `unblock-wu` skill (both copies) tells the re-arming session
+   to copy `gate`, `command` and `output` from the unit's last `could_not_run` event into
+   `failure_evidence`, and to record an `answer_ref` when the reply came from the orchestrator.
+   `docs/methodology.md` (and its packaged copy) documents:
+   - the four fields and `answer_ref`;
+   - `judge_disabled_reason`;
+   - `failure_evidence`;
+   - the reference pattern;
+   - the standing-reference conditions;
+   - `SPECFUSE_ORCH_STATE`.
+
+   A docs test pins these. `tests/test_judge_path_registry.py` passes with the new module
+   classified.
+
+**How a mutation probe counts.** A substitution that breaks clause wording with no test failing,
+where the unmodified code does behave as the clause says, is a proof gap. The close records it in
+`FOLLOW-UPS.md` as a follow-up, and on its own it does not make the verdict `not_met`. The verdict
+is still `not_met` for any of these:
+- a probe or reading that shows the unmodified code contradicting a clause;
+- a clause with no test class asserting it;
+- a skipped test.
+
+## Arming discipline (see `.specfuse/rules/planning-discipline.md`)
+
+- **Runtime probe for a default/severity flip (§4).** No existing feature changes result: the rule
+  is new, warning-only for a missing reference, and limited to `INIT-` features. This repo has no
+  `INIT-` feature (clause 1).
+- **Flag-scope table (§3).** `SPECFUSE_ORCH_STATE`: read by `answer_refs` only.
+  `judge_disabled_reason` and `judge_disabled_answer_ref`: read by the lint only. The driver's
+  `judge_disabled` behaviour is unchanged.
+- **Escalation-predicate satisfiability (§2).** n/a (PLAN.md).
+
+## Reflection notes
+
+<written by the human at review time>
