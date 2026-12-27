@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0268/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 6.00
 effort: high
 produces:
@@ -10,6 +10,12 @@ produces:
   - tests/test_answer_refs.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-27T02:47:19.844961+00:00
+duration_seconds: 86.229
+cost_usd: 0.391517
+input_tokens: 32
+output_tokens: 10853
 ---
 
 # T02 — every human-only field, the missing-reference warning, and the unreachable orchestrator

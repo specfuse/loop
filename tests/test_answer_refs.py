@@ -11,6 +11,8 @@ variable and exits 2 for an unknown reference. No real orchestrator is needed.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import stat
@@ -177,6 +179,147 @@ class NeedsHumanTest(_Base):
         errs = self.ref_errors(feature)
         self.assertEqual(len(errs), 1, errs)
         self.assertIn("re_arm_history[0].answer_ref", errs[0])
+
+
+def _rewrite(path: Path, fn) -> None:
+    path.write_text(fn(path.read_text()))
+
+
+class _FieldsBase(_Base):
+    """Feature with all four human-only fields, each with text; `ref` goes in all."""
+
+    def build(self, ref: str | None, text: str = TEXT, fid: str = "INIT-2026-0001/F01") -> Path:
+        feature = self.feature(fid, text, ref or "")
+        refline = f"answer_ref: {ref}\n" if ref else ""
+        plan = feature / "PLAN.md"
+        _rewrite(plan, lambda t: t.replace(
+            "status: active\n",
+            "status: active\njudge_disabled: true\n"
+            f"judge_disabled_reason: {json.dumps(text)}\n"
+            + (f"judge_disabled_answer_ref: {ref}\n" if ref else ""), 1))
+        wu = feature / "WU-01-impl.md"
+        wu.write_text(wu.read_text().replace(
+            "re_arm_count: 1\n",
+            "re_arm_count: 1\njudge_edit_acknowledged:\n"
+            "  paths: [specfuse/loop/lint_plan.py]\n"
+            f"  reason: {json.dumps(text)}\n"
+            + (f"  answer_ref: {ref}\n" if ref else ""), 1)
+            .replace("    answer_ref: \n", ""))
+        (feature / "WU-02-human.md").write_text(
+            "---\n"
+            f"id: {fid}/T02\n"
+            "type: human\n"
+            "status: done\n"
+            f"evidence: {json.dumps(text)}\n"
+            f"{refline}"
+            "---\n\n# human\n"
+        )
+        return feature
+
+    def lint(self, feature: Path) -> tuple[list[str], list[str]]:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            errs = lint_plan.lint(feature)
+        out = [ln for ln in buf.getvalue().splitlines()
+               if ln.startswith(("WARN:", "NOTE:")) and "answer" in ln.lower()
+               or ln.startswith("NOTE:")]
+        # The fixture puts the acknowledgement on an implementation unit so one
+        # folder holds all four fields; the unrelated placement error is dropped.
+        errs = [e for e in errs if "only a `close` unit" not in e]
+        return [e for e in errs if "answer_ref" in e or "re_arm_history" in e
+                or "judge_" in e or "evidence" in e or "byte-equal" in e], out
+
+
+FIELDS = ["re_arm_history[0].reason", "judge_edit_acknowledged.reason", "evidence",
+          "judge_disabled_reason"]
+
+
+class FieldsTest(_FieldsBase):
+    def test_missing_reference_warns_once_per_field(self):
+        errs, out = self.lint(self.build(None))
+        self.assertEqual([e for e in errs if "answer_ref" in e], [])
+        warns = [ln for ln in out if ln.startswith("WARN:")]
+        for field in FIELDS:
+            hits = [w for w in warns if field in w]
+            self.assertEqual(len(hits), 1, (field, warns))
+        self.assertIn("WU-01-impl.md", [w for w in warns if FIELDS[0] in w][0])
+        self.assertIn("WU-02-human.md", [w for w in warns if "evidence" in w][0])
+        self.assertIn("PLAN.md", [w for w in warns if "judge_disabled" in w][0])
+
+    def test_matching_reference_passes_every_field(self):
+        errs, out = self.lint(self.build(REF))
+        self.assertEqual(errs, [])
+        self.assertEqual([ln for ln in out if ln.startswith("WARN:")], [])
+
+    def test_one_changed_character_is_an_error_in_every_field(self):
+        errs, _ = self.lint(self.build(REF, text=TEXT.replace("gh", "gx")))
+        for field in FIELDS:
+            hits = [e for e in errs if field in e and REF in e]
+            self.assertEqual(len(hits), 1, (field, errs))
+
+    def test_standalone_feature_exempt(self):
+        errs, out = self.lint(self.build(None, fid="FEAT-2026-9999"))
+        self.assertEqual(errs, [])
+        self.assertEqual([ln for ln in out if ln.startswith("WARN:") and "answer_ref" in ln], [])
+
+
+class MalformedTest(_FieldsBase):
+    BAD = "INIT-2026-0001#needs_human/Bad Slug"
+
+    def test_malformed_is_an_error_in_every_field(self):
+        errs, _ = self.lint(self.build(json.dumps(self.BAD)))
+        for field in ("re_arm_history[0].answer_ref", "judge_edit_acknowledged.answer_ref",
+                      "WU-02-human.md: answer_ref", "judge_disabled_answer_ref"):
+            self.assertEqual(len([e for e in errs if field in e]), 1, (field, errs))
+
+    def test_malformed_is_an_error_with_state_unset(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("SPECFUSE_ORCH_STATE")
+            errs, _ = self.lint(self.build(json.dumps(self.BAD)))
+        self.assertEqual(len([e for e in errs if "does not match" in e]), 4, errs)
+
+
+class UnreachableTest(_FieldsBase):
+    def check(self):
+        errs, out = self.lint(self.build(REF))
+        self.assertEqual(errs, [])
+        notes = [ln for ln in out if ln.startswith("NOTE:")]
+        self.assertEqual(len(notes), 1, out)
+        return notes[0]
+
+    def test_state_unset(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("SPECFUSE_ORCH_STATE")
+            self.assertIn("SPECFUSE_ORCH_STATE", self.check())
+
+    def test_no_specfuse_on_path(self):
+        empty = self.root / "empty-bin"
+        empty.mkdir()
+        with mock.patch.dict(os.environ, {"PATH": str(empty)}):
+            self.assertIn("specfuse", self.check())
+
+    def test_command_fails_with_exit_one(self):
+        fake = self.root / "bin" / "specfuse"
+        fake.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(1)\n")
+        self.assertIn("exited 1", self.check())
+
+    def test_unknown_reference_is_still_an_error(self):
+        unknown = "INIT-2026-0001#needs_human/nope"
+        errs, _ = self.lint(self.build(unknown))
+        self.assertEqual(len([e for e in errs if "does not resolve" in e]), 4, errs)
+
+
+class PreviousScaffoldTest(unittest.TestCase):
+    def test_previous_feature_lints_the_same_without_the_rule(self):
+        repo = Path(__file__).resolve().parent.parent
+        folders = sorted((repo / ".specfuse" / "features").glob("FEAT-LOOP-2026-0267-*"))
+        if not folders:
+            self.skipTest("FEAT-LOOP-2026-0267 folder not in this checkout")
+        with contextlib.redirect_stdout(io.StringIO()):
+            with_rule = lint_plan.lint(folders[0])
+            with mock.patch("specfuse.loop.answer_refs.lint_answer_refs", return_value=[]):
+                without = lint_plan.lint(folders[0])
+        self.assertEqual(with_rule, without)
 
 
 if __name__ == "__main__":

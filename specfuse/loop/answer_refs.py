@@ -10,9 +10,13 @@ orchestrator's recorded answer. `lint_answer_refs` resolves the reference with
 `specfuse pm answer show --ref <ref> --json --state-root $SPECFUSE_ORCH_STATE`
 and compares the field text with `answer.text` byte for byte.
 
-T01 walking skeleton: only `re_arm_history[].reason` is checked, and only
-`needs_human` references. The other fields, the missing-reference warnings, the
-unreachable-orchestrator note and standing references are later units.
+All four human-only fields are checked (T02): `re_arm_history[].reason`,
+`judge_edit_acknowledged.reason`, a `type: human` unit's `evidence`, and PLAN.md
+`judge_disabled_reason`. A field with text and no reference prints one `WARN:`
+line. A malformed reference is an error. When the orchestrator cannot be asked
+(`SPECFUSE_ORCH_STATE` unset, no `specfuse` on PATH, or the command failing
+other than with exit 2) resolution is skipped with one `NOTE:` line. Standing
+references are a later unit.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -58,57 +63,118 @@ def resolve_answer(ref: str, state_root: str) -> dict | None:
     return json.loads(proc.stdout)
 
 
-def lint_answer_refs(feature_dir: Path) -> list[str]:
-    """Return errors for answer references in an orchestrated feature."""
+def _judge_disabled(plan_fm: dict) -> bool:
+    """Same truthiness as `loop._judge_disabled` (not imported: loop.py is heavy)."""
+    value = plan_fm.get("judge_disabled")
+    if isinstance(value, bool):
+        return value
+    return isinstance(value, str) and value.strip().lower() == "true"
+
+
+def _collect_fields(feature_dir: Path) -> list[tuple[str, str, object, object]]:
+    """(file name, field label, text, answer_ref) for every human-only field
+    present in the feature. `answer_ref` is the raw value, None when absent."""
     from .lint_plan import read_frontmatter  # deferred: see _is_orchestrated
 
-    errs: list[str] = []
-    if not _is_orchestrated(feature_dir):
-        return errs
-    state_root = os.environ.get(STATE_ENV)
-    if not state_root:
-        return errs  # T02: one note line for the skipped resolution checks
-
+    found: list[tuple[str, str, object, object]] = []
+    try:
+        pfm, _ = read_frontmatter(feature_dir / "PLAN.md")
+    except (OSError, _miniyaml.MiniYAMLError):
+        pfm = {}
+    if _judge_disabled(pfm):
+        found.append(("PLAN.md", "judge_disabled_reason",
+                      pfm.get("judge_disabled_reason"),
+                      pfm.get("judge_disabled_answer_ref")))
     for wfile in sorted(feature_dir.glob("WU-*.md")):
         try:
             wfm, _ = read_frontmatter(wfile)
         except (OSError, _miniyaml.MiniYAMLError):
             continue
         history = wfm.get("re_arm_history")
-        if not isinstance(history, list):
+        if isinstance(history, list):
+            for i, entry in enumerate(history):
+                if isinstance(entry, dict):
+                    found.append((wfile.name, f"re_arm_history[{i}].reason",
+                                  entry.get("reason"), entry.get("answer_ref")))
+        ack = wfm.get("judge_edit_acknowledged")
+        if isinstance(ack, dict):
+            found.append((wfile.name, "judge_edit_acknowledged.reason",
+                          ack.get("reason"), ack.get("answer_ref")))
+        if wfm.get("type") == "human" and "evidence" in wfm:
+            found.append((wfile.name, "evidence",
+                          wfm.get("evidence"), wfm.get("answer_ref")))
+    return found
+
+
+def _ref_field(field: str) -> str:
+    """The label of the reference that sits next to `field`."""
+    if field == "judge_disabled_reason":
+        return "judge_disabled_answer_ref"
+    if field == "evidence":
+        return "answer_ref"
+    return field.rsplit(".", 1)[0] + ".answer_ref" if "." in field else "answer_ref"
+
+
+def lint_answer_refs(feature_dir: Path) -> list[str]:
+    """Return errors for answer references in an orchestrated feature.
+
+    Warnings and the skipped-resolution note are printed, not returned."""
+    errs: list[str] = []
+    if not _is_orchestrated(feature_dir):
+        return errs
+    state_root = os.environ.get(STATE_ENV)
+    skip_cause: str | None = None
+    if not state_root:
+        skip_cause = f"{STATE_ENV} is not set"
+    elif shutil.which("specfuse") is None:
+        skip_cause = "no `specfuse` command on PATH"
+    noted = False
+
+    def note(cause: str) -> None:
+        nonlocal noted
+        if not noted:
+            noted = True
+            print(f"NOTE: answer-reference resolution skipped: {cause}; "
+                  f"the pattern checks still ran")
+
+    for fname, field, text, ref in _collect_fields(feature_dir):
+        ref_field = _ref_field(field)
+        where = f"{fname}: {ref_field}"
+        if ref is None or ref == "":
+            if isinstance(text, str) and text.strip():
+                print(f"WARN: {fname}: {field} holds a person's words but has "
+                      f"no {ref_field}; name the orchestrator's recorded answer "
+                      f"it came from")
             continue
-        for i, entry in enumerate(history):
-            if not isinstance(entry, dict):
-                continue
-            ref = entry.get("answer_ref")
-            if not isinstance(ref, str) or not ref:
-                continue  # T02: missing-reference warning
-            field = f"re_arm_history[{i}].answer_ref"
-            where = f"{wfile.name}: {field}"
-            if not ANSWER_REF_RE.match(ref):
-                errs.append(
-                    f"ERROR: {where} {ref!r} does not match the answer-reference "
-                    f"pattern INIT-YYYY-NNNN#(needs_human|standing)/<slug>"
-                )
-                continue
-            if ANSWER_REF_RE.match(ref).group(2) != "needs_human":
-                continue  # T03: standing references
-            try:
-                payload = resolve_answer(ref, state_root)
-            except (OSError, ValueError):
-                continue  # T02: unreachable orchestrator, one note line
-            if payload is None:
-                errs.append(
-                    f"ERROR: {where} {ref!r} does not resolve: the orchestrator "
-                    f"has no recorded answer under that reference"
-                )
-                continue
-            text = (payload.get("answer") or {}).get("text")
-            reason = entry.get("reason")
-            if reason != text:
-                errs.append(
-                    f"ERROR: {wfile.name}: re_arm_history[{i}].reason is not "
-                    f"byte-equal to the answer recorded under {field} {ref!r}; "
-                    f"a human-only field must hold the person's own words"
-                )
+        if not isinstance(ref, str) or not ANSWER_REF_RE.match(ref):
+            errs.append(
+                f"ERROR: {where} {ref!r} does not match the answer-reference "
+                f"pattern INIT-YYYY-NNNN#(needs_human|standing)/<slug>"
+            )
+            continue
+        if ANSWER_REF_RE.match(ref).group(2) != "needs_human":
+            continue  # T03: standing references
+        if skip_cause is not None:
+            note(skip_cause)
+            continue
+        try:
+            payload = resolve_answer(ref, state_root)
+        except (OSError, ValueError) as exc:
+            skip_cause = f"asking the orchestrator failed ({exc})"
+            note(skip_cause)
+            continue
+        if payload is None:
+            errs.append(
+                f"ERROR: {where} {ref!r} does not resolve: the orchestrator "
+                f"has no recorded answer under that reference"
+            )
+            continue
+        answer = payload.get("answer") if isinstance(payload, dict) else None
+        answer_text = answer.get("text") if isinstance(answer, dict) else None
+        if text != answer_text:
+            errs.append(
+                f"ERROR: {fname}: {field} is not byte-equal to the answer "
+                f"recorded under {ref_field} {ref!r}; a human-only field must "
+                f"hold the person's own words"
+            )
     return errs
