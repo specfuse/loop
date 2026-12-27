@@ -10,6 +10,8 @@ the verdict `not_met`; each is recorded so a test or a check can close it.
 
 ### A malformed `environment_markers` entry is reported late, as an uncaught `ValueError` (clause 5)
 
+**Tracked as #3886.**
+
 **Criterion (verbatim).** "The verification-config validation reports an `environment_markers`
 entry with no `pattern`, a pattern that does not compile, or a `class` other than `sandbox` or
 `environment`."
@@ -30,6 +32,8 @@ after it), and a check that reads `defaults.environment_markers` without needing
 
 ### Project markers are not tested on the broad-run path (clauses 4 and 5)
 
+**Tracked as #3887.**
+
 **Criterion (verbatim).** "Project markers from `defaults.environment_markers` are applied with
 their declared class." and "A failing broad run whose failing gate matches a marker halts with
 reason `could_not_run` and the same brief."
@@ -45,6 +49,8 @@ passing (`tests.test_could_not_run`, `tests.test_could_not_run_docs`,
 declared project marker matches, asserting reason `could_not_run` and the declared class.
 
 ### `tests/test_could_not_run.py` runs 14 of its 18 tests as a script (proof surface)
+
+**Tracked as #3888.**
 
 **Criterion (verbatim).** "Every clause has a test class in `tests/test_could_not_run.py` (or, for
 clause 5, the modules named there) that drives `loop.run()` against a fixture feature".
