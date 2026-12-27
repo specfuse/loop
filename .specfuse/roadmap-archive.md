@@ -43,6 +43,30 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0081"></a>
+## FEAT-LOOP-2026-0081 — Feature-ID collision prevention
+
+**Why.** Two features were drafted three minutes apart in different worktrees of the same repo and both took `FEAT-2026-0093`. One merged; the other was renumbered *after its gate had closed* — folder, `PLAN.md` frontmatter, every WU `id`, retrospective, staged lessons, criteria file, generated docs, two roadmap rows, the archive anchor, the branch, and a closed-and-reopened PR, by hand, where getting it wrong is silent. The next-ID scan is a point-in-time read and cannot close that window: the colliding PR was created *after* the draft ran, so no query shape would have caught it. #1644 investigated the scan's GitHub query and found it sound (`FEAT-<YYYY>-` matches; the reported zero-result prefix is a query the skill never issues), and the contamination defect it surfaced instead was fixed separately as #1872 — leaving the race itself, and the cost of recovering from it, unaddressed. Filing this feature is what #1644 was closed in favour of. The ambiguity is live, not historical: picking this very ID required an operator ruling on `FEAT-2026-0098`, which appears only in merged PR #1843's title with no roadmap row and no folder, its work having actually landed as `FEAT-LOOP-2026-0078`.
+
+**Goal.** Make an ID collision cheap to prevent and cheap to recover from, along three independent lines, each shippable alone: narrow the race window by re-running the next-ID scan immediately before `/draft-feature` writes the feature folder, rather than only at step 1; catch a collision at the next lint rather than at merge, by making a `feature_id` claimed by a *different* slug anywhere in `roadmap.md` an error — which also resolves the title-only-claim ambiguity above mechanically; and make renumbering a command (`specfuse renumber <old> <new>`) instead of a careful manual sweep. **`events.jsonl` and `PLAN.baseline.json` must keep the old ID** under any renumbering: they are the driver's record of what actually ran, and the run really did execute under the old correlation ID. Rewriting a log to match a later rename falsifies history to tidy a name; the retrospective should carry a note so a future reader correlating events knows what to expect.
+
+**Benefits.** The expensive moment moves from merge — where the ID is already embedded in a dozen files across a closed gate — to lint, or is avoided entirely. Renumbering stops being a silent-failure operation performed by hand under time pressure. And the rule about which files keep the old ID is written down once, rather than being rediscovered by whoever pays for the next collision.
+
+**Shape — drafted, two gates.** Gate 1 is prevention: the four-source next-ID scan extracted from skill prose into a tested function (it exists only as markdown today, so every caller re-derives it), a new ERROR in `lint_roadmap.py` when one `feature_id` is claimed by two different slugs across `roadmap.md`, `roadmap-archive.md`, folder names, or `PLAN.md` frontmatter, and `/draft-feature` calling the scan a second time immediately before it writes the folder. Gate 2 is recovery — the renumbering command — and is deliberately left for gate 1's `plan-next` to draft, because the list of ID-bearing surfaces the sweep must rewrite is an *output* of gate 1's collision check rather than something to guess in advance.
+
+**Correction to the "Why" above, found while drafting.** The claim that the lint check "also resolves the title-only-claim ambiguity mechanically" does not hold. The `FEAT-2026-0098` case cited exists only in merged PR #1843's title, with no roadmap row and no folder, and no in-tree check reaches it — that case belongs to the scan, which reads GitHub, not to the linter. Recorded rather than inherited, per `[FEAT-LOOP-2026-0034/G1-CLOSE/re-verify-the-producer-not-the-audit]`.
+
+**Scope boundary — recorded decisions, deliberately not built.** `specfuse renumber` as an umbrella subcommand: `DELEGATED_COMMANDS` is a hardcoded dict in the umbrella package, so this repo ships `specfuse-renumber` as a flat console script that works standalone, and the one-line delegation entry is a cross-repo follow-up. GitHub as a source for the *lint* check, since a network call inside a `code`-set gate makes the gate flaky and FEAT-LOOP-2026-0034's lesson is that a gate red for dismissible reasons gets ignored. And repairing existing violations — a draft-time probe found none: 78 roadmap rows with no duplicate ID, 68 IDs across all four sources with zero slug disagreement, so the ERROR is armable with no cleanup work unit.
+
+**Re-scope (2026-12-27, operator decision).** The next-ID scan shipped as `ids next` (FEAT-2026-0247, FEAT-LOOP-2026-0248) and `ids migrate --all` already rewrites IDs repo-wide, so the renumbering gate and the scan-extraction unit are dropped. One gate remains: the ID/slug binding ERROR in `lint_roadmap.py`, and `ids confirm`, which `/draft-feature` runs immediately before writing the folder and which also reads sibling worktrees and the fetched `origin/main`.
+
+**Status: done.** Carried forward from #1644, which was closed as not-reproducing on its own headline claim; this row preserves the follow-up work that report identified and its author explicitly deferred.
+
+**Post-merge checklist.**
+
+- Draft a feature in a second worktree while a first worktree holds an uncommitted folder with the
+  proposed ID. `/draft-feature` stops at step 6 and names the other worktree.
+
 <a id="feat-loop-2026-0268"></a>
 ## FEAT-LOOP-2026-0268 — Trace human-only loop fields to the orchestrator's recorded answer
 

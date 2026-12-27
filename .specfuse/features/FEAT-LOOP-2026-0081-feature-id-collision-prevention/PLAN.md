@@ -5,7 +5,7 @@ slug: feature-id-collision-prevention
 branch: feat/FEAT-LOOP-2026-0081-feature-id-collision-prevention
 roadmap_goal: A feature ID claimed by two different slugs fails the next roadmap lint, and `/draft-feature` re-checks that its ID is still free, in sibling worktrees, on the fetched main and on GitHub, immediately before it writes the folder.
 autonomy_default: auto
-status: active
+status: done
 planned_cost_usd: 15.00
 ---
 
