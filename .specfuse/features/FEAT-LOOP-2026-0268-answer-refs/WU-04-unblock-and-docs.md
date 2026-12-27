@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0268/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.00
 effort: medium
 produces:
@@ -13,6 +13,12 @@ produces:
   - tests/test_answer_refs_docs.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-27T02:50:41.791079+00:00
+duration_seconds: 39.72
+cost_usd: 0.194417
+input_tokens: 10
+output_tokens: 3211
 ---
 
 # T04 — `unblock-wu` records the evidence and the reference; the contract is documented

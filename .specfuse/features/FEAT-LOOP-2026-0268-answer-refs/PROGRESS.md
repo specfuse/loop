@@ -3,3 +3,4 @@
 - **FEAT-LOOP-2026-0268/T02**: answer_refs.py now checks all four human-only fields, prints a WARN line for text with no reference, rejects malformed references, and skips resolution with one NOTE when the orchestrator is unreachable.
   - note: Warnings and the note are printed to stdout, not returned in the error list, so lint() still returns no error for a missing reference. `standing` references are skipped with a `# T03` marker where `lint_answer_refs` branches on them. The fixture puts `judge_edit_acknowledged` on an implementation unit so one folder holds all four fields; lint_plan reports that placement as an unrelated error, so the tests filter it out.
 - **FEAT-LOOP-2026-0268/T03**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0268/T04**: attempt 1 outcome=passed

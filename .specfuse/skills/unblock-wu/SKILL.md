@@ -179,7 +179,21 @@ of the prompt. `r` stays the default.
        prior_cost_usd: <float — the WU's pre-re-arm `cost_usd`, default 0.0 when absent>
        prior_duration_seconds: <float — the WU's pre-re-arm `duration_seconds`, default 0.0>
        reason: "<operator's one-line rationale, trimmed>"
+       answer_ref: "<optional — INIT-YYYY-NNNN#(needs_human|standing)/<slug>>"
+       failure_evidence:   # only when the unit's last attempt_outcome is could_not_run
+         gate: "<gate from that event>"
+         command: "<command from that event>"
+         output: "<output from that event>"
      ```
+
+     `answer_ref` is optional: write it only when the operator names the
+     orchestrator reference their reply came from (an `INIT-` feature).
+     `failure_evidence` is copied, not authored: when the unit's last
+     `attempt_outcome` event in `events.jsonl` is `could_not_run`, copy that
+     event's `gate`, `command` and `output` as single-line double-quoted
+     strings (newlines escaped). Omit it otherwise. Neither field changes the
+     rule on `reason`: it stays the operator's own words, never drafted by
+     this skill.
 
   **Spinning-escalated WU (#200).** If the WU's frontmatter carries
   `escalation_reason: spinning_signature_repeat`, the driver will REFUSE

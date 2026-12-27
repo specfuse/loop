@@ -418,6 +418,28 @@ inconvenient; a criterion a judge cannot evaluate from evidence is usually a
 criterion that needs rewriting, a `type: human` WU, or a post-merge checklist
 line.
 
+**Answer references on human-only fields (FEAT-LOOP-2026-0268).** Four fields
+must hold a person's own words: `re_arm_history[].reason`,
+`judge_edit_acknowledged.reason`, a `type: human` unit's `evidence`, and
+PLAN.md `judge_disabled_reason`. In an orchestrated feature each can carry a
+sibling `answer_ref` naming the orchestrator's recorded answer
+(`judge_disabled_reason` uses `judge_disabled_answer_ref`). The reference
+matches `INIT-YYYY-NNNN#(needs_human|standing)/<slug>`. The lint resolves it
+with `specfuse pm answer show` against `SPECFUSE_ORCH_STATE` and requires the
+field text to equal `answer.text` byte for byte; with `SPECFUSE_ORCH_STATE`
+unset or no `specfuse` on PATH it prints a `NOTE:` and checks the pattern
+only. A field with text and no reference prints a `WARN:`. The rule applies to
+`INIT-` features only; any other feature is untouched.
+
+A `standing` reference is accepted only in `re_arm_history[].answer_ref`, and
+only when: the authorization covers `re-arm-non-code-failure`; it was recorded
+at or before the entry's `timestamp` and not revoked before it; the unit's
+last `attempt_outcome` before the entry is `could_not_run` with
+`failure_class` `sandbox` or `environment`; and the entry's `failure_evidence`
+(`gate`, `command`, `output`, copied by `/unblock-wu` from that
+`could_not_run` event) has a non-empty `command` and `output`. Its text is not
+compared with the field.
+
 **Unfinished work becomes tracked issues, not prose.** After a `not_met`
 close's squash, `file_followup_issues` files one GitHub issue per
 `FOLLOW-UPS.md` entry under `specfuse:follow-up`, titled from the entry's
