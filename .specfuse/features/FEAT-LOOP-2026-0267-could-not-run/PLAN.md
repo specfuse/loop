@@ -5,7 +5,7 @@ slug: could-not-run
 branch: feat/FEAT-LOOP-2026-0267-could-not-run
 roadmap_goal: A gate that fails because the session's sandbox or environment refused it ends the attempt as `could_not_run` with a `sandbox` or `environment` class, is not charged, is not retried in the same environment, and halts naming the gate, the marker and how to re-run it outside the sandbox.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3870
 planned_cost_usd: 30.00
 ---
