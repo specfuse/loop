@@ -12,6 +12,8 @@ green (see `RETROSPECTIVE.md` "Mutation probe").
 
 ### The reference pattern's bounds are not tested (clause 2)
 
+**Tracked as #3891.**
+
 **Criterion (verbatim).** "a reference that does not match the pattern" is an error naming the file,
 the field and the reference.
 
@@ -24,6 +26,8 @@ starts with `-`, and an unknown kind (`INIT-2026-0001#other/x`), each an error n
 
 ### "Byte for byte" is not distinguished from "equal after trimming" (clause 2)
 
+**Tracked as #3892.**
+
 **Criterion (verbatim).** "With a `needs_human` reference whose `answer.text` equals the field byte
 for byte, the field passes."
 
@@ -34,6 +38,8 @@ modules green. Every changed-text test changes one letter inside the sentence.
 (and one with a leading space), asserting an error naming the field and the reference.
 
 ### Which fields are selected is pinned by one case each (clause 2)
+
+**Tracked as #3893.**
 
 **Criterion (verbatim).** "each of these with text and no `answer_ref` gives one `WARN:` line
 naming the file and the field: ... PLAN.md `judge_disabled_reason` when `judge_disabled: true`."
@@ -48,6 +54,8 @@ an empty field, or a non-human unit with `evidence`.
 implementation unit with an `evidence` key.
 
 ### Three standing-reference boundaries are not tested (clause 4)
+
+**Tracked as #3894.**
 
 **Criterion (verbatim).** "it is not revoked, or `revoked_at > T`"; "the unit's last
 `attempt_outcome` in `events.jsonl` before T is `could_not_run` with `failure_class` `sandbox` or
@@ -66,6 +74,8 @@ counted), `command: "   "` and `output: "   "` (each an error naming the key), a
 attempt whose error says the outcome, not the class, is wrong.
 
 ### The skill test does not pin the instruction to copy from the last `could_not_run` event (clause 5)
+
+**Tracked as #3895.**
 
 **Criterion (verbatim).** "The `unblock-wu` skill (both copies) tells the re-arming session to copy
 `gate`, `command` and `output` from the unit's last `could_not_run` event into `failure_evidence`,
