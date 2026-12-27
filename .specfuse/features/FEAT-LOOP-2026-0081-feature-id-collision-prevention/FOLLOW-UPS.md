@@ -12,6 +12,8 @@ and `tests.test_ids_confirm` stayed green (see `RETROSPECTIVE.md` "Mutation prob
 
 ### 1. An unreadable `PLAN.md` or features folder gives no finding
 
+**Tracked as #3900.**
+
 **Criterion (verbatim, `GATE-01.md` clause 1):** "An unreadable input gives a finding, not an
 exception."
 
@@ -27,6 +29,8 @@ it. If it does not, reword the clause.
 
 ### 2. Slug case-folding and the frontmatter boundary are untested
 
+**Tracked as #3901.**
+
 **Criterion:** clause 1, "claimed with two different slugs across four sources".
 
 **Evidence:** removing `.lower()` from the slug (`slug.lower().rstrip("-")`) kept both modules green;
@@ -37,6 +41,8 @@ so did reading `PLAN.md` past its closing `---` (`plan_text.split("\n---", 1)[0]
 `slug: other` below the frontmatter is not a claim), then re-run the two probes.
 
 ### 3. A worktree list that includes the current tree is not tested with a claim in it
+
+**Tracked as #3902.**
 
 **Criterion:** clause 2, "report an ID taken in any of these, naming the source" (this tree; another
 worktree).
@@ -51,6 +57,8 @@ it, asserting exactly one claim.
 
 ### 4. A GitHub claim made in an issue or PR body is not tested
 
+**Tracked as #3903.**
+
 **Criterion:** clause 2, "a GitHub issue or PR"; `PLAN.md` decision 3, "issue and PR titles and bodies".
 
 **Evidence:** dropping the body from the searched text (`text = title` only) kept both modules green;
@@ -60,6 +68,8 @@ every fake item in `TakenTest` and `FreeTest` carries the ID in the title and an
 returns PR items as an empty list, so no PR claim is ever asserted either).
 
 ### 5. No test reads `gh`'s argument shape or a real result
+
+**Tracked as #3904.**
 
 **Criterion:** clause 2, "a GitHub issue or PR".
 
@@ -71,6 +81,8 @@ list) that runs `ids confirm` against a known-claimed ID with a reachable `gh` a
 PR number named.
 
 ### 6. The skill's stop-on-taken instruction is not pinned
+
+**Tracked as #3905.**
 
 **Criterion:** clause 3, "runs `ids confirm` immediately before writing the folder".
 
