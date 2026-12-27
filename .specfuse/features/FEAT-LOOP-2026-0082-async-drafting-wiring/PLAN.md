@@ -5,7 +5,7 @@ slug: async-drafting-wiring
 branch: feat/FEAT-LOOP-2026-0082-async-drafting-wiring
 roadmap_goal: A specfuse-agent run over a queue holding one undrafted planned feature posts a real drafting-needed question issue, and a later run reads the operator's reply from that issue's comments and produces a drafted feature folder — with events.jsonl showing needs_drafting resolving to a completed drafting dispatch rather than an escalation.
 autonomy_default: auto
-status: planned
+status: deferred
 planned_cost_usd: 26.00
 ---
 

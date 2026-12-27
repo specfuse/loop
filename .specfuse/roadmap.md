@@ -95,7 +95,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0079 | One owner for the roadmap-archive algorithm (skill/driver de-duplication) | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0079) |
 | FEAT-LOOP-2026-0080 | Operator-answered escalations: guidance that survives into the next agent run | done | `.specfuse/features/FEAT-LOOP-2026-0080-answer-escalation/` | [→ archive](roadmap-archive.md#feat-loop-2026-0080) |
 | FEAT-LOOP-2026-0081 | Feature-ID collision prevention and cheap renumbering | planned | `.specfuse/features/FEAT-LOOP-2026-0081-feature-id-collision-prevention/` | [→ detail](#feat-loop-2026-0081) |
-| FEAT-LOOP-2026-0082 | Wire the async drafting interview end to end | planned | `.specfuse/features/FEAT-LOOP-2026-0082-async-drafting-wiring/` | [→ detail](#feat-loop-2026-0082) |
+| FEAT-LOOP-2026-0082 | Wire the async drafting interview end to end | deferred | `.specfuse/features/FEAT-LOOP-2026-0082-async-drafting-wiring/` | [→ detail](#feat-loop-2026-0082) |
 | FEAT-LOOP-2026-0084 | Methodology diet, week 1: prune rules, shrink work units, lint unobservable criteria, single gate to 8 | done | `.specfuse/features/FEAT-LOOP-2026-0084-methodology-diet-week-1/` | [→ archive](roadmap-archive.md#feat-loop-2026-0084) |
 | FEAT-LOOP-2026-0085 | Binary verdict: met or not_met, follow-ups become tracked issues, human steps become units | done | `.specfuse/features/FEAT-LOOP-2026-0085-binary-verdict/` | [→ archive](roadmap-archive.md#feat-loop-2026-0085) |
 | FEAT-LOOP-2026-0100 | Separate judge session: a fresh evaluator decides the close verdict | done | `.specfuse/features/FEAT-LOOP-2026-0100-separate-judge-session/` | [→ archive](roadmap-archive.md#feat-loop-2026-0100) |
@@ -896,7 +896,7 @@ carries tuned values, which is the case FEAT-LOOP-2026-0076's sample did not con
 
 **Scope boundary — recorded decisions, deliberately not built.** 0050's *second* carried-forward follow-up ("one real operator reply, verbatim, fed to `parse_reply_answers`") stays open: it needs a human to type something, and an agent replying to its own question issue and recording that as an operator reply would manufacture evidence that reads as verified rather than as absent. T04's reply is scripted and the close is forbidden to claim otherwise. Also out: the question set, D1's semantics and `parse_reply_answers`' grammar, all of which ship unchanged — this feature connects them rather than redesigning them; human gate-1 review of any folder it drafts; and the `blocked`/`unreadable` dispositions, which keep escalating as they do today.
 
-**Status: planned.** Successor to FEAT-LOOP-2026-0050; the seams and the exact re-run condition are enumerated in that feature's `RETROSPECTIVE.md` § Hedged-verdict follow-up record.
+**Status: deferred.** Parked by the operator on 2026-12-27: no `drafting-needed` escalation has been filed since 2026-08-26, interactive `/draft-feature` has covered every feature since, and in orchestrated runs the orchestrator's PM already carries drafting questions to the human. Resumable — the folder is kept as drafted; before reactivating, refresh it (T01's `emit_issue_with_body` already shipped in FEAT-2026-0085, line references have drifted, and gate 1 needs a `feature_oracle`). Successor to FEAT-LOOP-2026-0050; the seams and the exact re-run condition are enumerated in that feature's `RETROSPECTIVE.md` § Hedged-verdict follow-up record.
 
 <a id="feat-loop-2026-0107"></a>
 ## FEAT-LOOP-2026-0107 — Single-session mode for small features
