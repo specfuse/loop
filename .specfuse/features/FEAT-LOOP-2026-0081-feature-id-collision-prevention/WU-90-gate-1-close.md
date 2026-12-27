@@ -1,18 +1,25 @@
 ---
 id: FEAT-LOOP-2026-0081/G1-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
 effort: high
 gate_set: plannext
+verdict: met
 judge_edit_acknowledged:
   paths:
     - produces_driver_helper
     - specfuse/loop/ids.py
   reason: "Rien n'affaiblit ce qui note la feature"
+driver_version: 0.37.2
+started_at: 2026-12-27T20:37:25.091941+00:00
+duration_seconds: 242.052
+cost_usd: 1.018697
+input_tokens: 68
+output_tokens: 30757
 ---
 
 # G1-CLOSE — terminal close
