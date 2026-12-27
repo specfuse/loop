@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0268/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 7.00
 effort: high
 produces:
@@ -12,6 +12,12 @@ produces:
   - tests/test_answer_refs.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-27T02:46:07.812576+00:00
+duration_seconds: 71.672
+cost_usd: 0.391408
+input_tokens: 32
+output_tokens: 9796
 ---
 
 # T01 — walking skeleton: a re-arm reason's `needs_human` reference is resolved and compared

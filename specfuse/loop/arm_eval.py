@@ -114,7 +114,8 @@ JUDGE_MODULES = tuple(
         "changelog.py",          # its parser is how close-k, lint --closing and the auto-close guard read Unreleased
         "changelog_fragments.py",  # the one reader/writer of changelog entries the close guards read
         "lint_plan.py",
-        "ids.py",                # supplies lint_plan's CORRELATION_ID_RE; an edit changes what the close's lint accepts
+        "answer_refs.py",        # decides what the close's lint accepts for a human-only field's answer reference
+        "ids.py",               # supplies lint_plan's CORRELATION_ID_RE; an edit changes what the close's lint accepts
         "plan_baseline.py",      # the baseline retroactive_edits compares to
         "roadmap_archive.py",    # CLI entry for auto_archive_feature; assert_terminal_flips_fired depends on it
         # The driver: dispatch guards, halt classification, the produces gate,

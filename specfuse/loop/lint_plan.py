@@ -2198,9 +2198,14 @@ def lint(feature_dir: Path) -> list[str]:
     any other. Callers still get a non-empty error list and a non-zero exit.
     """
     try:
-        return _lint_impl(feature_dir)
+        errs = _lint_impl(feature_dir)
     except _miniyaml.MiniYAMLError as exc:
         return [f"ERROR: unparseable frontmatter — {exc}"]
+    # Answer references on human-only fields (FEAT-LOOP-2026-0268): orchestrated
+    # features only. Run outside _lint_impl so an early return there cannot skip it.
+    from .answer_refs import lint_answer_refs
+    errs.extend(lint_answer_refs(feature_dir))
+    return errs
 
 
 def _lint_impl(feature_dir: Path) -> list[str]:
