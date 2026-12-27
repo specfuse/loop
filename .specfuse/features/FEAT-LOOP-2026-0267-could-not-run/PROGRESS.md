@@ -2,3 +2,4 @@
 - **FEAT-LOOP-2026-0267/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0267/T03**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0267/T04**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0267/G1-CLOSE**: Closed FEAT-LOOP-2026-0267 gate 1 with RETROSPECTIVE.md, FOLLOW-UPS.md, three changelog fragments citing
