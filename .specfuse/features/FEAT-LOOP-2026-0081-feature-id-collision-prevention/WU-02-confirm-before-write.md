@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0081/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 effort: medium
 produces_driver_helper: confirm_free
@@ -13,6 +13,12 @@ produces:
   - tests/test_ids_confirm.py
 model: sonnet
 gate_set: code
+driver_version: 0.37.2
+started_at: 2026-12-27T19:42:34.695208+00:00
+duration_seconds: 51.873
+cost_usd: 0.27323
+input_tokens: 18
+output_tokens: 8121
 ---
 
 # T02 — re-check the ID immediately before the folder is written
