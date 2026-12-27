@@ -1,13 +1,17 @@
 ---
 id: FEAT-LOOP-2026-0267/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
 effort: high
 gate_set: plannext
+judge_edit_acknowledged:
+  paths:
+    - specfuse/loop/loop.py
+  reason: "ça n'affaiblit pas ce qui évalue la fonctionnalité"
 ---
 
 # G1-CLOSE — terminal close
