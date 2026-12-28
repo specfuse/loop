@@ -1,16 +1,16 @@
 ---
 id: FEAT-LOOP-2026-0264/T02
 type: implementation
-status: pending
-attempts: 0
+status: blocked_human
+attempts: 1
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_refusals.py
-duration_seconds: 54.447
-cost_usd: 0.208216
-input_tokens: 10
-output_tokens: 6261
+duration_seconds: 55.754
+cost_usd: 0.257352
+input_tokens: 14
+output_tokens: 7609
 ---
 
 # T02 — refusals, spinning attestation and `--dry-run`
