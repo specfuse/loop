@@ -39,12 +39,7 @@ from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.artifact import FailureArtifact
 from specfuse.monitor.durations import parse_duration_seconds
 from specfuse.monitor.redaction import redact_artifact, redact_text
-from specfuse.monitor.vulnerability import (
-    CycloneDXError,
-    advisory_artifacts,
-    parse_cyclonedx,
-    run_report_command,
-)
+from specfuse.monitor.vulnerability import operational_artifact, scan_version
 
 # Credential construction is shared with the other Azure provider and looked up
 # reflectively by the core as `build_credential` (#302).
@@ -2492,18 +2487,14 @@ class VulnerabilityAdapter:
         timeout = parse_duration_seconds(self._report_timeout, "report_timeout")  # type: ignore[arg-type]
         rows = self._transport.run_query(_vulnerability_versions_query(self._component, window))
         versions = sorted({str(r.get("AppVersion")) for r in rows if r.get("AppVersion")})
-        for version in versions:
-            result = run_report_command(self._report_command, version, timeout)
-            if result.status != "ok":
-                # Operational findings are T02; never "no findings".
-                raise RuntimeError(f"report_command {result.status} for a live version")
-            try:
-                doc = parse_cyclonedx(result.stdout)
-            except CycloneDXError as exc:
-                raise RuntimeError(f"report_command output invalid: {exc}") from exc
-            yield from advisory_artifacts(self._component, version, doc)
         if not versions:
-            raise RuntimeError("no live version in the version window")
+            yield operational_artifact(
+                self._component, "version-unresolved", version_window=str(self._version_window),
+                command=self._report_command,
+            )
+            return
+        for version in versions:
+            yield from scan_version(self._component, self._report_command, version, timeout)
 
 
 def build_app_insights_transport(
