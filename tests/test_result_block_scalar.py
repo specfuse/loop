@@ -59,9 +59,17 @@ class BlockScalarResultParses(unittest.TestCase):
         self.assertEqual(parsed["files_changed"], ["src/a.py", "tests/test_a.py"])
         self.assertEqual(parsed["summary"].strip(), "did the thing")
 
-    def test_a_block_without_a_status_still_degrades_to_none(self):
+    def test_a_block_without_a_status_reports_no_status(self):
+        # Since #3912 the strict parser reads `key: |` itself, so a block
+        # without a status parses exactly like its one-line form: a mapping
+        # with no `status`, which no caller reads as complete.
         out = "```result\nsummary: |\n  no status here\n```\n"
-        self.assertIsNone(loop.parse_result_block(out))
+        one_line = "```result\nsummary: no status here\n```\n"
+        parsed = loop.parse_result_block(out)
+        self.assertNotIn("status", parsed)
+        self.assertEqual(parsed.keys(), loop.parse_result_block(one_line).keys())
+        self.assertEqual(loop.agent_reported_blocked(out),
+                         loop.agent_reported_blocked(one_line))
 
     def test_a_well_formed_block_parses_exactly_as_before(self):
         out = "```result\nstatus: blocked\nblocked_reason: one line\n```\n"
