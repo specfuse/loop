@@ -66,6 +66,21 @@ with open(seen_path, "w") as fh:
 _SLEEP = 0.6
 
 
+def _group_is_gone(pgid: int, within: float) -> bool:
+    """True once process group *pgid* no longer exists, polling for *within*
+    seconds. `ProcessLookupError` means no such group. `PermissionError`
+    means the ID now belongs to a group this user cannot signal: ours, which
+    we could signal, is gone and its ID was reused (#3853)."""
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(pgid, 0)
+        except (ProcessLookupError, PermissionError):
+            return True
+        time.sleep(0.02)
+    return False
+
+
 class _StubGates(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -295,12 +310,23 @@ class TestParallelSafety(_StubGates):
         self.assertIn("GATE TIMEOUT: exceeded 1s and was killed",
                       results[0]["report"])
         pgid = int(pgid_file.read_text())
-        deadline = time.monotonic() + 2
         # The orphaned child stays in the group until it is reaped.
-        with self.assertRaises(ProcessLookupError):
-            while time.monotonic() < deadline:
-                os.killpg(pgid, 0)
-                time.sleep(0.02)
+        self.assertTrue(_group_is_gone(pgid, within=2),
+                        f"process group {pgid} still alive")
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX process groups")
+    def test_a_reused_group_id_counts_as_gone(self):
+        """Under load the ID can be reused by a group this user may not
+        signal: `killpg` then raises EPERM, not ESRCH, and the group the
+        test created is gone all the same (#3853)."""
+        with mock.patch.object(os, "killpg",
+                               side_effect=PermissionError(1, "EPERM")):
+            self.assertTrue(_group_is_gone(12345, within=0.1))
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX process groups")
+    def test_a_live_group_is_not_gone(self):
+        with mock.patch.object(os, "killpg", return_value=None):
+            self.assertFalse(_group_is_gone(12345, within=0.1))
 
     def test_each_parallel_gate_writes_each_event_once_on_whole_lines(self):
         self.report_progress()
