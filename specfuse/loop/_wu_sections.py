@@ -17,6 +17,12 @@ import re
 
 _ANY_HEADING_RE = re.compile(r"(?m)^(?:\*\*|#{1,6}\s)")
 
+#: A bold-preamble section heading: a bold label whose period sits inside or
+#: right after the closing `**` (`**Do not touch.**`, `**Do not touch**.`).
+#: A paragraph that merely opens in bold (`**Ten files exist** (ls): ...`)
+#: does not match, so it cannot end an ATX section it belongs to (#3883).
+_BOLD_PREAMBLE_HEADING = r"\*\*[^*\n]+(?:\.\*\*|\*\*\.)"
+
 
 def slice_wu_section(body: str, section_name: str) -> str:
     """Return content between a named section heading and the next heading
@@ -34,8 +40,10 @@ def slice_wu_section(body: str, section_name: str) -> str:
     A `###` (or deeper) subheading nested inside the opened section is part
     of that section's content, not the end of it — only a heading at the
     opened section's own ATX level or shallower, or a bold-preamble heading,
-    closes it. Bold-preamble sections have no nesting concept of their own,
-    so they keep ending at the next heading of any kind.
+    closes it. A paragraph that merely opens in bold is content too: only a
+    bold label ending in a period closes an ATX section (#3883).
+    Bold-preamble sections have no nesting concept of their own, so they keep
+    ending at the next heading of any kind.
     """
     escaped = re.escape(section_name)
     heading_re = re.compile(
@@ -46,7 +54,8 @@ def slice_wu_section(body: str, section_name: str) -> str:
         return ""
     if m.group(0).startswith("#"):
         level = len(m.group(0)) - len(m.group(0).lstrip("#"))
-        end_re = re.compile(rf"(?m)^(?:\*\*|#{{1,{level}}}\s)")
+        end_re = re.compile(
+            rf"(?m)^(?:{_BOLD_PREAMBLE_HEADING}|#{{1,{level}}}\s)")
         nl = body.find("\n", m.end())
         after = body[nl + 1:] if nl != -1 else ""
     else:
