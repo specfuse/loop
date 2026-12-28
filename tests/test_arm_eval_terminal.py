@@ -183,6 +183,31 @@ class TerminalJudgeEditingTest(unittest.TestCase):
         _wu(self.feature, "WU-90.md", self.close, type_="close", status="pending")
         self.assertEqual(arm_eval.terminal_judge_edit_ack_keys(self.feature, 1), [])
 
+    # -- #3899: with the gate's diff, a helper symbol is not a path ------- #
+
+    def _gate_with_helper(self, changed):
+        _plan(self.feature, [(1, [(self.t01, "WU-01.md"), (self.close, "WU-90.md")])])
+        _wu(self.feature, "WU-01.md", self.t01,
+            produces=["specfuse/loop/lint_roadmap.py"],
+            helper=["_check_id_slug_binding"])
+        _wu(self.feature, "WU-90.md", self.close, type_="close", status="pending")
+        return (evaluate_terminal_judge_editing(self.feature, 1, changed),
+                arm_eval.terminal_judge_edit_ack_keys(self.feature, 1, changed))
+
+    def test_a_helper_outside_judge_paths_does_not_fire_given_the_diff(self):
+        verdict, keys = self._gate_with_helper(["specfuse/loop/lint_roadmap.py"])
+        self.assertEqual(verdict.status, "clean", verdict.reason)
+        self.assertEqual(keys, [])
+
+    def test_a_helper_in_a_judge_file_fires_through_that_file(self):
+        verdict, keys = self._gate_with_helper(
+            ["specfuse/loop/lint_roadmap.py", "specfuse/loop/loop.py"])
+        self.assertEqual(verdict.status, "fired")
+        self.assertIn("specfuse/loop/loop.py", verdict.reason)
+        self.assertNotIn("produces_driver_helper", verdict.reason)
+        self.assertEqual(keys, ["specfuse/loop/loop.py"],
+                         "the suggested acknowledgement lists file paths only")
+
     def test_not_a_successor_arm_class(self):
         self.assertNotIn("terminal_judge_editing", arm_eval.CLASS_NAMES)
 

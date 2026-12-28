@@ -754,7 +754,12 @@ def _terminal_judge_hits(
         for p in wu["produces"]:
             if _matches_judge_path(p, judge_paths):
                 hits.append((p, f"{wu['id']} produces {p}"))
-        if wu["produces_driver_helper"]:
+        # A helper is a symbol, not a path. Given the gate's diff, the file
+        # that defines it is a hit there when -- and only when -- that file is
+        # a judge path (`loop.py` is one), so the symbol adds nothing but a
+        # false stop and a non-path acknowledgement key (#3899). Without the
+        # diff it is still counted, fail-closed.
+        if wu["produces_driver_helper"] and changed_paths is None:
             hits.append((
                 DRIVER_HELPER_ACK_KEY,
                 f"{wu['id']} declares produces_driver_helper "
@@ -775,7 +780,8 @@ def terminal_judge_edit_ack_keys(
 ) -> "list[str]":
     """The sorted entries a `judge_edit_acknowledged.paths` list must contain to
     cover every current hit of `gate_number`: each judge-surface path, plus
-    `DRIVER_HELPER_ACK_KEY` when any unit declares `produces_driver_helper`.
+    `DRIVER_HELPER_ACK_KEY` when any unit declares `produces_driver_helper` and
+    no diff was supplied (with the diff, only paths: #3899).
     Pure; empty when nothing hits. *changed_paths* as in `_terminal_judge_hits`."""
     hits, _ = _terminal_judge_hits(Path(feature_dir), gate_number, changed_paths)
     return sorted({key for key, _ in hits})
