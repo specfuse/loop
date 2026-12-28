@@ -285,6 +285,8 @@ def _build_adapter(
         report_command=check.get("report_command"),
         version_window=check.get("version_window"),
         report_timeout=check.get("report_timeout"),
+        min_severity=check.get("min_severity"),
+        include_unfixed=check.get("include_unfixed"),
         # The harvest window (#3480): adapters that read event history
         # accept it; those that need older history by design do not.
         since=since,

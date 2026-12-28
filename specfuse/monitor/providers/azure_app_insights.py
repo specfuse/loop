@@ -39,7 +39,13 @@ from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.artifact import FailureArtifact
 from specfuse.monitor.durations import parse_duration_seconds
 from specfuse.monitor.redaction import redact_artifact, redact_text
-from specfuse.monitor.vulnerability import operational_artifact, scan_version
+from specfuse.monitor.vulnerability import (
+    check_min_severity,
+    merge_records,
+    operational_artifact,
+    records_to_artifacts,
+    scan_version,
+)
 
 # Credential construction is shared with the other Azure provider and looked up
 # reflectively by the core as `build_credential` (#302).
@@ -2465,9 +2471,13 @@ class VulnerabilityAdapter:
         report_command: object = None,
         version_window: object = None,
         report_timeout: object = None,
+        min_severity: object = None,
+        include_unfixed: object = None,
         reference_time: Optional[datetime] = None,
     ) -> None:
         self._component = component
+        self._min_severity = min_severity
+        self._include_unfixed = include_unfixed is True
         self._telemetry = resolve_telemetry(component, environment)
         self._transport = transport
         self._report_command = report_command
@@ -2493,8 +2503,18 @@ class VulnerabilityAdapter:
                 command=self._report_command,
             )
             return
+        check_min_severity(self._min_severity)
+        records: dict = {}
         for version in versions:
-            yield from scan_version(self._component, self._report_command, version, timeout)
+            operational, found = scan_version(
+                self._component, self._report_command, version, timeout
+            )
+            yield from operational
+            merge_records(records, found)
+        yield from records_to_artifacts(
+            self._component, records,
+            min_severity=self._min_severity, include_unfixed=self._include_unfixed,
+        )
 
 
 def build_app_insights_transport(
