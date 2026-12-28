@@ -40,8 +40,9 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional, Protocol
 
 from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
-from specfuse.monitor.autofix import FIRE, decide
+from specfuse.monitor.autofix import DECLINE, FIRE, decide
 from specfuse.monitor.autofix_state import AUTOFIX_FAILED_LABEL, GitHubAutofixState, record_attempt
+from specfuse.monitor.sensitivity import is_security_sensitive
 
 __all__ = ("AutofixRunResult", "Invoker", "run_autofix", "main")
 
@@ -194,6 +195,10 @@ def run_autofix(
     not a spent fix run.
     """
     issue = _read_finding_issue(runner, repo, finding_issue_number)
+    if is_security_sensitive(issue.get("body", "")):
+        # FEAT-LOOP-2026-0269 decision 3: never fixed automatically, whatever
+        # the component's dial says.
+        return AutofixRunResult(decision=DECLINE, reason="security_sensitive", outcome=None)
     fingerprint = _extract_fingerprint(issue.get("body", ""))
     diagnosis_body = _latest_diagnosis_comment_body(issue.get("comments", []))
 

@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0269/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.50
 effort: high
 produces:
@@ -16,6 +16,12 @@ produces:
   - tests/test_lint_monitoring_sensitivity.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-28T21:42:21.920111+00:00
+duration_seconds: 132.444
+cost_usd: 0.743634
+input_tokens: 50
+output_tokens: 18635
 ---
 
 # T01 — walking skeleton: a sensitive check files a minimal, labelled issue

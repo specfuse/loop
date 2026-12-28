@@ -36,6 +36,7 @@ import re
 from pathlib import Path
 
 from specfuse.monitor.durations import DURATION_GRAMMAR, parse_duration_seconds
+from specfuse.monitor.sensitivity import SENSITIVITY_VALUES
 
 from . import _miniyaml
 
@@ -257,6 +258,14 @@ def _check_checks(
                 f"{sorted(CHECK_TYPES)}"
             )
             continue
+        if "sensitivity" in check:
+            sensitivity = check["sensitivity"]
+            if not isinstance(sensitivity, str) or sensitivity not in SENSITIVITY_VALUES:
+                findings.append(
+                    f"component '{component_label}': checks[{index}]: unknown "
+                    f"'sensitivity' {sensitivity!r} — must be one of "
+                    f"{sorted(SENSITIVITY_VALUES)}"
+                )
         if check_type == "dlq":
             harvest_mode = check.get("harvest_mode")
             if harvest_mode not in HARVEST_MODE_VALUES:
