@@ -4,3 +4,5 @@
 - **FEAT-LOOP-2026-0269/T03**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0269/T04**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0269/T05**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0269/G1-CLOSE**: Closed FEAT-LOOP-2026-0269 gate 1. All 8 clauses are covered by a test class, and the fresh oracle runs are green. Probes found 7 surviving substitutions, filed as 6 follow-ups.
+  - note: FEAT-LOOP-2026-0270 makes its checks sensitive by default, so it inherits the proof gaps in FOLLOW-UPS.md and should close at least follow-ups 2 and 3.
