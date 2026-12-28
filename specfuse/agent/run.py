@@ -1483,6 +1483,7 @@ def default_providers(
             repo=repo,
             runner=runner,
             policy_path=policy_path,
+            report=reporter,
             **findings_diagnose_kwargs,
         ),
         FindingsAutofixProvider(

@@ -123,6 +123,28 @@ def finding_is_sensitive(
     return resolve_finding_sensitivity(body, monitoring_config, component)[0]
 
 
+def diagnosis_allowed(
+    body: Optional[str],
+    monitoring_config: Any,
+    component: Optional[str] = None,
+) -> bool:
+    """May a sensitive finding be diagnosed automatically? True only when at
+    least one matching check is sensitive and every matching sensitive check
+    sets ``allow_diagnosis: true`` (a YAML boolean, not the string). A finding
+    that is sensitive by marker alone has no check to grant permission, so it
+    is not allowed. Never raises."""
+    try:
+        body_component, check_type = finding_identity(body)
+        checks = [
+            check for _, check in matching_checks(
+                monitoring_config, body_component or component, check_type)
+            if check_is_sensitive(check)
+        ]
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(checks) and all(check.get("allow_diagnosis") is True for check in checks)
+
+
 def refusal_line(
     issue_number: int,
     body: Optional[str],

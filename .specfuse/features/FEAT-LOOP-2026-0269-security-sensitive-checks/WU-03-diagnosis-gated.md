@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0269/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 effort: medium
 produces:
@@ -12,6 +12,12 @@ produces:
   - tests/test_security_sensitive_diagnosis.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-28T21:45:54.858682+00:00
+duration_seconds: 44.5
+cost_usd: 0.26265
+input_tokens: 16
+output_tokens: 6603
 ---
 
 # T03 — automatic diagnosis off for a sensitive check unless `allow_diagnosis: true`
