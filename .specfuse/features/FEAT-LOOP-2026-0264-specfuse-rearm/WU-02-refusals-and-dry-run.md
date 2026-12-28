@@ -7,6 +7,10 @@ planned_cost_usd: 3.00
 produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_refusals.py
+duration_seconds: 54.447
+cost_usd: 0.208216
+input_tokens: 10
+output_tokens: 6261
 ---
 
 # T02 — refusals, spinning attestation and `--dry-run`
