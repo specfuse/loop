@@ -56,6 +56,12 @@ on a missing gate set — silent misparses are worse than crashes.
       - **empty value / explicit null** — a key followed by `:` with nothing
         after is `None`; so are the explicit YAML null spellings `null`,
         `Null`, `NULL`, and `~` (matching yaml.safe_load).
+  * **Literal block scalars** — `key: |`, `key: |-` or `key: |+` as a
+    mapping value (#3912). The following lines indented deeper than the key
+    are the value, verbatim: no comment stripping, blank lines and an
+    indented `---` kept. The content indent is the first content line's;
+    chomping follows YAML (`|` one trailing newline, `|-` none, `|+` all).
+    Used for multi-line operator evidence, which must not be rewritten.
   * **Inline (flow) lists** — `[]`, `[a]`, `[a, b]`. Items are scalars only;
     nested brackets are an error. Real usage is correlation-ID lists.
   * **Comments** — `#` starting a line (after optional whitespace), or
@@ -67,7 +73,8 @@ on a missing gate set — silent misparses are worse than crashes.
 
   * Anchors and aliases (`&foo`, `*foo`).
   * Tags (`!!str`, `!Custom`).
-  * Block scalars (`|`, `>`).
+  * Folded block scalars (`>`), explicit indentation indicators (`|2`), and
+    a literal block scalar anywhere but a mapping value.
   * Single-quoted strings (`'...'`).
   * Flow mappings (`{key: value}`).
   * Multi-doc separators (`---` inside the body).
@@ -147,18 +154,37 @@ def parse(text: str) -> Any:
 
 
 class _Line:
-    __slots__ = ("indent", "content", "lineno")
+    __slots__ = ("indent", "content", "lineno", "block")
 
-    def __init__(self, indent: int, content: str, lineno: int):
+    def __init__(self, indent: int, content: str, lineno: int,
+                 block: "str | None" = None):
         self.indent = indent
         self.content = content
         self.lineno = lineno
+        # The value of a literal block scalar this `key: |` line opens, read
+        # verbatim by `_tokenize` (#3912); None on every other line.
+        self.block = block
+
+
+# `key: |`, `key: |-`, `key: |+`, or the same as a sequence item's first key,
+# after comment stripping. Group `key` ends where the key's column is measured.
+_BLOCK_HEADER_RE = re.compile(
+    r"^(?P<dash>- )?(?P<key>[^:\s][^:]*?)\s*:\s+\|(?P<chomp>[-+]?)$")
 
 
 def _tokenize(text: str) -> list[_Line]:
-    """Split into significant lines, stripping comments and blanks."""
+    """Split into significant lines, stripping comments and blanks.
+
+    A `key: |` line takes the lines after it that are blank or indented
+    deeper than the key as its literal block value (#3912); those lines are
+    not tokenized, so a `#` or an indented `---` in them is content.
+    """
     lines: list[_Line] = []
-    for n, raw in enumerate(text.splitlines(), start=1):
+    raws = text.splitlines()
+    n = 0
+    while n < len(raws):
+        raw = raws[n]
+        n += 1
         leading = raw[:len(raw) - len(raw.lstrip(" \t"))]
         if "\t" in leading:
             raise MiniYAMLError(
@@ -174,8 +200,68 @@ def _tokenize(text: str) -> list[_Line]:
             continue
         indent = len(stripped) - len(stripped.lstrip(" "))
         content = stripped[indent:].rstrip()
-        lines.append(_Line(indent, content, n))
+        lineno = n
+        header = _BLOCK_HEADER_RE.match(content)
+        block = None
+        if header:
+            key_column = indent + (2 if header.group("dash") else 0)
+            block, n = _read_literal_block(
+                raws, n, key_column, header.group("chomp"))
+            content = content[:content.rindex("|")].rstrip()
+        lines.append(_Line(indent, content, lineno, block))
     return lines
+
+
+def _read_literal_block(
+    raws: list[str], start: int, key_column: int, chomp: str,
+) -> tuple[str, int]:
+    """Read the literal block scalar whose content starts at *raws[start]*
+    (0-based) under a key at *key_column*. Returns (value, next index).
+
+    Content lines are blank or indented deeper than the key; the first
+    content line's indent is the block's, and a later non-blank line indented
+    less than that (but deeper than the key) is an error, as in YAML.
+    """
+    body: list[str] = []
+    content_indent: "int | None" = None
+    i = start
+    while i < len(raws):
+        raw = raws[i]
+        if raw.strip(" ") == "":
+            body.append(raw)
+            i += 1
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent <= key_column:
+            break
+        if content_indent is None:
+            content_indent = indent
+        elif indent < content_indent:
+            raise MiniYAMLError(
+                f"line {i + 1}: literal block line indented {indent} spaces, "
+                f"less than the block's first line ({content_indent})")
+        body.append(raw)
+        i += 1
+    if content_indent is None:
+        content_indent = key_column + 1
+    lines = [ln[content_indent:] if len(ln) > content_indent else ""
+             for ln in body]
+    # Leading blank lines are content; trailing ones are chomped.
+    last = len(lines)
+    while last > 0 and lines[last - 1] == "" and body[last - 1].strip(" ") == "":
+        last -= 1
+    kept, trailing = lines[:last], lines[last:]
+    if not kept:
+        value = ""
+        if chomp == "+":
+            value = "\n" * len(trailing)
+        return value, i
+    value = "\n".join(kept)
+    if chomp == "-":
+        return value, i
+    if chomp == "+":
+        return value + "\n" + "\n" * len(trailing), i
+    return value + "\n", i
 
 
 def _strip_trailing_comment(line: str, lineno: int) -> str:
@@ -233,6 +319,9 @@ def _parse_mapping(lines: list[_Line], pos: int, indent: int) -> tuple[dict, int
             raise MiniYAMLError(
                 f"line {line.lineno}: duplicate key {key!r} in mapping")
         pos += 1
+        if line.block is not None:
+            result[key] = line.block
+            continue
         result[key], pos = _resolve_value(lines, pos, rhs, indent, line.lineno)
     return result, pos
 
@@ -271,7 +360,10 @@ def _parse_inline_mapping_item(
     item: dict = {}
     key, rhs = _split_key_value(first_rest, line.lineno)
     pos += 1
-    item[key], pos = _resolve_value(lines, pos, rhs, sub_indent, line.lineno)
+    if line.block is not None:
+        item[key] = line.block
+    else:
+        item[key], pos = _resolve_value(lines, pos, rhs, sub_indent, line.lineno)
     # Subsequent keys for this same item are at sub_indent, not starting with `-`.
     while (pos < len(lines)
            and lines[pos].indent == sub_indent
@@ -282,6 +374,9 @@ def _parse_inline_mapping_item(
             raise MiniYAMLError(
                 f"line {kline.lineno}: duplicate key {k!r} in mapping item")
         pos += 1
+        if kline.block is not None:
+            item[k] = kline.block
+            continue
         item[k], pos = _resolve_value(lines, pos, v, sub_indent, kline.lineno)
     return item, pos
 
@@ -353,7 +448,9 @@ def _parse_scalar(text: str, lineno: int) -> Any:
         raise MiniYAMLError(f"line {lineno}: tags unsupported")
     if text.startswith("|") or text.startswith(">"):
         raise MiniYAMLError(
-            f"line {lineno}: literal/folded block scalars unsupported")
+            f"line {lineno}: literal/folded block scalars unsupported here — "
+            f"only a literal block as a mapping value (`key: |`, `|-` or "
+            f"`|+`, no indentation indicator) is supported")
     if text.startswith("{"):
         # Positional rule (LOAD-BEARING — do not tighten without thought):
         # `{` is a fail-loud trigger ONLY when it starts the scalar — i.e. the
