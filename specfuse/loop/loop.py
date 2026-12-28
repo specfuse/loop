@@ -2745,6 +2745,15 @@ _LOG_NOISE_RE = re.compile(
     r"^\[(?:[\w.-]+\]\s+(?:TRACE|DEBUG|INFO|WARN|WARNING)\b|(?:TRACE|DEBUG|INFO|WARNING)\])",
 )
 
+#: A test file the runner could not load or compile (#3866). Its first
+#: occurrence is the cause; exceptions after it (a listener failing to clean
+#: up, a runner crashing on teardown) are fallout, so it wins over them.
+_LOAD_FAILURE_RE = re.compile(
+    r"\bFailed to (?:load|decode|compile)\b|\bCompilation failed\b"
+    r"|^\S+:\d+:\d+: Error: |\b(?:ModuleNotFoundError|ImportError|SyntaxError)\b"
+    r"|\berror CS\d{4}\b",
+)
+
 #: A line that names a failure, preferred over the first non-noise line.
 _FAILURE_KEYWORD_RE = re.compile(
     r"^\[ERROR\]|\bFAIL(?:ED|URE)?\b|\bERROR\b|\bException\b|^Traceback\b"
@@ -2773,7 +2782,11 @@ _FAILING_TEST_PYTEST_RE = re.compile(r"^FAILED (\S+)")
 _FAILING_TEST_SUREFIRE_RE = re.compile(r"^\[ERROR\]\s+([\w.$]+\.\w+)(?::\d+)?")
 _FAILING_TEST_JEST_SYMBOL_RE = re.compile(r"^\s*[✕×] (.+)$")
 _FAILING_TEST_JEST_FAIL_RE = re.compile(r"^FAIL (\S+)")
-_FAILING_TEST_DOTNET_RE = re.compile(r"^\s*Failed (\S+)")
+# `dotnet test` names a failed test fully qualified (`Failed Ns.Class.Test
+# [10 ms]`). The dot is required: without it any prose line opening with
+# "Failed" (`Failed to load "x.png": …`) yielded a failing test named `to`
+# (#3866).
+_FAILING_TEST_DOTNET_RE = re.compile(r"^\s*Failed ([^\s.]+\.\S+)")
 _FAILING_TEST_DART_RE = re.compile(r"^(.+) \[E\]$")
 _FAILING_TEST_BATS_RE = re.compile(r"^not ok \d+ (.+)$")
 
@@ -3006,6 +3019,9 @@ def parse_gate_failure_signature(stdout: str) -> tuple[str, str]:
         if sm:
             sig = sm.group(1)
             return failure_class, sig if sig else "unknown"
+    load_failure = _first_load_failure(after_lines, stdout)
+    if load_failure:
+        return failure_class, _truncate_signature(load_failure)
     candidates: list[str] = []
     for line in after_lines:
         stripped = line.strip()
@@ -3037,6 +3053,33 @@ def parse_gate_failure_signature(stdout: str) -> tuple[str, str]:
     if candidates:
         return failure_class, _truncate_signature(candidates[0])
     return failure_class, NO_SIGNATURE
+
+
+def _first_load_failure(report_lines: "list[str]", stdout: str) -> "str | None":
+    """The first load or compile failure (`_LOAD_FAILURE_RE`) in the full
+    log a gate report names, else in the report's own lines, or None (#3866).
+
+    The full log comes first: the report keeps only the output's tail, and
+    the load failure is usually ahead of it, followed by the teardown
+    fallout the tail does keep.
+    """
+    sources: list[list[str]] = []
+    log_match = _FULL_OUTPUT_PATH_RE.search(stdout)
+    if log_match:
+        try:
+            sources.append(Path(log_match.group(1)).read_text(
+                encoding="utf-8", errors="replace").splitlines())
+        except OSError:
+            pass
+    sources.append(report_lines)
+    for lines in sources:
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("$ "):
+                continue
+            if _LOAD_FAILURE_RE.search(stripped):
+                return stripped
+    return None
 
 
 def _truncate_signature(line: str, limit: int = 100) -> str:
