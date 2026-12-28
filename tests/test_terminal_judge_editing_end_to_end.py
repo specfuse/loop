@@ -305,7 +305,8 @@ class BriefHasSixParts(_Base):
 
 
 class BriefShowsThePasteReadyAcknowledgement(_Base):
-    def test_driver_helper_hit_names_the_literal_entry(self):
+    def test_the_acknowledgement_lists_file_paths_not_the_helper_key(self):
+        """#3899: a helper symbol is covered through its file, never by name."""
         with integration_workspace() as root:
             os.chdir(root)
             fdir = _scaffold(root, produces="specfuse/loop/arm_eval.py",
@@ -318,7 +319,7 @@ class BriefShowsThePasteReadyAcknowledgement(_Base):
                        and e["payload"].get("reason") == "judge_editing_terminal"
                        )["payload"]["message"]
             block = msg[msg.index("judge_edit_acknowledged:"):]
-            self.assertIn("    - produces_driver_helper", block)
+            self.assertNotIn("produces_driver_helper", block)
             self.assertIn("    - specfuse/loop/arm_eval.py", block)
             self.assertIn("reason: \"<", block)
 
