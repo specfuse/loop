@@ -46,7 +46,6 @@ queue:
   # v0.39.0 scope (groomed 2026-12-28): safe findings, fewer wasted sessions.
   # Bugs (#3855, #3866, #3881, #3884, #3853, #3815, #3912) go first, through the bug lane.
   # Priority 1: security in monitoring. The release may be cut after this tier.
-  - FEAT-LOOP-2026-0269   # security-sensitive checks -- issues may expose the weakness (#3920)
   - FEAT-LOOP-2026-0270   # vulnerability check type -- after 0269 (#3919)
   # Priority 2: fewer wasted sessions (#3838 and #3851 go through the bug lane).
   - FEAT-LOOP-2026-0264   # specfuse rearm -- one tested command for every re-arm rule (#3837)
