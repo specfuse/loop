@@ -325,7 +325,18 @@ Done (d) / Abandon (a) / Skip (s) — FEAT-YYYY-NNNN/TNN ?
 ```
 
 - **Done** — write ONE frontmatter change setting `status: done` and
-  `evidence: "<the operator's text, unchanged>"`. Leave `attempts` at
+  `evidence: "<the operator's text, unchanged>"`. When the text spans
+  several lines (command output, a live proof), write it as a literal
+  block, every line indented two spaces and nothing else changed — never
+  flatten it onto one line:
+
+  ```yaml
+  evidence: |
+    <first line of the operator's text>
+    <second line, exactly as given>
+  ```
+
+  Leave `attempts` at
   `0`: nothing was attempted by an agent, and the driver's per-attempt
   accounting has no entry to make. Do NOT write `re_arm_count` or
   `re_arm_history` — this is not a re-arm. Empty evidence re-prompts

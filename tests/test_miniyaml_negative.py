@@ -47,8 +47,11 @@ class TestUnsupportedConstructsFailLoudly(unittest.TestCase):
 
     # --- block scalars ---
 
-    def test_literal_block_scalar_rejected(self):
-        self._expect_error("description: |\n  hello\n", "literal/folded")
+    def test_literal_block_scalar_outside_a_mapping_value_rejected(self):
+        # `key: |` is supported since #3912; a literal block as a sequence
+        # item, or with an explicit indentation indicator, is not.
+        self._expect_error("items:\n  - |\n    hello\n", "literal/folded")
+        self._expect_error("description: |2\n  hello\n", "literal/folded")
 
     def test_folded_block_scalar_rejected(self):
         self._expect_error("description: >\n  hello\n", "literal/folded")
