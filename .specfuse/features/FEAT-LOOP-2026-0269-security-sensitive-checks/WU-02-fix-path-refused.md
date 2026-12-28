@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0269/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 effort: high
 produces:
@@ -15,6 +15,12 @@ produces:
   - tests/test_security_sensitive_fix_path.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-28T21:44:34.624773+00:00
+duration_seconds: 80.003
+cost_usd: 0.474912
+input_tokens: 26
+output_tokens: 12181
 ---
 
 # T02 — autofix and automatic merge refused for a sensitive check, and the refusal reported
