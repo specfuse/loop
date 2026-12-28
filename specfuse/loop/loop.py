@@ -1020,6 +1020,9 @@ class WorkUnit:
     unsandboxed_rationale: str = ""
     verdict: str | None = None
     produces_driver_helper: list[str] = field(default_factory=list)
+    # The unit's re-arm cycle, read from frontmatter so every event of the
+    # cycle carries it, `attempt_outcome` included (#3865).
+    re_arm_count: int = 0
     # OPTIONAL author-declared deliverable contract. Names the file path(s) this
     # WU is contracted to yield. Distinct from `files_changed` (RESULT-block
     # runtime claim) and `produces_driver_helper` (driver symbols, lint-only):
@@ -1518,6 +1521,14 @@ def load_graph(feature_dir: Path) -> tuple[dict, list[GateNode]]:
     return fm, gates
 
 
+def _int_or_zero(value) -> int:
+    """A frontmatter counter as an int; absent or malformed reads as 0."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
     path = feature_dir / ref["file"]
     fm, body = read_frontmatter(path)
@@ -1662,6 +1673,7 @@ def load_wu(feature_dir: Path, ref: dict) -> WorkUnit:
         unsandboxed_rationale=unsandboxed_rationale,
         verdict=verdict,
         produces_driver_helper=produces_driver_helper,
+        re_arm_count=_int_or_zero(fm.get("re_arm_count")),
         produces=produces,
         extra_gates=extra_gates,
         prep=prep,
@@ -15167,6 +15179,7 @@ def replan_before_last_attempt(
             note_paths = persist_attempt_notes(
                 work_dir, wu.wu_id, attempt_notes)
             backend.set_wu(wu, "status", "blocked_human")
+            backend.set_wu(wu, "attempts", attempt)
             backend.set_wu(wu, "escalation_reason",
                            "replan_unchanged_body")
             write_cost_to_wu(backend, wu, cum_usage)
@@ -16225,6 +16238,7 @@ def run(
                         note_paths = persist_attempt_notes(
                             work_dir, wu.wu_id, attempt_notes)
                         backend.set_wu(wu, "status", "blocked_human")
+                        backend.set_wu(wu, "attempts", attempt - 1)
                         backend.set_wu(wu, "escalation_reason",
                                        "deterministic_refusal_repeat")
                         write_cost_to_wu(backend, wu, cum_usage)
@@ -16359,6 +16373,7 @@ def run(
                         reset_preserving_events(head_before, events_path,
                                                 untracked_before=untracked_before)
                         backend.set_wu(wu, "status", "blocked_human")
+                        backend.set_wu(wu, "attempts", attempt)
                         write_cost_to_wu(backend, wu, cum_usage)
                         wu_events.append(emit_attempt_outcome(
                             wu, attempt, "prep_halted",
@@ -16416,6 +16431,7 @@ def run(
                         reset_preserving_events(head_before, events_path,
                                                 untracked_before=untracked_before)
                         backend.set_wu(wu, "status", "blocked_human")
+                        backend.set_wu(wu, "attempts", attempt)
                         write_cost_to_wu(backend, wu, cum_usage)
                         wu_events.append(emit_attempt_outcome(
                             wu, attempt, "blocked",
@@ -17403,6 +17419,7 @@ def run(
                         note_paths = persist_attempt_notes(
                             work_dir, wu.wu_id, attempt_notes)
                         backend.set_wu(wu, "status", "blocked_human")
+                        backend.set_wu(wu, "attempts", attempt)
                         # Stamp the escalation identity into frontmatter (#200):
                         # the re-arm reproduction gate needs the exact signature
                         # at the NEXT dispatch, and events.jsonl is not read on
@@ -17569,6 +17586,7 @@ def run(
                         note_paths = persist_attempt_notes(
                             work_dir, wu.wu_id, attempt_notes)
                         backend.set_wu(wu, "status", "blocked_human")
+                        backend.set_wu(wu, "attempts", attempt)
                         backend.set_wu(wu, "escalation_reason",
                                        "convergence_plateau")
                         write_cost_to_wu(backend, wu, cum_usage)
@@ -17676,6 +17694,7 @@ def run(
                     note_paths = persist_attempt_notes(
                         work_dir, wu.wu_id, attempt_notes)
                     backend.set_wu(wu, "status", "blocked_human")
+                    backend.set_wu(wu, "attempts", wu_max_attempts)
                     write_cost_to_wu(backend, wu, cum_usage)
                     _spinout_brief = format_spinout_escalation_brief(
                         wu=wu,
