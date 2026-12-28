@@ -1331,6 +1331,22 @@ def write_frontmatter_block(path: Path, key: str, block_lines: list[str]) -> Non
 
 _FEATURE_ID_RE = _ids.FEATURE_ID_RE
 
+# An initiative feature's folder prefix: `INIT-YYYY-NNNN/FNN` is stored as
+# `INIT-YYYY-NNNN-FNN-<slug>` (adopt_feature's encoding) (#3884).
+_INIT_WU_ID_RE = re.compile(r"^(INIT-\d{4}-\d{4})/(F\d{2})(?:/|$)")
+_INIT_FOLDER_PREFIX_RE = re.compile(r"^INIT-\d{4}-\d{4}-F\d{2}$")
+
+
+def _feature_arg_for_wu_id(wu_id: str) -> str:
+    """The feature argument a work-unit id names: `FEAT-2026-0039` for
+    `FEAT-2026-0039/T02`, and `INIT-2026-0036-F12` for
+    `INIT-2026-0036/F12/T07`, whose folder is `INIT-2026-0036-F12-<slug>`
+    (#3884)."""
+    m = _INIT_WU_ID_RE.match(wu_id)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}"
+    return wu_id.split("/", 1)[0]
+
 
 def _resolve_feature_dir(arg: str) -> Path:
     """Resolve *arg* to a feature directory.
@@ -1352,7 +1368,10 @@ def _resolve_feature_dir(arg: str) -> Path:
     if _FEATURE_ID_RE.match(arg):
         arg = _ids.resolve(REPO_ROOT, arg)
 
-    if not _FEATURE_ID_RE.match(arg):
+    if _INIT_WU_ID_RE.match(arg):
+        arg = _feature_arg_for_wu_id(arg)
+
+    if not (_FEATURE_ID_RE.match(arg) or _INIT_FOLDER_PREFIX_RE.match(arg)):
         sys.exit(f"No PLAN.md under {direct}{_feature_hint()}")
 
     matches = sorted(
@@ -8037,6 +8056,30 @@ def _gate_shell_command(gate: dict, feature_dir: Path) -> str:
     return normalize_interpreter(command)
 
 
+#: How long a timed-out gate's output thread may take to drain after the
+#: process group is killed.
+_GATE_PUMP_DRAIN_SECONDS = 5.0
+#: A gate silent this long before its timeout reads as hung, not slow
+#: (#3815): five minutes, or half the gate's timeout when that is shorter.
+_GATE_HANG_SILENCE_SECONDS = 300
+
+
+def _gate_timeout_line(timeout: int, silent_for: float) -> str:
+    """The GATE TIMEOUT line, reading *silent_for* — how long the gate had
+    printed nothing before the kill — as a likely hang or a likely slow run
+    (#3815)."""
+    head = f"GATE TIMEOUT: exceeded {timeout}s and was killed (process group)"
+    silent = round(silent_for)
+    if silent_for >= min(_GATE_HANG_SILENCE_SECONDS, timeout / 2):
+        return (f"{head} — no output for the last {silent}s, likely a hang "
+                f"(a test reading stdin, an infinite loop, or a wedged "
+                f"subprocess) in what the last lines above show running.")
+    return (f"{head} — still producing output {silent}s before the kill, so "
+            f"likely slower than its limit rather than hung: raise this "
+            f"gate's `timeout_seconds` in .specfuse/verification.yml, or "
+            f"find what made it slower.")
+
+
 def _run_gate(
     gate: dict, feature_dir: Path,
     _capture_returncodes: "dict | None" = None,
@@ -8099,8 +8142,29 @@ def _run_gate(
         env=gate_child_env(child_env_without_pin_marker()),  # TMPDIR: #3789
         **popen_kwargs, **spawn_kwargs,
     )
+    # Output is read on a thread that stamps each line, so a timeout can say
+    # how long the gate had been silent: a hang and a run slower than its
+    # limit read alike in the tail, and only the silence tells them apart
+    # (#3815). The join is bounded by the same deadline as the wait: a
+    # grandchild that keeps the pipe open past the shell's exit times out
+    # here exactly as it used to inside `communicate`.
+    chunks: list[str] = []
+    last_output = [gate_started]
+
+    def _pump() -> None:
+        for line in proc.stdout:
+            chunks.append(line)
+            last_output[0] = time.monotonic()
+
+    pump = threading.Thread(target=_pump, daemon=True)
+    pump.start()
+    timeout = _gate_timeout(gate)
     try:
-        out, _ = proc.communicate(timeout=_gate_timeout(gate))
+        proc.wait(timeout=timeout)
+        pump.join(max(0.0, gate_started + timeout - time.monotonic()))
+        if pump.is_alive():
+            raise subprocess.TimeoutExpired(command, timeout)
+        out = "".join(chunks)
         ok = proc.returncode == 0
         if _capture_returncodes is not None:
             _capture_returncodes[gate["name"]] = proc.returncode
@@ -8125,13 +8189,13 @@ def _run_gate(
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 proc.kill()
-        out, _ = proc.communicate()
+        silent_for = time.monotonic() - last_output[0]
+        pump.join(_GATE_PUMP_DRAIN_SECONDS)
+        proc.wait()
+        out = "".join(chunks)
         ok = False
         tail = select_gate_report_lines(out, window=10) + [
-            f"GATE TIMEOUT: exceeded {_gate_timeout(gate)}s and was killed "
-            f"(process group) — a hang (test reading stdin, infinite loop, "
-            f"or a wedged subprocess)."
-        ]
+            _gate_timeout_line(timeout, silent_for)]
     gate_duration = round(time.monotonic() - gate_started, 3)
     _progress.gate_finished(gate["name"], ok, gate_duration)
     log_path = persist_gate_output(feature_dir, gate["name"], out)
@@ -9475,7 +9539,7 @@ def show_narrow(wu_id: str, feature_arg: "str | None" = None) -> int:
     side effect, so git is pointed at a throwaway copy of it.
     """
     if feature_arg is None and "/" in wu_id:
-        feature_dir = _resolve_feature_dir(wu_id.split("/", 1)[0])
+        feature_dir = _resolve_feature_dir(_feature_arg_for_wu_id(wu_id))
     else:
         feature_dir = find_feature(feature_arg)
     _fm, gates = load_graph(feature_dir)
@@ -12543,7 +12607,9 @@ def assert_verdict_well_formed(
         return (
             False,
             f"assert_verdict_well_formed: verdict {verdict!r} absent or not in "
-            f"VERDICT_VALUES ({sorted(VERDICT_VALUES)})",
+            f"VERDICT_VALUES ({sorted(VERDICT_VALUES)}) in the frontmatter of "
+            f"{wu.file.name} (the close work unit, not "
+            f"{RETROSPECTIVE_FILENAME})",
         )
     wu.verdict = verdict
     return True, ""
