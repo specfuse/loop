@@ -150,7 +150,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | done | `.specfuse/features/FEAT-LOOP-2026-0269-security-sensitive-checks/` | [→ archive](roadmap-archive.md#feat-loop-2026-0269) |
 | FEAT-LOOP-2026-0270 | Monitoring: vulnerability check type (the deployed version against advisories published after it shipped) | planned | — | [→ detail](#feat-loop-2026-0270) |
 | FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | planned | — | [→ detail](#feat-loop-2026-0271) |
-| FEAT-LOOP-2026-0272 | Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan | planned | — | [→ detail](#feat-loop-2026-0272) |
+| FEAT-LOOP-2026-0272 | Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan | active | `.specfuse/features/FEAT-LOOP-2026-0272-close-profiles/` | [→ detail](#feat-loop-2026-0272) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -1001,7 +1001,7 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Benefits.** Orchestrated features stop paying for ceremony the orchestrator already did or never reads, and small features can opt into the same, while every close keeps the evidence the judge and the orchestrator's merge watcher rely on, and a feature that went wrong still gets the full reflection.
 
-**Status: planned.**
+**Status: active.**
 
 ## Notes
 
