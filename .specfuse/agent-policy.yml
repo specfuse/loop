@@ -43,18 +43,16 @@ version: 1
 # repository's policy file carries tuned values". Queuing them would manufacture
 # four more `drafting-needed` escalations.
 queue:
-  # v0.38.0 scope (groomed 2026-12-22): unattended runs safe and cheap.
-  - FEAT-LOOP-2026-0223   # dollar spend cap -- a consumer is capped today (#3730)
-  - FEAT-LOOP-2026-0259   # permission profile + merge-posture preflight -- headless runs inherit bypassPermissions
-  - FEAT-LOOP-2026-0202   # bug lane skips fixed-awaiting-verification issues -- wasted sessions (#3772)
-  - FEAT-LOOP-2026-0261   # judge takes the driver's passing feature_oracle -- false not_met closes (#3768)
-  - FEAT-LOOP-2026-0256   # resource-pressure check -- OOM kills file no finding (#3729)
-  - FEAT-LOOP-2026-0260   # monitor issue cap per run -- stretch for 0.38, flood guard (#3593)
-  # v0.39+
-  - FEAT-LOOP-2026-0257   # memory-regression check -- after 0256
-  - FEAT-LOOP-2026-0262   # run-progress contract (STATUS.json)
-  - FEAT-LOOP-2026-0263   # waits: front matter, waiting status
-  - FEAT-LOOP-2026-0081   # ID collision -- behind 0082, shares /draft-feature
+  # v0.39.0 scope (groomed 2026-12-28): safe findings, fewer wasted sessions.
+  # Bugs (#3855, #3866, #3881, #3884, #3853, #3815, #3912) go first, through the bug lane.
+  # Priority 1: security in monitoring. The release may be cut after this tier.
+  - FEAT-LOOP-2026-0269   # security-sensitive checks -- issues may expose the weakness (#3920)
+  - FEAT-LOOP-2026-0270   # vulnerability check type -- after 0269 (#3919)
+  # Priority 2: fewer wasted sessions (#3838 and #3851 go through the bug lane).
+  - FEAT-LOOP-2026-0264   # specfuse rearm -- one tested command for every re-arm rule (#3837)
+  - FEAT-LOOP-2026-0266   # re-close reuses the broad run at an unchanged tree (#3840)
+  - FEAT-LOOP-2026-0265   # arming warns when feature_oracle cannot pass after unit 1 (#3839)
+  - FEAT-LOOP-2026-0271   # unit cost covers every attempt (#3885)
 
 rules:
   bugs:
