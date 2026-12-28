@@ -20,7 +20,7 @@ from specfuse.loop import (
     agent_policy, bug_lane, closing_requirements, escalation, gh_features,
     notify_sla, triage,
 )
-from specfuse.monitor import autofix_state, issues
+from specfuse.monitor import autofix_state, issues, sensitivity
 
 
 @dataclass(frozen=True)
@@ -102,6 +102,14 @@ LABEL_REGISTRY: tuple[LabelSpec, ...] = (
         colour="b60205",
         description="A failure artifact reported by specfuse monitor",
         consumer="monitor/issues.py",
+    ),
+    # FEAT-LOOP-2026-0269/T04: a finding from a `sensitivity: security` check.
+    # The bug lane's refusal reads it, so filing fails when it cannot be made.
+    LabelSpec(
+        name=sensitivity.SECURITY_LABEL,
+        colour="b60205",
+        description="A finding from a security-sensitive check; never fixed or merged automatically",
+        consumer="monitor/sensitivity.py",
     ),
     # FEAT-LOOP-2026-0260 (#3593): the one summary issue per component that
     # holds findings past the run's issue cap. Its own label, not FINDING_LABEL,

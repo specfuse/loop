@@ -33,7 +33,7 @@ This provider performs no git mutation. Its only label write is the
 from __future__ import annotations
 
 import json
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 from specfuse.agent.diagnose_invoke import AnalysisParseError, build_invocation, read_result
 from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
@@ -55,6 +55,12 @@ from specfuse.agent.state import AgentSnapshot
 from specfuse.loop.agent_policy import SEVERITY_LABEL_PREFIX
 from specfuse.monitor.diagnosis import DiagnosisParseError, parse
 from specfuse.monitor.issues import FINDING_LABEL, REDIAGNOSE_LABEL, is_reopen_comment
+from specfuse.monitor.sensitivity import (
+    diagnosis_allowed,
+    finding_identity,
+    refusal_line,
+    resolve_finding_sensitivity,
+)
 
 _ITEM_ID_PREFIX = "finding-diagnose-"
 _DEFAULT_MONITORING_CONFIG_PATH = ".specfuse/monitoring.yml"
@@ -151,12 +157,16 @@ class FindingsDiagnoseProvider:
         working_dir: str = ".",
         policy_path: Any = None,
         monitoring_config_path: str = _DEFAULT_MONITORING_CONFIG_PATH,
+        report: Optional[Callable[[str], None]] = None,
     ):
         self._repo = repo
         self._runner = runner
         self._working_dir = working_dir
         self._policy_path = policy_path
         self._monitoring_config_path = monitoring_config_path
+        # Optional so existing construction sites keep working; run() passes
+        # its reporter (FEAT-LOOP-2026-0269).
+        self._report = report or (lambda _message: None)
         self._rows: dict = {}
 
     def advertise(self, snapshot: AgentSnapshot) -> Sequence[ActionItem]:
@@ -178,17 +188,28 @@ class FindingsDiagnoseProvider:
             if component is None:
                 continue
             dial = component_diagnose_dial(monitoring_config, component)
-            if dial != _DIAGNOSE_DIAL_AUTO:
-                continue
-
             relabelled = REDIAGNOSE_LABEL in issue.labels
-            if not relabelled and not _needs_diagnosis(comments):
+
+            # FEAT-LOOP-2026-0269: a sensitive finding is not diagnosed
+            # automatically unless every matching check allows it.
+            sensitive, indexes = resolve_finding_sensitivity(body, monitoring_config, component)
+            refuse = sensitive and not diagnosis_allowed(body, monitoring_config, component)
+            if refuse and relabelled:
+                # Whatever the dial: the request gets one explaining comment.
+                pass
+            elif dial != _DIAGNOSE_DIAL_AUTO:
+                continue
+            elif not relabelled and not _needs_diagnosis(comments):
+                continue
+            elif refuse:
+                self._report(refusal_line(issue.number, body, indexes, what="diagnosis"))
                 continue
 
             item_id = f"{_ITEM_ID_PREFIX}{issue.number}"
             self._rows[item_id] = {
                 "number": issue.number, "title": issue.title, "body": body,
                 "relabelled": relabelled, "labels": tuple(issue.labels),
+                "refuse": refuse and relabelled, "indexes": indexes,
             }
             items.append(
                 ActionItem(
@@ -215,6 +236,9 @@ class FindingsDiagnoseProvider:
 
         title = row["title"]
         body = row["body"]
+
+        if row.get("refuse"):
+            return self._refuse_rediagnose(number, body, row.get("indexes"))
 
         argv, prompt = build_invocation(number, title, body, self._repo, self._working_dir)
         invoked = run_claude(argv, prompt, runner=self._runner)
@@ -253,6 +277,34 @@ class FindingsDiagnoseProvider:
             detail=f"issue #{number} diagnosed",
             spend=spend,
             cost_usd=cost_usd,
+        )
+
+    def _refuse_rediagnose(self, number: int, body: str, indexes) -> ActionOutcome:
+        """A `rediagnose` label on a sensitive finding without permission: one
+        comment saying why, the label consumed, no session."""
+        _, check_type = finding_identity(body)
+        if indexes:
+            check = ", ".join(f"checks[{i}]" for i in indexes)
+        else:
+            check = f"check type {check_type}" if check_type else "its check"
+        comment = (
+            f"Not re-diagnosing automatically: this finding comes from {check}, "
+            f"which is security-sensitive (`sensitivity: security`). Set "
+            f"`allow_diagnosis: true` on that check to allow automatic diagnosis, "
+            f"or have a person run `/diagnose-issue {number}`."
+        )
+        self._runner(
+            ["gh", "issue", "comment", str(number), "--repo", self._repo, "--body", comment],
+            check=False,
+        )
+        self._runner(
+            ["gh", "issue", "edit", str(number), "--repo", self._repo,
+             "--remove-label", REDIAGNOSE_LABEL],
+            check=False,
+        )
+        return ActionOutcome(
+            status=STATUS_COMPLETED,
+            detail=f"issue #{number}: rediagnose refused — security_sensitive",
         )
 
     def _read_labels(self, number: int) -> set:

@@ -53,6 +53,8 @@ from specfuse.loop.bug_lane_run import (
 )
 from specfuse.loop.escalation import NEEDS_HUMAN_LABEL
 from specfuse.loop.triage import BUG_LABEL
+from specfuse.monitor.issues import FINDING_LABEL
+from specfuse.monitor.sensitivity import REASON_SECURITY_SENSITIVE, SECURITY_LABEL
 
 _ITEM_ID_PREFIX = "bug-"
 
@@ -895,6 +897,16 @@ class BugsProvider:
             if _HUMAN_OWNED_LABELS.intersection(issue.labels or ()):
                 continue
             if _has_open_pr(snapshot, issue.number):
+                continue
+            # FEAT-LOOP-2026-0269: a sensitive finding's issue is never fixed
+            # or merged by the lane. Both labels, so a `security` label on an
+            # ordinary bug is not a refusal.
+            labels = issue.labels or ()
+            if FINDING_LABEL in labels and SECURITY_LABEL in labels:
+                self._report(
+                    f"bug #{issue.number} skipped — labelled {FINDING_LABEL} and "
+                    f"{SECURITY_LABEL}: {REASON_SECURITY_SENSITIVE}"
+                )
                 continue
             skipped = matching_skip_label(issue.labels, skip_labels)
             if skipped:

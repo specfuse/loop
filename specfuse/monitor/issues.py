@@ -54,7 +54,9 @@ from typing import Callable, Optional, Sequence
 
 from specfuse.loop.escalation import _default_runner, _extract_issue_number
 from specfuse.monitor.artifact import FailureArtifact
+from specfuse.monitor.fingerprint import fingerprint_artifact
 from specfuse.monitor.redaction import redact_artifact
+from specfuse.monitor.sensitivity import SECURITY, SECURITY_LABEL, SENSITIVITY_MARKER
 
 # Distinct from escalation.py's NEEDS_HUMAN_LABEL on purpose: these are
 # harvester findings, not generic operator escalations, and keeping their
@@ -266,6 +268,12 @@ def _where_type(context) -> Optional[str]:
 _TITLE_MAX = 256
 
 
+def _security_label_args(artifact: FailureArtifact) -> list:
+    """``--add-label security`` for a sensitive finding's body edit, else ``[]``
+    (the edit of any other finding is byte-identical to before)."""
+    return ["--add-label", SECURITY_LABEL] if artifact.sensitivity == SECURITY else []
+
+
 def _render_title(artifact: FailureArtifact) -> str:
     """`{component}: {failure_class} in {where}`, cut to GitHub's title limit.
 
@@ -276,8 +284,19 @@ def _render_title(artifact: FailureArtifact) -> str:
     failure class, ending it in `…`; the result is the same every cycle. A
     finding is matched by its body marker, never its title, so this does not
     touch deduplication.
+
+    A ``sensitivity: security`` artifact gets
+    ``{component}: security-sensitive {check type} finding {fingerprint[:12]}``
+    instead: the failure class and the ``Where`` entry can carry row contents
+    (FEAT-LOOP-2026-0269 decision 9).
     """
     artifact = redact_artifact(artifact)
+    if artifact.sensitivity == SECURITY:
+        title = (
+            f"{artifact.component}: security-sensitive {artifact.check_type} "
+            f"finding {fingerprint_artifact(artifact)[:12]}"
+        )
+        return title if len(title) <= _TITLE_MAX else title[: _TITLE_MAX - 1] + "…"
     head = f"{artifact.component}: "
     where = _where_type(artifact.context)
     tail = f" in {where}" if where else ""
@@ -310,6 +329,11 @@ def _render_body(
     """
     artifact = redact_artifact(artifact)
     first_seen = last_seen if first_seen is None else first_seen
+    if artifact.sensitivity == SECURITY:
+        return _render_sensitive_body(
+            fingerprint, artifact, occurrences=occurrences, last_seen=last_seen,
+            first_seen=first_seen, messages=messages, seen=seen,
+        )
     lines = [
         _marker(fingerprint),
         _render_meta(occurrences=occurrences, last_seen=last_seen, first_seen=first_seen, messages=messages),
@@ -341,6 +365,71 @@ def _render_body(
             lines.extend(["", f"**{label}:**", "```", value, "```"])
         else:
             lines.append(f"**{label}:** {value}")
+    return "\n".join(lines)
+
+
+def _reported_context(artifact: FailureArtifact) -> list:
+    """The ``(label, value)`` context entries a sensitive check's
+    ``report_fields`` names, in that order; a name the artifact lacks is left
+    out. ``artifact`` is already redacted, so the values are too."""
+    context = artifact.context or {}
+    return [
+        (name, context[name]) for name in dict.fromkeys(artifact.report_fields or ())
+        if name in context
+    ]
+
+
+def _render_sensitive_body(
+    fingerprint: str,
+    artifact: FailureArtifact,
+    *,
+    occurrences: int,
+    last_seen: float,
+    first_seen: float,
+    messages: Optional[tuple],
+    seen: Optional[SeenThisRun],
+) -> str:
+    """The body of a ``sensitivity: security`` finding (decisions 2, 9).
+
+    Names the component, the check (type and position), the fingerprint and
+    the target coordinates; leaves out the observed text, the failure class
+    and signature, ``Instances`` and every context entry.
+    """
+    where = (
+        f"checks[{artifact.check_index}]"
+        if artifact.check_index is not None else "its `checks` entry"
+    )
+    lines = [
+        _marker(fingerprint),
+        _render_meta(occurrences=occurrences, last_seen=last_seen, first_seen=first_seen, messages=messages),
+        SENSITIVITY_MARKER,
+        "",
+        f"**Component:** {artifact.component}",
+        f"**Check type:** {artifact.check_type}",
+        f"**Check:** {where} of this component in `.specfuse/monitoring.yml`",
+        f"**Fingerprint:** {fingerprint}",
+    ]
+    if artifact.target_coordinates:
+        coords = ", ".join(f"{k}={v}" for k, v in sorted(artifact.target_coordinates.items()))
+        lines.append(f"**Target:** {coords}")
+    reported = _reported_context(artifact)
+    for label, value in reported:
+        if "\n" in value:
+            lines.extend(["", f"**{label}:**", "```", value, "```"])
+        else:
+            lines.append(f"**{label}:** {value}")
+    lines.append("")
+    lines.append(
+        "This check is marked `sensitivity: security`: the observed rows are "
+        "left out of this issue. Run the check's query to see them."
+    )
+    lines.append("")
+    lines.append(f"**Occurrences:** {occurrences}")
+    lines.append(f"**First seen:** {_iso(first_seen)}")
+    lines.append(f"**Last updated:** {_iso(last_seen)}")
+    if seen is not None:
+        span = f", first {seen.first}, last {seen.last}" if seen.first and seen.last else ""
+        lines.append(f"**Seen this run:** {seen.count}{span} (UTC)")
     return "\n".join(lines)
 
 
@@ -532,6 +621,12 @@ def record_finding(
         )
         title = _render_title(artifact)
         labels = [FINDING_LABEL]
+        if artifact.sensitivity == SECURITY:
+            # The bug lane's refusal reads this label, so it is not cosmetic:
+            # a failure to create it propagates and the finding is not filed.
+            if ensure_label is not None:
+                ensure_label(SECURITY_LABEL)
+            labels.append(SECURITY_LABEL)
         for label in (_label("component", artifact.component), _label("check", artifact.check_type)):
             if ensure_label is not None:
                 # #3656: these labels only help a person sort issues. One that
@@ -601,6 +696,7 @@ def record_finding(
                     fingerprint, artifact, occurrences=occurrences, last_seen=now,
                     first_seen=first_seen, messages=messages, seen=seen,
                 ),
+                *_security_label_args(artifact),
             ],
             check=True,
         )
@@ -614,7 +710,8 @@ def record_finding(
         first_seen=first_seen, messages=messages, seen=seen,
     )
     runner(
-        ["gh", "issue", "edit", number, "--repo", repo, "--body", new_body],
+        ["gh", "issue", "edit", number, "--repo", repo, "--body", new_body,
+         *_security_label_args(artifact)],
         check=True,
     )
     return number
