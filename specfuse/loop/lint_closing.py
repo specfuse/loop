@@ -51,6 +51,7 @@ class ClosingContext:
     gate_num: int | None
     wfm: dict
     wbody: str
+    wu_file: str = ""
     _diff_paths: list[str] | None = field(default=None, repr=False)
     _failures_present: bool | None = field(default=None, repr=False)
     _off_plan: bool | None = field(default=None, repr=False)
@@ -180,7 +181,11 @@ def _check_doc_or_roadmap_diff(req: creq.Requirement, ctx: ClosingContext):
 def _check_verdict_well_formed(req: creq.Requirement, ctx: ClosingContext):
     verdict = ctx.wfm.get("verdict")
     if verdict is None:
-        return False, "verdict frontmatter field is absent"
+        where = f" from {ctx.wu_file}" if ctx.wu_file else ""
+        return False, (
+            f"verdict frontmatter field is absent{where} (the close work "
+            f"unit's own frontmatter, not {creq.RETROSPECTIVE_FILENAME})"
+        )
     legal = req.allowed_values or creq.VERDICT_VALUES
     if verdict in creq.LEGACY_VERDICT_VALUES:
         return False, (
@@ -526,6 +531,7 @@ def lint_closing(feature_dir: Path) -> tuple[list[str], list[str]]:
         gate_num=gate_num,
         wfm=found["fm"],
         wbody=found["body"],
+        wu_file=found["path"].name,
     )
 
     findings: list[str] = []
