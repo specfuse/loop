@@ -5513,6 +5513,34 @@ class BookkeepingCommitError(RuntimeError):
     """
 
 
+#: Seconds to wait before each retry of a bookkeeping `git add` that git
+#: refused on an index lock (#3890). A background `git gc --auto` after the
+#: commits just before can hold the lock for a moment; a stale lock does not
+#: clear, so the retries are few and short.
+BOOKKEEPING_ADD_RETRY_DELAYS: "tuple[float, ...]" = (1.0, 3.0)
+
+
+def _bookkeeping_add(paths: list) -> None:
+    """`git add -f` *paths*, retrying an index lock; raise BookkeepingCommitError.
+
+    A failed add used to escape as a bare CalledProcessError with git's
+    stderr swallowed, crashing the driver before the terminal flips (#3890).
+    """
+    for delay in (*BOOKKEEPING_ADD_RETRY_DELAYS, None):
+        try:
+            git("add", "-f", *paths)
+            return
+        except subprocess.CalledProcessError as exc:
+            stderr = (exc.stderr or "").strip()
+            if delay is None or "index.lock" not in stderr:
+                raise BookkeepingCommitError(
+                    f"bookkeeping `git add` failed (exit {exc.returncode})"
+                    f" for {', '.join(paths)}.\n"
+                    f"--- git stderr ---\n{stderr}"
+                ) from exc
+            time.sleep(delay)
+
+
 def commit_bookkeeping(paths: list, message: str) -> str | None:
     """Stage specific paths and create a chore(loop) bookkeeping commit.
 
@@ -5533,7 +5561,7 @@ def commit_bookkeeping(paths: list, message: str) -> str | None:
     # -f: caller curates the path list (driver-managed bookkeeping state); some
     # paths intentionally live under `.specfuse/**/work/` which the scaffold
     # gitignores. Force-add bypasses the ignore for these known paths only.
-    git("add", "-f", *existing)
+    _bookkeeping_add(existing)
     if not git("status", "--porcelain"):
         return None  # all paths were already in their committed state
     # --no-verify: internal driver commits belong to the `--all` scan trust
@@ -5775,6 +5803,49 @@ def save_attempt_work(head_before: str, ref: str, paths: list,
     except (OSError, subprocess.CalledProcessError):
         return False
     return True
+
+
+def settle_tree_before_escalation(
+    wu_id: str, attempt: int, head_before: str, events_path: Path,
+    wu_file: Path,
+    untracked_before: "set[str] | frozenset[str] | None" = None,
+) -> "str | None":
+    """Save and reset a tree a unit is escalating on; return the saved ref.
+
+    A guard refusal keeps the attempt's tree for the next attempt to repair
+    (FEAT-2026-0103), and a convergent unit keeps its best tree (#2650). When
+    the unit then escalates without another attempt -- a repeated refusal,
+    attempt exhaustion, a convergence plateau -- that tree was left in place
+    and the next unit the run dispatched started on top of it, so its squash
+    swept the stuck unit's edits in under its own message (#3850).
+
+    Ends those escalations the way the `blocked` branch does (#3657): keep
+    the edits under `attempt_work_ref`, then `reset_preserving_events` to the
+    dispatch commit. A tree with nothing outside the driver's own bookkeeping
+    is left alone and returns None, as does a save git refuses (the reset
+    still happens: losing the copy must never leave the tree dirty).
+    """
+    touched = [
+        p for p in git_diff_names(head_before, "HEAD", worktree=True,
+                                  exclude=(wu_file, events_path))
+        if p not in (untracked_before or ())]
+    if not touched:
+        return None
+    ref = attempt_work_ref(wu_id, attempt)
+    saved = save_attempt_work(
+        head_before, ref, touched,
+        f"{wu_id} attempt {attempt} (escalated)\n\n"
+        f"Saved by the loop driver before its reset.")
+    reset_preserving_events(head_before, events_path,
+                            untracked_before=untracked_before)
+    return ref if saved else None
+
+
+def saved_work_sentence(head_before: str, ref: str) -> str:
+    """The escalation sentence that tells the operator where the work went."""
+    return (f"\n\nThe attempt's work was saved before the reset: "
+            f"`git diff {head_before[:12]} {ref}` shows it, and "
+            f"`git diff {head_before[:12]} {ref} | git apply` puts it back.")
 
 
 def retain_tree_after_refusal(
@@ -12162,6 +12233,64 @@ def maybe_auto_close_intermediate(
     return True, decision
 
 
+def _latest_judged_payload(events_path: Path, wu_id: str) -> "dict | None":
+    """Payload of the last `judged` event for *wu_id*, or None."""
+    latest = None
+    try:
+        lines = events_path.read_text().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if (isinstance(event, dict) and event.get("event_type") == "judged"
+                and event.get("correlation_id") == wu_id):
+            latest = event.get("payload") or {}
+    return latest
+
+
+def stranded_terminal_close(
+    gate: "GateNode", feature_dir: Path, events_path: Path,
+) -> "WorkUnit | None":
+    """The terminal close whose flips an earlier run never fired (#3890).
+
+    The flips fire only for a close the current run dispatched, so a run that
+    died between the judged close and `_fire_and_verify_terminal_flips` (a
+    failed bookkeeping commit) left a met, judged close stranded: PLAN and the
+    roadmap row `active`, nothing archived, and every later run reporting the
+    inconsistency instead of repairing it.
+
+    Returns the close only when the earlier run would have fired the flips:
+    PLAN.md is not `done`, the close is `done` with a verdict that permits
+    them, and the close's last `judged` event exists and is not `unjudged`
+    (a met no judge reviewed is withheld on purpose, #3620). A disabled
+    judge still records a `judged` event, so it is not refused here.
+    """
+    plan_fm, _ = read_frontmatter(feature_dir / "PLAN.md")
+    if plan_fm.get("status") == "done":
+        return None
+    for ref in gate.refs:
+        path = feature_dir / ref["file"]
+        if not path.is_file():
+            continue
+        fm, _ = read_frontmatter(path)
+        if fm.get("type") != "close":
+            continue
+        if fm.get("status") != DONE:
+            return None
+        if not verdict_permits_terminal_flips(fm.get("verdict") or None):
+            return None
+        judged = _latest_judged_payload(events_path, fm.get("id", ""))
+        if judged is None or judged.get("unjudged"):
+            return None
+        close = load_wu(feature_dir, ref)
+        close.verdict = fm.get("verdict") or None
+        return close
+    return None
+
+
 def _fire_and_verify_terminal_flips(
     close_wu: "WorkUnit",
     feature_dir: Path,
@@ -15381,6 +15510,14 @@ def run(
             print("Run `specfuse lint` on this feature to see every such "
                   "problem at once.")
             return 1
+        # #3886: `defaults.environment_markers` is otherwise read only after a
+        # gate fails, so a malformed entry cost an attempt and then escaped as
+        # a traceback. Read it before anything is dispatched.
+        try:
+            resolve_environment_markers(load_verification())
+        except ValueError as malformed:
+            print(f"\nGate {gate.number} cannot start: {malformed}")
+            return 1
         print(f"== {feature_id} — Gate {gate.number} [{gate.status}] "
               f"({len(units)} work units) ==")
         # #3320: the binding-block budget check had no caller. Reported once per
@@ -15975,7 +16112,6 @@ def run(
                 # build output is already indistinguishable from what was
                 # on disk when it started.
                 ignored_before = ignored_paths()
-                backend.set_wu(wu, "status", "in_progress")
                 # Stamp the resolved execution metadata into the WU frontmatter so
                 # it is visible when you read the .md (not only on the console /
                 # in events.jsonl): the model + effort it runs with (override or
@@ -15984,12 +16120,25 @@ def run(
                 # Written after head_before so they ride the WU's squash commit;
                 # idempotent on retries/re-arms (same values overwrite cleanly,
                 # started_at refreshes to the latest dispatch).
-                backend.set_wu(wu, "model", wu.model)
-                backend.set_wu(wu, "effort", wu.effort)
-                backend.set_wu(wu, "gate_set", GATES_FOR_TYPE.get(wu.type, "code"))
-                backend.set_wu(wu, "driver_version", DRIVER_VERSION)
-                backend.set_wu(wu, "started_at",
-                               dt.datetime.now(dt.timezone.utc).isoformat())
+                #
+                # Uncommitted, so a failed attempt's `reset --hard head_before`
+                # erases it: `_stamp_dispatch` re-applies it at the top of every
+                # attempt, or a retry is verified with the unit reading
+                # `pending` and an oracle scoped to started units checks
+                # nothing (#3856). started_at stays the unit's first dispatch.
+                _started_at = dt.datetime.now(dt.timezone.utc).isoformat()
+
+                def _stamp_dispatch(wu: "WorkUnit" = wu,
+                                    _started_at: str = _started_at) -> None:
+                    backend.set_wu(wu, "status", "in_progress")
+                    backend.set_wu(wu, "model", wu.model)
+                    backend.set_wu(wu, "effort", wu.effort)
+                    backend.set_wu(wu, "gate_set",
+                                   GATES_FOR_TYPE.get(wu.type, "code"))
+                    backend.set_wu(wu, "driver_version", DRIVER_VERSION)
+                    backend.set_wu(wu, "started_at", _started_at)
+
+                _stamp_dispatch()
                 # Events and per-attempt notes are buffered in memory during the
                 # WU's lifecycle and flushed at outcome time. This prevents the
                 # `git reset --hard` between failed attempts from silently
@@ -16076,6 +16225,11 @@ def run(
                     # session that would buy nothing is never paid for.
                     if refusal_history_repeats(refusal_history):
                         _rsum = refusal_history[-1][0]
+                        # The refused attempt's tree was retained for a repair
+                        # that will not run now (#3850).
+                        _drr_ref = settle_tree_before_escalation(
+                            wu.wu_id, attempt - 1, head_before, events_path,
+                            wu.file, untracked_before)
                         note_paths = persist_attempt_notes(
                             work_dir, wu.wu_id, attempt_notes)
                         backend.set_wu(wu, "status", "blocked_human")
@@ -16092,6 +16246,9 @@ def run(
                             wu_max_attempts, attempt_outcomes,
                             replanned_this_wu,
                         )
+                        if _drr_ref:
+                            _drr_message += saved_work_sentence(
+                                head_before, _drr_ref)
                         wu_events.append(build_event(
                             "human_escalation", wu.wu_id, {
                                 "reason": "deterministic_refusal_repeat",
@@ -16099,6 +16256,7 @@ def run(
                                 "attempts": attempt - 1,
                                 "attempts_usage": attempts_usage,
                                 "message": _drr_message,
+                                **({"saved_ref": _drr_ref} if _drr_ref else {}),
                             }))
                         flush_events(events_path, wu_events)
                         _progress_path = record_progress_entry(
@@ -16118,6 +16276,8 @@ def run(
                               f"inputs. Not dispatching attempt {attempt}.")
                         blocked = True
                         break
+                    if attempt > 1:
+                        _stamp_dispatch(wu)
                     backend.set_wu(wu, "attempts", attempt)
                     print(f"   [{time.strftime('%H:%M:%S')}] attempt "
                           f"{attempt}/{wu_max_attempts} model={wu.model} "
@@ -17409,6 +17569,11 @@ def run(
                                     f"{wu.wu_id}\n\nFeature: {feature_id}",
                                 )
                     if _converge_blocked:
+                        # A plateau escalates on the tree the attempt left
+                        # (#3850).
+                        _plateau_ref = settle_tree_before_escalation(
+                            wu.wu_id, attempt, head_before, events_path,
+                            wu.file, untracked_before)
                         note_paths = persist_attempt_notes(
                             work_dir, wu.wu_id, attempt_notes)
                         backend.set_wu(wu, "status", "blocked_human")
@@ -17424,6 +17589,9 @@ def run(
                             wu_max_attempts, attempt_outcomes,
                             replanned_this_wu,
                         )
+                        if _plateau_ref:
+                            _plateau_message += saved_work_sentence(
+                                head_before, _plateau_ref)
                         wu_events.append(build_event(
                             "human_escalation", wu.wu_id, {
                                 "reason": "convergence_plateau",
@@ -17431,6 +17599,8 @@ def run(
                                 "best_findings": convergence.best_findings,
                                 "attempts_usage": attempts_usage,
                                 "message": _plateau_message,
+                                **({"saved_ref": _plateau_ref}
+                                   if _plateau_ref else {}),
                             }))
                         flush_events(events_path, wu_events)
                         _progress_path = record_progress_entry(
@@ -17491,8 +17661,10 @@ def run(
                     print(f"   FAIL attempt {attempt}/{wu_max_attempts}")
                 else:
                     # for-else: ran out of attempts without break = spinning.
-                    # The reset has already happened in the failed/zero_token
-                    # branch above. Flush attempt notes to disk for human
+                    # A failed or zero-token last attempt was reset in its
+                    # branch above; a guard-refused one kept its tree for a
+                    # repair that will not run, so save and reset it here
+                    # (#3850). Flush attempt notes to disk for human
                     # inspection, mark the WU blocked_human, then commit it.
                     #
                     # Distinguish two spinning shapes in the event payload:
@@ -17506,6 +17678,9 @@ def run(
                         o == "zero_token" for o in attempt_outcomes)
                     reason = ("all_attempts_zero_token" if all_zero
                               else "spinning_detected")
+                    _spin_ref = settle_tree_before_escalation(
+                        wu.wu_id, attempt, head_before, events_path,
+                        wu.file, untracked_before)
                     note_paths = persist_attempt_notes(
                         work_dir, wu.wu_id, attempt_notes)
                     backend.set_wu(wu, "status", "blocked_human")
@@ -17524,6 +17699,9 @@ def run(
                         replanned=replanned_this_wu,
                         resume_command=resume_command_for(feature_id),
                     )
+                    if _spin_ref:
+                        _spinout_brief += saved_work_sentence(
+                            head_before, _spin_ref)
                     wu_events.append(build_event("human_escalation", wu.wu_id, {
                         "reason": reason,
                         "failure_class": _fc,
@@ -17532,6 +17710,7 @@ def run(
                         "attempts": wu_max_attempts,
                         "attempts_usage": attempts_usage,
                         "message": _spinout_brief,
+                        **({"saved_ref": _spin_ref} if _spin_ref else {}),
                     }))
                     flush_events(events_path, wu_events)
                     # Post-dispatch budget breach check (#2174): see the
@@ -17729,6 +17908,20 @@ def run(
         if _terminal_auto_closed_wu is not None:
             rc = _fire_and_verify_terminal_flips(
                 _terminal_auto_closed_wu, feature_dir, events_path, feature_id,
+                gate.number, sorted(done_ids),
+            )
+            if rc:
+                return rc
+        elif (close_wu_for_terminal is None and is_terminal_gate
+              and (_stranded := stranded_terminal_close(
+                  gate, feature_dir, events_path)) is not None):
+            # An earlier run judged this close met and died before the flips
+            # (#3890); this run did not dispatch it, so fire them here.
+            print(f"\n   {_stranded.wu_id} was judged and closed by an "
+                  f"earlier run whose terminal flips never fired — firing "
+                  f"them now.")
+            rc = _fire_and_verify_terminal_flips(
+                _stranded, feature_dir, events_path, feature_id,
                 gate.number, sorted(done_ids),
             )
             if rc:
