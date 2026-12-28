@@ -5513,6 +5513,34 @@ class BookkeepingCommitError(RuntimeError):
     """
 
 
+#: Seconds to wait before each retry of a bookkeeping `git add` that git
+#: refused on an index lock (#3890). A background `git gc --auto` after the
+#: commits just before can hold the lock for a moment; a stale lock does not
+#: clear, so the retries are few and short.
+BOOKKEEPING_ADD_RETRY_DELAYS: "tuple[float, ...]" = (1.0, 3.0)
+
+
+def _bookkeeping_add(paths: list) -> None:
+    """`git add -f` *paths*, retrying an index lock; raise BookkeepingCommitError.
+
+    A failed add used to escape as a bare CalledProcessError with git's
+    stderr swallowed, crashing the driver before the terminal flips (#3890).
+    """
+    for delay in (*BOOKKEEPING_ADD_RETRY_DELAYS, None):
+        try:
+            git("add", "-f", *paths)
+            return
+        except subprocess.CalledProcessError as exc:
+            stderr = (exc.stderr or "").strip()
+            if delay is None or "index.lock" not in stderr:
+                raise BookkeepingCommitError(
+                    f"bookkeeping `git add` failed (exit {exc.returncode})"
+                    f" for {', '.join(paths)}.\n"
+                    f"--- git stderr ---\n{stderr}"
+                ) from exc
+            time.sleep(delay)
+
+
 def commit_bookkeeping(paths: list, message: str) -> str | None:
     """Stage specific paths and create a chore(loop) bookkeeping commit.
 
@@ -5533,7 +5561,7 @@ def commit_bookkeeping(paths: list, message: str) -> str | None:
     # -f: caller curates the path list (driver-managed bookkeeping state); some
     # paths intentionally live under `.specfuse/**/work/` which the scaffold
     # gitignores. Force-add bypasses the ignore for these known paths only.
-    git("add", "-f", *existing)
+    _bookkeeping_add(existing)
     if not git("status", "--porcelain"):
         return None  # all paths were already in their committed state
     # --no-verify: internal driver commits belong to the `--all` scan trust
@@ -12205,6 +12233,64 @@ def maybe_auto_close_intermediate(
     return True, decision
 
 
+def _latest_judged_payload(events_path: Path, wu_id: str) -> "dict | None":
+    """Payload of the last `judged` event for *wu_id*, or None."""
+    latest = None
+    try:
+        lines = events_path.read_text().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if (isinstance(event, dict) and event.get("event_type") == "judged"
+                and event.get("correlation_id") == wu_id):
+            latest = event.get("payload") or {}
+    return latest
+
+
+def stranded_terminal_close(
+    gate: "GateNode", feature_dir: Path, events_path: Path,
+) -> "WorkUnit | None":
+    """The terminal close whose flips an earlier run never fired (#3890).
+
+    The flips fire only for a close the current run dispatched, so a run that
+    died between the judged close and `_fire_and_verify_terminal_flips` (a
+    failed bookkeeping commit) left a met, judged close stranded: PLAN and the
+    roadmap row `active`, nothing archived, and every later run reporting the
+    inconsistency instead of repairing it.
+
+    Returns the close only when the earlier run would have fired the flips:
+    PLAN.md is not `done`, the close is `done` with a verdict that permits
+    them, and the close's last `judged` event exists and is not `unjudged`
+    (a met no judge reviewed is withheld on purpose, #3620). A disabled
+    judge still records a `judged` event, so it is not refused here.
+    """
+    plan_fm, _ = read_frontmatter(feature_dir / "PLAN.md")
+    if plan_fm.get("status") == "done":
+        return None
+    for ref in gate.refs:
+        path = feature_dir / ref["file"]
+        if not path.is_file():
+            continue
+        fm, _ = read_frontmatter(path)
+        if fm.get("type") != "close":
+            continue
+        if fm.get("status") != DONE:
+            return None
+        if not verdict_permits_terminal_flips(fm.get("verdict") or None):
+            return None
+        judged = _latest_judged_payload(events_path, fm.get("id", ""))
+        if judged is None or judged.get("unjudged"):
+            return None
+        close = load_wu(feature_dir, ref)
+        close.verdict = fm.get("verdict") or None
+        return close
+    return None
+
+
 def _fire_and_verify_terminal_flips(
     close_wu: "WorkUnit",
     feature_dir: Path,
@@ -17800,6 +17886,20 @@ def run(
         if _terminal_auto_closed_wu is not None:
             rc = _fire_and_verify_terminal_flips(
                 _terminal_auto_closed_wu, feature_dir, events_path, feature_id,
+                gate.number, sorted(done_ids),
+            )
+            if rc:
+                return rc
+        elif (close_wu_for_terminal is None and is_terminal_gate
+              and (_stranded := stranded_terminal_close(
+                  gate, feature_dir, events_path)) is not None):
+            # An earlier run judged this close met and died before the flips
+            # (#3890); this run did not dispatch it, so fire them here.
+            print(f"\n   {_stranded.wu_id} was judged and closed by an "
+                  f"earlier run whose terminal flips never fired — firing "
+                  f"them now.")
+            rc = _fire_and_verify_terminal_flips(
+                _stranded, feature_dir, events_path, feature_id,
                 gate.number, sorted(done_ids),
             )
             if rc:
