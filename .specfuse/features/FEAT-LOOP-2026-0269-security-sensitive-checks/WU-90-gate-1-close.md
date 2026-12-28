@@ -12,9 +12,9 @@ verdict: met
 driver_version: 0.38.0
 started_at: 2026-12-28T22:12:38.043616+00:00
 duration_seconds: 216.469
-cost_usd: 1.189836
-input_tokens: 68
-output_tokens: 30241
+cost_usd: 1.395437
+input_tokens: 76
+output_tokens: 31345
 ---
 
 # G1-CLOSE — terminal close
