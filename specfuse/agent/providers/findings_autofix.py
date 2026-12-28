@@ -43,7 +43,7 @@ provider performs no git mutation of its own -- it invokes through
 from __future__ import annotations
 
 import json
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 from specfuse.agent.monitoring_read import component_for_finding, load_monitoring_config
 from specfuse.agent.run import (
@@ -61,6 +61,7 @@ from specfuse.monitor.autofix import DECLINE, FIRE, ROUTE_TO_HUMAN
 from specfuse.monitor.autofix_run import run_autofix
 from specfuse.monitor.diagnosis import DiagnosisParseError, parse
 from specfuse.monitor.issues import FINDING_LABEL
+from specfuse.monitor.sensitivity import refusal_line, resolve_finding_sensitivity
 
 _ITEM_ID_PREFIX = "finding-autofix-"
 _DEFAULT_MONITORING_CONFIG_PATH = ".specfuse/monitoring.yml"
@@ -174,12 +175,17 @@ class FindingsAutofixProvider:
         working_dir: str = ".",
         policy_path: Any = None,
         monitoring_config_path: str = _DEFAULT_MONITORING_CONFIG_PATH,
+        report: Optional[Callable[[str], None]] = None,
     ):
         self._repo = repo
         self._runner = runner
         self._working_dir = working_dir
         self._policy_path = policy_path
         self._monitoring_config_path = monitoring_config_path
+        # Optional so every existing construction site keeps working; a refusal
+        # with nowhere to report is dropped rather than raising. run() passes
+        # its own reporter (FEAT-LOOP-2026-0269).
+        self._report = report or (lambda _message: None)
         self._rows: dict = {}
 
     def advertise(self, snapshot: AgentSnapshot) -> Sequence[ActionItem]:
@@ -206,6 +212,13 @@ class FindingsAutofixProvider:
 
             diagnosis = _latest_diagnosis(comments)
             if diagnosis is None:
+                continue
+
+            # FEAT-LOOP-2026-0269: a sensitive finding is never advertised for
+            # autofix; the refusal is reported, not silent.
+            sensitive, indexes = resolve_finding_sensitivity(body, monitoring_config, component)
+            if sensitive:
+                self._report(refusal_line(issue.number, body, indexes))
                 continue
 
             item_id = f"{_ITEM_ID_PREFIX}{issue.number}"
