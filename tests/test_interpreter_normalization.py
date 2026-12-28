@@ -45,7 +45,7 @@ class TestWin32GateCommandPython3Normalized(unittest.TestCase):
         cfg = {"code": [{"name": "unit", "command": 'python3 -m unittest discover'}]}
         fake_proc = mock.Mock()
         fake_proc.pid = 4321
-        fake_proc.communicate.return_value = ("ok", None)
+        fake_proc.stdout = iter(["ok"])  # read on a thread since #3815
         fake_proc.returncode = 0
 
         with tempfile.TemporaryDirectory() as d:
@@ -90,7 +90,7 @@ class TestPosixPython3Unchanged(unittest.TestCase):
         cfg = {"code": [{"name": "unit", "command": 'python3 -m unittest discover'}]}
         fake_proc = mock.Mock()
         fake_proc.pid = 1234
-        fake_proc.communicate.return_value = ("ok", None)
+        fake_proc.stdout = iter(["ok"])  # read on a thread since #3815
         fake_proc.returncode = 0
 
         with tempfile.TemporaryDirectory() as d:
