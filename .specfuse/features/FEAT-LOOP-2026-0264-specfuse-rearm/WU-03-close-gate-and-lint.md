@@ -1,0 +1,48 @@
+---
+id: FEAT-LOOP-2026-0264/T03
+type: implementation
+status: pending
+attempts: 0
+planned_cost_usd: 3.00
+produces:
+  - specfuse/loop/rearm.py
+  - tests/test_rearm_close_gate.py
+---
+
+# T03 — a re-armed close loses its verdict, the gate reopens, the feature is linted
+
+**Objective.** Re-arming a `close` / `close-intermediate` unit removes `verdict:` in the same write,
+an `awaiting_review` gate goes back to `open`, and the command lints the feature before printing the
+resume command.
+
+**Context.** `FEAT-LOOP-2026-0264/T03`; `GATE-01.md` clause 3; PLAN.md decisions 3 and 4,
+assumption A3 (a `done` close is re-armable); issue #3837 (a hand re-arm kept a judge-lowered
+`verdict: not_met`; T01 already proves the `prior_status: done` trap). The driver clears the verdict again at
+dispatch (`fold_cumulative_on_rearm`, #3826, `tests/test_rearm_clears_close_verdict.py`); this
+makes `specfuse/loop/rearm.py` remove the key at re-arm time so the file is right before any run. The gate is the `GateNode`
+from `loop.load_graph` whose refs hold the unit; its file gets one write setting `status: open`
+only when it reads `awaiting_review`. Lint: `specfuse.loop.lint_plan.lint(feature_dir)` after the
+writes; no errors → exit 0 and print the resume command; errors → print them, say the re-arm was
+written, withhold the resume command, exit 1. `--dry-run` (T02) also lists the verdict removal and
+the gate change and still writes nothing.
+
+**Acceptance criteria.**
+
+1. Red first: `tests/test_rearm_close_gate.py::CloseVerdict::test_done_close_loses_verdict` (new)
+   fails on HEAD and passes after this unit's edits.
+2. `CloseVerdict`: a `done` close with `verdict: not_met` and a `blocked_human` `close-intermediate`
+   with a verdict each end with no `verdict` key in `read_frontmatter`, re-armed in one write.
+3. `GateReopen`: an `awaiting_review` gate ends `open`; an `open` gate file is byte-identical
+   afterwards; `--dry-run` names the gate change and writes nothing.
+4. `LintAfterRearm`: a clean fixture exits 0 with the resume command; a fixture with a lint error
+   elsewhere in the feature exits 1, prints the error and omits the resume command.
+
+**Do not touch.** `specfuse.loop.loop` (the driver's fold is out of scope, decision 8),
+`specfuse/loop/lint_plan.py`, the T01/T02 test modules, both skill copies and `docs/` (T05).
+
+**Verification.** The narrow tier for `implementation`, plus `python3 -m unittest tests.test_rearm_close_gate
+tests.test_rearm_refusals tests.test_rearm_oracle tests.test_rearm_clears_close_verdict -b`.
+
+**Escalation triggers.** If `lint_plan.lint` rejects a correctly re-armed fixture (for example a
+close at `pending` with no verdict), block naming the lint message: that is a lint rule to discuss,
+not one to edit here.
