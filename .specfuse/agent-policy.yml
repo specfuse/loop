@@ -50,6 +50,7 @@ queue:
   - FEAT-LOOP-2026-0270   # vulnerability check type -- after 0269 (#3919)
   # Priority 2: fewer wasted sessions (#3838 and #3851 go through the bug lane).
   - FEAT-LOOP-2026-0264   # specfuse rearm -- one tested command for every re-arm rule (#3837)
+  - FEAT-LOOP-2026-0272   # close profiles -- light close for adopted and small features (#3936)
   - FEAT-LOOP-2026-0266   # re-close reuses the broad run at an unchanged tree (#3840)
   - FEAT-LOOP-2026-0265   # arming warns when feature_oracle cannot pass after unit 1 (#3839)
   - FEAT-LOOP-2026-0271   # unit cost covers every attempt (#3885)
