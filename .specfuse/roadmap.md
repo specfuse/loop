@@ -147,7 +147,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0266 | A re-close at an unchanged code tree reuses the broad run and the full-suite result | planned | — | [→ detail](#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
 | FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
-| FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | planned | — | [→ detail](#feat-loop-2026-0269) |
+| FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | active | `.specfuse/features/FEAT-LOOP-2026-0269-security-sensitive-checks/` | [→ detail](#feat-loop-2026-0269) |
 | FEAT-LOOP-2026-0270 | Monitoring: vulnerability check type (the deployed version against advisories published after it shipped) | planned | — | [→ detail](#feat-loop-2026-0270) |
 | FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | planned | — | [→ detail](#feat-loop-2026-0271) |
 
@@ -976,7 +976,7 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Benefits.** A project can monitor security properties without publishing its weaknesses or letting an agent edit its controls. Prerequisite for FEAT-LOOP-2026-0270.
 
-**Status: planned.**
+**Status: active.**
 
 <a id="feat-loop-2026-0270"></a>
 ## FEAT-LOOP-2026-0270 — Monitoring: vulnerability check type (the deployed version against advisories published after it shipped)
