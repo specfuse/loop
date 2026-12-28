@@ -36,7 +36,7 @@ import re
 from pathlib import Path
 
 from specfuse.monitor.durations import DURATION_GRAMMAR, parse_duration_seconds
-from specfuse.monitor.sensitivity import SENSITIVITY_VALUES
+from specfuse.monitor.sensitivity import SECURITY, SENSITIVITY_VALUES
 
 from . import _miniyaml
 
@@ -236,6 +236,37 @@ def _check_components(components: object, source: str) -> list[str]:
     return findings
 
 
+#: Keys that only mean something on a ``sensitivity: security`` check.
+_COMPANION_KEYS = ("report_fields", "allow_diagnosis", "allow_public_repo")
+
+
+def _check_companion_keys(check: dict, component_label: str, index: int) -> list[str]:
+    """Lint ``report_fields`` / ``allow_diagnosis`` / ``allow_public_repo``
+    (FEAT-LOOP-2026-0269): each needs ``sensitivity: security`` on its check;
+    ``report_fields`` is a list of non-empty strings, the others booleans."""
+    findings: list[str] = []
+    where = f"component '{component_label}': checks[{index}]"
+    for key in _COMPANION_KEYS:
+        if key not in check:
+            continue
+        if check.get("sensitivity") != SECURITY:
+            findings.append(
+                f"{where}: '{key}' requires 'sensitivity: {SECURITY}' on the same check"
+            )
+        value = check[key]
+        if key == "report_fields":
+            if not isinstance(value, list) or not all(
+                isinstance(item, str) and item.strip() for item in value
+            ):
+                findings.append(
+                    f"{where}: 'report_fields' must be a list of non-empty "
+                    f"strings, got {value!r}"
+                )
+        elif not isinstance(value, bool):
+            findings.append(f"{where}: '{key}' must be true or false, got {value!r}")
+    return findings
+
+
 def _check_checks(
     checks: object, component_label: str, source: str
 ) -> list[str]:
@@ -266,6 +297,7 @@ def _check_checks(
                     f"'sensitivity' {sensitivity!r} — must be one of "
                     f"{sorted(SENSITIVITY_VALUES)}"
                 )
+        findings.extend(_check_companion_keys(check, component_label, index))
         if check_type == "dlq":
             harvest_mode = check.get("harvest_mode")
             if harvest_mode not in HARVEST_MODE_VALUES:

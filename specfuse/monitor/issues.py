@@ -268,6 +268,12 @@ def _where_type(context) -> Optional[str]:
 _TITLE_MAX = 256
 
 
+def _security_label_args(artifact: FailureArtifact) -> list:
+    """``--add-label security`` for a sensitive finding's body edit, else ``[]``
+    (the edit of any other finding is byte-identical to before)."""
+    return ["--add-label", SECURITY_LABEL] if artifact.sensitivity == SECURITY else []
+
+
 def _render_title(artifact: FailureArtifact) -> str:
     """`{component}: {failure_class} in {where}`, cut to GitHub's title limit.
 
@@ -362,6 +368,17 @@ def _render_body(
     return "\n".join(lines)
 
 
+def _reported_context(artifact: FailureArtifact) -> list:
+    """The ``(label, value)`` context entries a sensitive check's
+    ``report_fields`` names, in that order; a name the artifact lacks is left
+    out. ``artifact`` is already redacted, so the values are too."""
+    context = artifact.context or {}
+    return [
+        (name, context[name]) for name in dict.fromkeys(artifact.report_fields or ())
+        if name in context
+    ]
+
+
 def _render_sensitive_body(
     fingerprint: str,
     artifact: FailureArtifact,
@@ -395,6 +412,12 @@ def _render_sensitive_body(
     if artifact.target_coordinates:
         coords = ", ".join(f"{k}={v}" for k, v in sorted(artifact.target_coordinates.items()))
         lines.append(f"**Target:** {coords}")
+    reported = _reported_context(artifact)
+    for label, value in reported:
+        if "\n" in value:
+            lines.extend(["", f"**{label}:**", "```", value, "```"])
+        else:
+            lines.append(f"**{label}:** {value}")
     lines.append("")
     lines.append(
         "This check is marked `sensitivity: security`: the observed rows are "
@@ -673,6 +696,7 @@ def record_finding(
                     fingerprint, artifact, occurrences=occurrences, last_seen=now,
                     first_seen=first_seen, messages=messages, seen=seen,
                 ),
+                *_security_label_args(artifact),
             ],
             check=True,
         )
@@ -686,7 +710,8 @@ def record_finding(
         first_seen=first_seen, messages=messages, seen=seen,
     )
     runner(
-        ["gh", "issue", "edit", number, "--repo", repo, "--body", new_body],
+        ["gh", "issue", "edit", number, "--repo", repo, "--body", new_body,
+         *_security_label_args(artifact)],
         check=True,
     )
     return number

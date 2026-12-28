@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0269/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 effort: high
 produces:
@@ -14,6 +14,12 @@ produces:
   - tests/test_lint_monitoring_sensitivity.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-28T21:46:39.586519+00:00
+duration_seconds: 116.034
+cost_usd: 0.635464
+input_tokens: 48
+output_tokens: 16689
 ---
 
 # T04 — the required `security` label, `report_fields`, public-repository refusal, and the companion keys' lint

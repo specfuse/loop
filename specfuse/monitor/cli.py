@@ -755,8 +755,17 @@ def run_cycle(
                     )
                     continue
                 if check_is_sensitive(check):
+                    fields = check.get("report_fields")
+                    report_fields = (
+                        tuple(f for f in fields if isinstance(f, str) and f)
+                        if isinstance(fields, list) else None
+                    )
                     artifacts = [
-                        replace(a, sensitivity=SECURITY, check_index=check_index)
+                        replace(
+                            a, sensitivity=SECURITY, check_index=check_index,
+                            report_fields=report_fields,
+                            allow_public_repo=check.get("allow_public_repo") is True,
+                        )
                         for a in artifacts
                     ]
                 findings.extend(artifacts)
@@ -812,10 +821,12 @@ def run_cycle(
                         repeats += 1
                         continue
                     filed_fingerprints.add(fingerprint)
-                    if artifact.sensitivity == SECURITY:
+                    if artifact.sensitivity == SECURITY and not artifact.allow_public_repo:
                         # Decision 6: a sensitive finding is never filed into
-                        # a public repository. Not a filing error: the refusal
-                        # repeats until the config or the visibility changes.
+                        # a public repository unless its check sets
+                        # `allow_public_repo: true`. Not a filing error: the
+                        # refusal repeats until the config or the visibility
+                        # changes, and the watermark is not held (decision 13).
                         refusal = _public_repo_refusal(gh_runner, repo, visibility_cache)
                         if refusal is not None:
                             any_errored = True

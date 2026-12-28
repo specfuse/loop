@@ -76,6 +76,11 @@ class FailureArtifact:
     # Neither is part of the fingerprint.
     sensitivity: Optional[str] = None
     check_index: Optional[int] = None
+    # Also stamped from the sensitive check: the context keys its issue may
+    # carry (``report_fields``) and whether a public repository is accepted
+    # (``allow_public_repo``). Not part of the fingerprint.
+    report_fields: Optional[tuple] = None
+    allow_public_repo: bool = False
 
     @classmethod
     def from_target(
