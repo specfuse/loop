@@ -91,7 +91,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0075 | Driver-editing work units cannot take effect in the process that dispatches them | done | `.specfuse/features/FEAT-LOOP-2026-0075-driver-edit-staleness/` | [→ archive](roadmap-archive.md#feat-loop-2026-0075) |
 | FEAT-LOOP-2026-0076 | Policy-interview skill: derive-agent-policy | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0076) |
 | FEAT-LOOP-2026-0077 | Provenance-recorded policy values: know who chose a value, not just what it is | planned | — | [→ detail](#feat-loop-2026-0077) |
-| FEAT-LOOP-2026-0078 | Declarable in-place produces overlap: `produces_incremental` field, documented and validated | planned | — | [→ detail](#feat-loop-2026-0078) |
+| FEAT-LOOP-2026-0078 | Declarable in-place produces overlap: `produces_incremental` field, documented and validated | deferred | — | [→ detail](#feat-loop-2026-0078) |
 | FEAT-LOOP-2026-0079 | One owner for the roadmap-archive algorithm (skill/driver de-duplication) | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0079) |
 | FEAT-LOOP-2026-0080 | Operator-answered escalations: guidance that survives into the next agent run | done | `.specfuse/features/FEAT-LOOP-2026-0080-answer-escalation/` | [→ archive](roadmap-archive.md#feat-loop-2026-0080) |
 | FEAT-LOOP-2026-0081 | Feature-ID collision prevention | done | `.specfuse/features/FEAT-LOOP-2026-0081-feature-id-collision-prevention/` | [→ archive](roadmap-archive.md#feat-loop-2026-0081) |
@@ -829,7 +829,7 @@ Shipped `select_gate_report_lines` (`loop.py`), wired into both tail sites: the 
 
 **Provenance — worth reading before this is drafted.** A working implementation of the exemption already existed and was reverted (`25e6bc5`), not because it was wrong but because of how it arrived. Headless `/fix-bug` produced it while closing #1041, even though `/fix-bug`'s own Step 2 lists "frontmatter-field addition" among the feature indicators that require refusing and escalating. It then reached `main` inside an unrelated PR because a branch was cut from the agent's branch instead of `main`, so it merged without review. The reverted diff is a sound starting point for the implementation half — the parts it was missing are exactly the template, skill and validation work above.
 
-**Status: planned.**
+**Status: deferred.** Parked by the operator on 2026-12-28: #3364 already made the WARN's message honest (it no longer suggests a resolution the check cannot observe), and on 2026-12-28 the produces-overlap WARN fired on no feature in this repository; the last report was #3354 (2026-09-18, closed). Resumable — no folder exists; the reverted diff at `25e6bc5` remains the starting point if the noise returns.
 
 <a id="feat-loop-2026-0077"></a>
 ## FEAT-LOOP-2026-0077 — Provenance-recorded policy values: know who chose a value, not just what it is
