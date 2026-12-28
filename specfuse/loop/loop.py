@@ -1331,6 +1331,22 @@ def write_frontmatter_block(path: Path, key: str, block_lines: list[str]) -> Non
 
 _FEATURE_ID_RE = _ids.FEATURE_ID_RE
 
+# An initiative feature's folder prefix: `INIT-YYYY-NNNN/FNN` is stored as
+# `INIT-YYYY-NNNN-FNN-<slug>` (adopt_feature's encoding) (#3884).
+_INIT_WU_ID_RE = re.compile(r"^(INIT-\d{4}-\d{4})/(F\d{2})(?:/|$)")
+_INIT_FOLDER_PREFIX_RE = re.compile(r"^INIT-\d{4}-\d{4}-F\d{2}$")
+
+
+def _feature_arg_for_wu_id(wu_id: str) -> str:
+    """The feature argument a work-unit id names: `FEAT-2026-0039` for
+    `FEAT-2026-0039/T02`, and `INIT-2026-0036-F12` for
+    `INIT-2026-0036/F12/T07`, whose folder is `INIT-2026-0036-F12-<slug>`
+    (#3884)."""
+    m = _INIT_WU_ID_RE.match(wu_id)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}"
+    return wu_id.split("/", 1)[0]
+
 
 def _resolve_feature_dir(arg: str) -> Path:
     """Resolve *arg* to a feature directory.
@@ -1352,7 +1368,10 @@ def _resolve_feature_dir(arg: str) -> Path:
     if _FEATURE_ID_RE.match(arg):
         arg = _ids.resolve(REPO_ROOT, arg)
 
-    if not _FEATURE_ID_RE.match(arg):
+    if _INIT_WU_ID_RE.match(arg):
+        arg = _feature_arg_for_wu_id(arg)
+
+    if not (_FEATURE_ID_RE.match(arg) or _INIT_FOLDER_PREFIX_RE.match(arg)):
         sys.exit(f"No PLAN.md under {direct}{_feature_hint()}")
 
     matches = sorted(
@@ -9448,7 +9467,7 @@ def show_narrow(wu_id: str, feature_arg: "str | None" = None) -> int:
     side effect, so git is pointed at a throwaway copy of it.
     """
     if feature_arg is None and "/" in wu_id:
-        feature_dir = _resolve_feature_dir(wu_id.split("/", 1)[0])
+        feature_dir = _resolve_feature_dir(_feature_arg_for_wu_id(wu_id))
     else:
         feature_dir = find_feature(feature_arg)
     _fm, gates = load_graph(feature_dir)
