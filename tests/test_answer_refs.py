@@ -22,6 +22,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from specfuse.loop import answer_refs
 from tests._loop_loader import load_lint
 
 lint_plan = load_lint()
@@ -302,6 +303,14 @@ class UnreachableTest(_FieldsBase):
         fake = self.root / "bin" / "specfuse"
         fake.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(1)\n")
         self.assertIn("exited 1", self.check())
+
+    def test_a_hung_command_is_cut_off_and_skipped(self):
+        """#3896: a hung orchestrator must not hang the plan lint."""
+        fake = self.root / "bin" / "specfuse"
+        fake.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(30)\n")
+        with mock.patch.object(answer_refs, "ANSWER_SHOW_TIMEOUT_SECONDS", 0.5):
+            note = self.check()
+        self.assertIn("timed out", note)
 
     def test_unknown_reference_is_still_an_error(self):
         unknown = "INIT-2026-0001#needs_human/nope"
