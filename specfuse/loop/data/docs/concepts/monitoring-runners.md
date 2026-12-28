@@ -194,6 +194,17 @@ the issue was last updated (UTC), what was seen in this run (count, first, last,
 | `queue-stalled` | Queue (oldest active message age, depth, `stall_after`), Where |
 | `backlog-stalled` | Thresholds (`stall_after`, `silent_after`), Latest snapshot (time, oldest pending age, pending count), Investigate |
 
+**The sensitive variant.** A finding from a check with `sensitivity: security`
+has a different shape: the title reads `<component>: security-sensitive <check type> finding <fingerprint prefix>`,
+and the body holds only the component, check type, check position, fingerprint,
+target, any context fields the check's `report_fields` names, the occurrence
+count and the first, last and this-run times. None of the per-check sections
+above appear, and neither do the failure class, signature, **Observed** line or
+instances. It carries the `security` label and a hidden sensitivity marker. In a
+`--dry-run` listing it appears as `component=… check=checks[N] check_type=…
+fingerprint=… sensitivity=security`, with no rows. See
+[`monitoring-to-fix.md`](monitoring-to-fix.md).
+
 A section with nothing to say is left out rather than printed empty. A
 `queue-stalled` finding cannot show when the subscription last completed a
 message: Service Bus runtime properties carry no completion time (their

@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0269/T05
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.00
 effort: medium
 produces:
@@ -17,6 +17,12 @@ produces:
   - tests/test_security_sensitive_docs.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-28T21:48:35.851704+00:00
+duration_seconds: 104.772
+cost_usd: 0.325292
+input_tokens: 22
+output_tokens: 7325
 ---
 
 # T05 — document the keys and the guarantees
