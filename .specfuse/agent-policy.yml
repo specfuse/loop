@@ -55,7 +55,6 @@ queue:
   - FEAT-LOOP-2026-0262   # run-progress contract (STATUS.json)
   - FEAT-LOOP-2026-0263   # waits: front matter, waiting status
   - FEAT-LOOP-2026-0081   # ID collision -- behind 0082, shares /draft-feature
-  - FEAT-LOOP-2026-0078   # produces_incremental -- reverted impl at 25e6bc5
 
 rules:
   bugs:
