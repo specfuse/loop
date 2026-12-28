@@ -147,6 +147,9 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0266 | A re-close at an unchanged code tree reuses the broad run and the full-suite result | planned | — | [→ detail](#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
 | FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
+| FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | planned | — | [→ detail](#feat-loop-2026-0269) |
+| FEAT-LOOP-2026-0270 | Monitoring: vulnerability check type (the deployed version against advisories published after it shipped) | planned | — | [→ detail](#feat-loop-2026-0270) |
+| FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | planned | — | [→ detail](#feat-loop-2026-0271) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -961,6 +964,41 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Goal.** Key broad-run and close full-suite results by the tree SHA of the code excluding `.specfuse/`. On a re-close at the same key the driver skips the broad run (`broad_run_reused`, naming the event it reuses), and the close is told the prior full-suite result and may cite it instead of re-running. Any code change invalidates the key. The judge keeps its own right to reproduce; this only spares the redundant suite. Settle in drafting what counts as code (the `.specfuse/verification.yml` gate set itself must invalidate the key) and how the reuse is shown in the event trail and the judge bundle.
 
 **Benefits.** A re-close after a bookkeeping-only change costs minutes, not a full suite. Consumers with long suites stop paying hours per re-close, and the evidence trail still says which run proved the tree.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0269"></a>
+## FEAT-LOOP-2026-0269 — Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically
+
+**Why.** Every finding takes one path: a GitHub issue carrying the observed text, then optional diagnosis, fix and merge. For a security finding that path is wrong twice. The issue can expose the weakness: the invariant adapter puts the whole row in `observed_text`, and redaction removes secret-shaped text, not resource names or the weakness itself; issues may be public. And an automatic fix is risky: the text a diagnosis or fix session reads may be attacker-influenced, and a plausible fix can weaken a control so that the check passes. The `diagnose` and `autofix` dials are per component, so one sensitive check cannot be held back alone. Tracks #3920.
+
+**Goal.** An optional per-check key, `sensitivity: security`. For such a check the issue carries the check name, the fingerprint and where to look, with row contents left out unless an allowlist of fields is set; `autofix` and automatic merge are refused whatever the component's dial says; automatic diagnosis is off unless explicitly allowed; a `security` label is added so a project can route it; `specfuse monitor run` refuses to file it in a public repository unless explicitly overridden; `monitor-lint` validates the key and rejects unknown values. Additive: a check without the key behaves exactly as today. Settle in drafting the allowlist's shape and the override's name.
+
+**Benefits.** A project can monitor security properties without publishing its weaknesses or letting an agent edit its controls. Prerequisite for FEAT-LOOP-2026-0270.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0270"></a>
+## FEAT-LOOP-2026-0270 — Monitoring: vulnerability check type (the deployed version against advisories published after it shipped)
+
+**Why.** Every current check watches how a deployed component behaves; none can say that the version running in production has become vulnerable since it shipped. A release gate only sees what was known on release day. Dependency bots compare the default branch, not what is deployed, and a broken or stale CI scan is easy to miss. `invariant` can express it only if each project builds its own scanner and emits the results as telemetry. Tracks #3919.
+
+**Goal.** A provider-neutral `vulnerability` check type. The deployed version is read from evidence, never from a repository value that can go stale; an unresolvable version is a failure, not "no findings". Known vulnerabilities come from a scanner report or a software bill of materials the project already produces; no scanner is bundled. One finding per component, advisory and package, with the deployed version as context so a release that does not fix it creates no duplicate. Options: minimum severity, and whether to report advisories with no fix available. Known-exploited vulnerabilities are marked. A report older than a set age raises its own finding. Checks of this type are security-sensitive by default (FEAT-LOOP-2026-0269). Settle in drafting which report formats are accepted and where the deployed version is read from.
+
+**Benefits.** An advisory published after a release reaches the team as a finding against the version actually running, through the same find-or-create lifecycle as every other check, without each project rebuilding the scanner plumbing.
+
+**Depends on.** FEAT-LOOP-2026-0269, drafted and shipped first (the finding must not expose the weakness it reports).
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0271"></a>
+## FEAT-LOOP-2026-0271 — A unit's recorded cost covers every attempt, and an under-recorded session says so
+
+**Why.** A close that reconciles cost from `task_completed` under-reports every retried unit: `task_completed.cost_usd` carries the last attempt only. Observed on a consumer: a unit that passed on its second attempt recorded 1.03 while its two `attempt_outcome` events summed to 1.76. Separately, a session's `attempt_outcome` can record implausibly little (318 output tokens for a session that wrote a full unit), and nothing marks it as partial. Part of the gap is a driver process that died after an attempt, so the dead process's dispatch cost was never folded in. Tracks #3885.
+
+**Goal.** `task_completed` carries the unit's total across every attempt, including attempts from a driver process that did not survive, alongside the last attempt's figure. An `attempt_outcome` whose usage could not be read in full says so in an additive field, and the close's cost reconciliation counts and names such attempts instead of trusting their figure. Settle in drafting how the cost of a dispatch in a dead process is recovered, and the name of the partial marker. Additive to the event schema only: a consumer on the previous scaffold still lints.
+
+**Benefits.** Cost analysis in a close matches what was spent, so the dollar cap and the estimates it is tuned against stop drifting low on every feature that retries.
 
 **Status: planned.**
 
