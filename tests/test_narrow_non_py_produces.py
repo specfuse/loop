@@ -63,9 +63,10 @@ class NarrowSelectionIgnoresNonModulePaths(unittest.TestCase):
 
     def test_path_format_still_passes_entries_verbatim(self):
         gate = dict(GATE, narrow_selection={"format": "path"})
-        wu = _wu(["tests/fixtures/x/data.json"])
+        wu = _wu(["tests/fixtures/x/data_test.py"])
         self.assertIn(
-            "tests/fixtures/x/data.json", loop.resolve_narrow_command(gate, wu),
+            "tests/fixtures/x/data_test.py",
+            loop.resolve_narrow_command(gate, wu),
         )
 
 
