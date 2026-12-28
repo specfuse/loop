@@ -57,15 +57,28 @@ def _is_orchestrated(feature_dir: Path) -> bool:
     return str(fm.get("feature_id") or "").startswith("INIT-")
 
 
+#: How long `specfuse pm answer show` may take before the lint stops waiting
+#: and skips the resolution checks, as for an unreachable orchestrator (#3896).
+#: A hung command (a locked state repo, a credential prompt) would otherwise
+#: hang `specfuse lint` and every gate that runs it.
+ANSWER_SHOW_TIMEOUT_SECONDS = 30
+
+
 def resolve_answer(ref: str, state_root: str) -> dict | None:
     """Return the parsed `answer show --json` payload, or None when the
     reference does not resolve (exit 2). Raises OSError / ValueError for any
-    other failure so the caller can tell "unknown" from "could not ask"."""
-    proc = subprocess.run(
-        ["specfuse", "pm", "answer", "show", "--ref", ref, "--json",
-         "--state-root", state_root],
-        capture_output=True, text=True, check=False,
-    )
+    other failure, a timeout included, so the caller can tell "unknown" from
+    "could not ask"."""
+    try:
+        proc = subprocess.run(
+            ["specfuse", "pm", "answer", "show", "--ref", ref, "--json",
+             "--state-root", state_root],
+            capture_output=True, text=True, check=False,
+            timeout=ANSWER_SHOW_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise OSError(f"specfuse pm answer show timed out after "
+                      f"{ANSWER_SHOW_TIMEOUT_SECONDS} s") from exc
     if proc.returncode == 2:
         return None
     if proc.returncode != 0:
