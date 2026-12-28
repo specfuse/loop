@@ -3,6 +3,11 @@ gate: 1
 status: open
 feature_oracle: "python3 -m unittest tests.test_security_sensitive_oracle -v -b"
 cost_budget_usd: 28.00
+broad_run:
+  tree: 12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:430c28aaaceef281b5291b03e2a1e45d1f893cb8:4acc6dfc5e8cece358c167d876515eba4a39a500:57e6b335c6c871ceaa9deb856914a05fd4ee899d:7510f0bd87636c3cb09b525b388810bfa10f7d58:7b6fc55cbf8ed660f007d6c02287b0d154e05bee:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:96d553d4c432986fc79b9bbf5d20174c7eb1034d:a38295352054790029faf407e7e6d033a875323c:bbd1aea514612d76722a18c7aece7c767cf1a076:bc0d1c96443accd165ac5d5083fa9568ea1f3e0e:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:caffe2d63ceacde448842a91bc7a12c206a67523:e0688276d543039fce70aaad77e6de6c453949a8:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:fa2f4f88657587b6e3b560977858810846b1d366
+  ran_at: 2026-12-28T22:12:37.787723+00:00
+  ok: true
+  failing: []
 ---
 
 # Gate 1 — a security-sensitive check files a minimal issue and is never fixed or merged automatically
