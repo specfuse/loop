@@ -15510,6 +15510,14 @@ def run(
             print("Run `specfuse lint` on this feature to see every such "
                   "problem at once.")
             return 1
+        # #3886: `defaults.environment_markers` is otherwise read only after a
+        # gate fails, so a malformed entry cost an attempt and then escaped as
+        # a traceback. Read it before anything is dispatched.
+        try:
+            resolve_environment_markers(load_verification())
+        except ValueError as malformed:
+            print(f"\nGate {gate.number} cannot start: {malformed}")
+            return 1
         print(f"== {feature_id} — Gate {gate.number} [{gate.status}] "
               f"({len(units)} work units) ==")
         # #3320: the binding-block budget check had no caller. Reported once per
