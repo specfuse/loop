@@ -5777,6 +5777,49 @@ def save_attempt_work(head_before: str, ref: str, paths: list,
     return True
 
 
+def settle_tree_before_escalation(
+    wu_id: str, attempt: int, head_before: str, events_path: Path,
+    wu_file: Path,
+    untracked_before: "set[str] | frozenset[str] | None" = None,
+) -> "str | None":
+    """Save and reset a tree a unit is escalating on; return the saved ref.
+
+    A guard refusal keeps the attempt's tree for the next attempt to repair
+    (FEAT-2026-0103), and a convergent unit keeps its best tree (#2650). When
+    the unit then escalates without another attempt -- a repeated refusal,
+    attempt exhaustion, a convergence plateau -- that tree was left in place
+    and the next unit the run dispatched started on top of it, so its squash
+    swept the stuck unit's edits in under its own message (#3850).
+
+    Ends those escalations the way the `blocked` branch does (#3657): keep
+    the edits under `attempt_work_ref`, then `reset_preserving_events` to the
+    dispatch commit. A tree with nothing outside the driver's own bookkeeping
+    is left alone and returns None, as does a save git refuses (the reset
+    still happens: losing the copy must never leave the tree dirty).
+    """
+    touched = [
+        p for p in git_diff_names(head_before, "HEAD", worktree=True,
+                                  exclude=(wu_file, events_path))
+        if p not in (untracked_before or ())]
+    if not touched:
+        return None
+    ref = attempt_work_ref(wu_id, attempt)
+    saved = save_attempt_work(
+        head_before, ref, touched,
+        f"{wu_id} attempt {attempt} (escalated)\n\n"
+        f"Saved by the loop driver before its reset.")
+    reset_preserving_events(head_before, events_path,
+                            untracked_before=untracked_before)
+    return ref if saved else None
+
+
+def saved_work_sentence(head_before: str, ref: str) -> str:
+    """The escalation sentence that tells the operator where the work went."""
+    return (f"\n\nThe attempt's work was saved before the reset: "
+            f"`git diff {head_before[:12]} {ref}` shows it, and "
+            f"`git diff {head_before[:12]} {ref} | git apply` puts it back.")
+
+
 def retain_tree_after_refusal(
     head_before: str, events_path: Path,
     untracked_before: "set[str] | frozenset[str] | None" = None,
@@ -16076,6 +16119,11 @@ def run(
                     # session that would buy nothing is never paid for.
                     if refusal_history_repeats(refusal_history):
                         _rsum = refusal_history[-1][0]
+                        # The refused attempt's tree was retained for a repair
+                        # that will not run now (#3850).
+                        _drr_ref = settle_tree_before_escalation(
+                            wu.wu_id, attempt - 1, head_before, events_path,
+                            wu.file, untracked_before)
                         note_paths = persist_attempt_notes(
                             work_dir, wu.wu_id, attempt_notes)
                         backend.set_wu(wu, "status", "blocked_human")
@@ -16092,6 +16140,9 @@ def run(
                             wu_max_attempts, attempt_outcomes,
                             replanned_this_wu,
                         )
+                        if _drr_ref:
+                            _drr_message += saved_work_sentence(
+                                head_before, _drr_ref)
                         wu_events.append(build_event(
                             "human_escalation", wu.wu_id, {
                                 "reason": "deterministic_refusal_repeat",
@@ -16099,6 +16150,7 @@ def run(
                                 "attempts": attempt - 1,
                                 "attempts_usage": attempts_usage,
                                 "message": _drr_message,
+                                **({"saved_ref": _drr_ref} if _drr_ref else {}),
                             }))
                         flush_events(events_path, wu_events)
                         _progress_path = record_progress_entry(
@@ -17409,6 +17461,11 @@ def run(
                                     f"{wu.wu_id}\n\nFeature: {feature_id}",
                                 )
                     if _converge_blocked:
+                        # A plateau escalates on the tree the attempt left
+                        # (#3850).
+                        _plateau_ref = settle_tree_before_escalation(
+                            wu.wu_id, attempt, head_before, events_path,
+                            wu.file, untracked_before)
                         note_paths = persist_attempt_notes(
                             work_dir, wu.wu_id, attempt_notes)
                         backend.set_wu(wu, "status", "blocked_human")
@@ -17424,6 +17481,9 @@ def run(
                             wu_max_attempts, attempt_outcomes,
                             replanned_this_wu,
                         )
+                        if _plateau_ref:
+                            _plateau_message += saved_work_sentence(
+                                head_before, _plateau_ref)
                         wu_events.append(build_event(
                             "human_escalation", wu.wu_id, {
                                 "reason": "convergence_plateau",
@@ -17431,6 +17491,8 @@ def run(
                                 "best_findings": convergence.best_findings,
                                 "attempts_usage": attempts_usage,
                                 "message": _plateau_message,
+                                **({"saved_ref": _plateau_ref}
+                                   if _plateau_ref else {}),
                             }))
                         flush_events(events_path, wu_events)
                         _progress_path = record_progress_entry(
@@ -17491,8 +17553,10 @@ def run(
                     print(f"   FAIL attempt {attempt}/{wu_max_attempts}")
                 else:
                     # for-else: ran out of attempts without break = spinning.
-                    # The reset has already happened in the failed/zero_token
-                    # branch above. Flush attempt notes to disk for human
+                    # A failed or zero-token last attempt was reset in its
+                    # branch above; a guard-refused one kept its tree for a
+                    # repair that will not run, so save and reset it here
+                    # (#3850). Flush attempt notes to disk for human
                     # inspection, mark the WU blocked_human, then commit it.
                     #
                     # Distinguish two spinning shapes in the event payload:
@@ -17506,6 +17570,9 @@ def run(
                         o == "zero_token" for o in attempt_outcomes)
                     reason = ("all_attempts_zero_token" if all_zero
                               else "spinning_detected")
+                    _spin_ref = settle_tree_before_escalation(
+                        wu.wu_id, attempt, head_before, events_path,
+                        wu.file, untracked_before)
                     note_paths = persist_attempt_notes(
                         work_dir, wu.wu_id, attempt_notes)
                     backend.set_wu(wu, "status", "blocked_human")
@@ -17524,6 +17591,9 @@ def run(
                         replanned=replanned_this_wu,
                         resume_command=resume_command_for(feature_id),
                     )
+                    if _spin_ref:
+                        _spinout_brief += saved_work_sentence(
+                            head_before, _spin_ref)
                     wu_events.append(build_event("human_escalation", wu.wu_id, {
                         "reason": reason,
                         "failure_class": _fc,
@@ -17532,6 +17602,7 @@ def run(
                         "attempts": wu_max_attempts,
                         "attempts_usage": attempts_usage,
                         "message": _spinout_brief,
+                        **({"saved_ref": _spin_ref} if _spin_ref else {}),
                     }))
                     flush_events(events_path, wu_events)
                     # Post-dispatch budget breach check (#2174): see the
