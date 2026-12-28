@@ -67,7 +67,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0049 | specfuse-agent runner: run-to-drain queue execution with lock, caps, pause-and-switch | done | `.specfuse/features/FEAT-LOOP-2026-0049-specfuse-agent-runner/` | [→ archive](roadmap-archive.md#feat-loop-2026-0049) |
 | FEAT-LOOP-2026-0050 | Async feature-drafting interview via question issues | done | `.specfuse/features/FEAT-LOOP-2026-0050-async-drafting-interview/` | [→ archive](roadmap-archive.md#feat-loop-2026-0050) |
 | FEAT-LOOP-2026-0051 | Pre-flight baseline gate probe + preexisting_gate_failure halt | done | `.specfuse/features/FEAT-LOOP-2026-0051-preflight-baseline-gate-probe/` | [→ archive](roadmap-archive.md#feat-loop-2026-0051) |
-| FEAT-LOOP-2026-0052 | Baseline-delta ratchet, waiver, and tracking-issue emission | planned | `.specfuse/features/FEAT-LOOP-2026-0052-baseline-delta-ratchet/` | [→ detail](#feat-loop-2026-0052) |
+| FEAT-LOOP-2026-0052 | Baseline-delta ratchet, waiver, and tracking-issue emission | deferred | `.specfuse/features/FEAT-LOOP-2026-0052-baseline-delta-ratchet/` | [→ detail](#feat-loop-2026-0052) |
 | FEAT-LOOP-2026-0053 | Autonomous feature mode (auto gate-arming with mechanical stop conditions) | done | `.specfuse/features/FEAT-LOOP-2026-0053-auto-mode/` | [→ archive](roadmap-archive.md#feat-loop-2026-0053) |
 | FEAT-LOOP-2026-0054 | Close-ceremony skeleton + in-session closing lint | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0054) |
 | FEAT-LOOP-2026-0055 | Arm-time WU contract lint: produces satisfiability + boundary consistency | done | `.specfuse/features/FEAT-LOOP-2026-0055-arm-time-wu-contract-lint/` | [→ archive](roadmap-archive.md#feat-loop-2026-0055) |
@@ -762,7 +762,7 @@ machine-checkable contract rather than prose.
 
 **Scope boundary — recorded decisions, deliberately not built.** A per-gate mute (issue #234 rejected it, and subtracting a recorded set is the answer to why). Project-wide or cross-feature waivers, which need expiry, ownership, and a review cadence and are a much larger shape. Waiver expiry, since the sha-and-set pinning already forces a re-decision whenever the failing set changes. The `doc` and `plannext` gate sets, inheriting 0051's `code`-only boundary. And FEAT-LOOP-2026-0051's own `no_gate_marker` message follow-up, which is a real defect but would hide inside an unrelated diff here.
 
-**Status: planned.**
+**Status: deferred.** Parked by the operator on 2026-12-28: the halt this feature targets (`preexisting_gate_failure`) has fired in 16 features, last on 2026-11-25, and recent samples are 1–3 failing tests plus coverage on the feature's own base, not the external debt a ratchet and waiver are designed for. The design also assumed the gate-entry baseline probe that FEAT-2026-0109 removed; the halt is now rendered by attribution only. Resumable — the folder is kept as drafted; redesign it against a concrete external-debt case before reactivating.
 
 <a id="feat-loop-2026-0069"></a>
 ## FEAT-LOOP-2026-0069 — monitoring.yml check targets + queue-stalled check type

@@ -5,7 +5,7 @@ slug: baseline-delta-ratchet
 branch: feat/FEAT-LOOP-2026-0052-baseline-delta-ratchet
 roadmap_goal: Give an operator facing a red baseline a third exit — proceed with the recorded failures held constant, every newly-introduced failure still blocking, and the waived debt filed as a tracked issue — instead of FEAT-LOOP-2026-0051's only two, fix the repo-wide debt first or defer the feature.
 autonomy_default: review
-status: planned
+status: deferred
 planned_cost_usd: 25.00
 ---
 
