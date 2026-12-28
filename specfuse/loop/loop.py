@@ -12543,7 +12543,9 @@ def assert_verdict_well_formed(
         return (
             False,
             f"assert_verdict_well_formed: verdict {verdict!r} absent or not in "
-            f"VERDICT_VALUES ({sorted(VERDICT_VALUES)})",
+            f"VERDICT_VALUES ({sorted(VERDICT_VALUES)}) in the frontmatter of "
+            f"{wu.file.name} (the close work unit, not "
+            f"{RETROSPECTIVE_FILENAME})",
         )
     wu.verdict = verdict
     return True, ""
