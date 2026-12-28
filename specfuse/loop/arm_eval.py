@@ -131,6 +131,7 @@ JUDGE_MODULES = tuple(
         "_miniyaml.py",      # parses every frontmatter and agent-policy.yml
         "_wu_sections.py",   # splits the WU body the closing guards read
         "triage.py",         # `parse_marker` decides REASON_UNTRACEABLE
+        "rearm.py",          # writes the re_arm_count/re_arm_history the driver's re-arm guards read
         "rearm_migration.py",  # rewrites the cost fields budget_projection reads
         # Where a run stops and whether a gate end arms the next gate
         # (FEAT-LOOP-2026-0262/T05): `gate_end_arms` decides the arm that

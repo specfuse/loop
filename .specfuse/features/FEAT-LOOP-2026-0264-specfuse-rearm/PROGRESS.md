@@ -1,0 +1,1 @@
+- **FEAT-LOOP-2026-0264/T01**: Added specfuse/loop/rearm.py (main/rearm, one-write re-arm of a blocked unit, prints resume command), classified it in JUDGE_MODULES, and added tests/test_rearm_oracle.py.
