@@ -147,7 +147,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0266 | A re-close at an unchanged code tree reuses the broad run and the full-suite result | planned | — | [→ detail](#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
 | FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
-| FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | planned | — | [→ detail](#feat-loop-2026-0269) |
+| FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | done | `.specfuse/features/FEAT-LOOP-2026-0269-security-sensitive-checks/` | [→ archive](roadmap-archive.md#feat-loop-2026-0269) |
 | FEAT-LOOP-2026-0270 | Monitoring: vulnerability check type (the deployed version against advisories published after it shipped) | planned | — | [→ detail](#feat-loop-2026-0270) |
 | FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | planned | — | [→ detail](#feat-loop-2026-0271) |
 
@@ -964,17 +964,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Goal.** Key broad-run and close full-suite results by the tree SHA of the code excluding `.specfuse/`. On a re-close at the same key the driver skips the broad run (`broad_run_reused`, naming the event it reuses), and the close is told the prior full-suite result and may cite it instead of re-running. Any code change invalidates the key. The judge keeps its own right to reproduce; this only spares the redundant suite. Settle in drafting what counts as code (the `.specfuse/verification.yml` gate set itself must invalidate the key) and how the reuse is shown in the event trail and the judge bundle.
 
 **Benefits.** A re-close after a bookkeeping-only change costs minutes, not a full suite. Consumers with long suites stop paying hours per re-close, and the evidence trail still says which run proved the tree.
-
-**Status: planned.**
-
-<a id="feat-loop-2026-0269"></a>
-## FEAT-LOOP-2026-0269 — Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically
-
-**Why.** Every finding takes one path: a GitHub issue carrying the observed text, then optional diagnosis, fix and merge. For a security finding that path is wrong twice. The issue can expose the weakness: the invariant adapter puts the whole row in `observed_text`, and redaction removes secret-shaped text, not resource names or the weakness itself; issues may be public. And an automatic fix is risky: the text a diagnosis or fix session reads may be attacker-influenced, and a plausible fix can weaken a control so that the check passes. The `diagnose` and `autofix` dials are per component, so one sensitive check cannot be held back alone. Tracks #3920.
-
-**Goal.** An optional per-check key, `sensitivity: security`. For such a check the issue carries the check name, the fingerprint and where to look, with row contents left out unless an allowlist of fields is set; `autofix` and automatic merge are refused whatever the component's dial says; automatic diagnosis is off unless explicitly allowed; a `security` label is added so a project can route it; `specfuse monitor run` refuses to file it in a public repository unless explicitly overridden; `monitor-lint` validates the key and rejects unknown values. Additive: a check without the key behaves exactly as today. Settle in drafting the allowlist's shape and the override's name.
-
-**Benefits.** A project can monitor security properties without publishing its weaknesses or letting an agent edit its controls. Prerequisite for FEAT-LOOP-2026-0270.
 
 **Status: planned.**
 

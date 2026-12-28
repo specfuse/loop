@@ -154,6 +154,21 @@ components:
         query: "select count(*) from orders where fulfilled_at is null and created_at < now() - interval '1 day'"
         fingerprint_by: order_id
 
+      # A security-sensitive invariant. `sensitivity: security` keeps the
+      # observed rows, the failure class, the signature and the instances out
+      # of the issue (it names only the component, the check, the fingerprint
+      # and the `report_fields` below), adds the `security` label, files
+      # nothing into a public repository, and keeps autofix, automatic merge
+      # and automatic diagnosis off. `report_fields`, `allow_diagnosis` and
+      # `allow_public_repo` are accepted only on such a check; both booleans
+      # default to false. See docs/concepts/monitoring-schema.md.
+      - type: invariant
+        sensitivity: security
+        query: "select user_id, role from role_grants where role = 'admin' and granted_by is null"
+        fingerprint_by: user_id
+        report_fields:
+          - user_id
+
       # backlog-stalled: catches a work queue this component keeps in its OWN
       # data store (a transactional outbox, a job table) that has stopped
       # draining. The rows never reach the broker, so `dlq`/`queue-stalled`

@@ -88,6 +88,28 @@ it was seen, and the per-check evidence) is listed in
 **What a person sees.** An issue per distinct failure, under the
 `monitoring-finding` label.
 
+**A security-sensitive finding** (a check with `sensitivity: security`, see
+[`monitoring-schema.md`](monitoring-schema.md#keys-every-check-type-accepts)) is
+filed differently:
+
+- The title is `<component>: security-sensitive <check type> finding <fingerprint prefix>`.
+  The body names the component, check type, the check's position in `checks`, the
+  fingerprint and the target. The failure class, signature, observed text and
+  instances are **left out**; only the context fields in the check's
+  `report_fields` appear. It carries a hidden `specfuse:finding-sensitivity=security` marker.
+- The issue gets the `security` label as well as `monitoring-finding`. The label
+  is created on first use; if it cannot be created, the finding is not filed.
+- **Public repositories are refused.** The monitor reads the repository's
+  visibility once per run. A `PUBLIC` repository, or a visibility that cannot be
+  read (fail closed), files nothing: the run summary says so and the refusal
+  repeats each run until the config or the visibility changes. `allow_public_repo: true`
+  on the check overrides it. The dry-run listing names the finding by component,
+  check, fingerprint and `sensitivity=security`, never its rows.
+- **Edit-history limit.** A recurrence rewrites the issue body, but GitHub keeps
+  an issue's earlier body revisions in its edit history. Anything that was ever
+  in a body stays readable there by people with access to the repository; the
+  sensitive body holds no rows, so keep `report_fields` free of secrets.
+
 ## 3. Diagnose — the `diagnose` dial
 
 A **diagnosis** is one comment on the finding issue, rendered by
@@ -124,6 +146,13 @@ instead.
 **Where it stops for you.** Under `manual`, here. Under `auto`, only when the
 analysis output is unusable.
 
+**Sensitive findings and diagnosis.** A sensitive finding is not diagnosed
+automatically, whatever the `diagnose` dial says, unless every matching sensitive
+check sets `allow_diagnosis: true`. The run reports the skip. If someone adds the
+`rediagnose` label anyway, the lane posts one comment saying the finding is
+security-sensitive and naming `allow_diagnosis: true` or a manual
+`/diagnose-issue <N>`, removes the label, and starts no session.
+
 ## 4. Decide — the `autofix` dial
 
 Also run by `specfuse-agent`: its findings-autofix provider
@@ -151,6 +180,13 @@ first and unrated ones last.
 **What a person sees.** A decline is silent — the predicate working, not a
 failure. A route-to-human raises an escalation for the finding (a
 `needs-human` issue or annotation) naming the rule that fired.
+
+**Sensitive findings and autofix.** Autofix declines a sensitive finding with
+reason `security_sensitive` before it reads the dial, so no dial value fires it,
+and the run reports the refusal naming the issue and the check. The bug lane also
+skips an issue labelled both `monitoring-finding` and `security`
+(`security_sensitive`), so it is neither fixed nor merged automatically; a
+`security` label alone on an ordinary bug is not a refusal.
 
 ## 5. Fix — a headless `/specfuse:fix-bug`
 
@@ -180,6 +216,10 @@ reopens with a comment naming the new sighting (see stage 2), which is the
 regression signal you want. Under `diagnose: auto` the reopened issue gets one
 fresh diagnosis (stage 3). Autofix still declines it as already attempted (one
 automated try per fingerprint), so the regression comes back to you.
+
+A sensitive finding's fix and merge are always yours: nothing opens a pull
+request for it automatically. Closing the issue stays a human decision, as for
+any finding.
 
 ## What must be scheduled
 

@@ -42,6 +42,7 @@ import pkgutil
 import re
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
@@ -51,6 +52,7 @@ from specfuse.loop.escalation import _default_runner
 from specfuse.loop.lint_monitoring import CHECK_TYPES, RUNNER_VALUES, validate_monitoring
 from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.fingerprint import fingerprint_artifact
+from specfuse.monitor.sensitivity import SECURITY, check_is_sensitive
 from specfuse.monitor import issues as _issues
 from specfuse.monitor.issues import (
     SeenThisRun, _render_title, find_rollup_issue, record_finding, record_rollup,
@@ -510,6 +512,33 @@ def _aggregate_seen(findings: Sequence) -> dict:
     }
 
 
+def _public_repo_refusal(gh_runner: Callable, repo: Optional[str], cache: dict) -> Optional[str]:
+    """Why a sensitive finding may not be filed into `repo`, or None if it may.
+
+    Reads ``gh repo view --json visibility`` once per run. ``PUBLIC`` refuses,
+    and so does a read that fails (fail closed); ``PRIVATE`` and ``INTERNAL``
+    do not.
+    """
+    if "refusal" not in cache:
+        cache["refusal"] = _read_visibility_refusal(gh_runner, repo)
+    return cache["refusal"]
+
+
+def _read_visibility_refusal(gh_runner: Callable, repo: Optional[str]) -> Optional[str]:
+    try:
+        result = gh_runner(["gh", "repo", "view", str(repo), "--json", "visibility"], check=False)
+        if getattr(result, "returncode", 1) != 0:
+            return f"the visibility of {repo} could not be read"
+        visibility = str(json.loads(result.stdout).get("visibility", "")).upper()
+    except Exception:  # noqa: BLE001 — unreadable means refuse
+        return f"the visibility of {repo} could not be read"
+    if visibility == "PUBLIC":
+        return f"repository {repo} is public"
+    if not visibility:
+        return f"the visibility of {repo} could not be read"
+    return None
+
+
 def _describe(artifact) -> str:
     """Render a finding for the run summary/dry-run listing.
 
@@ -520,6 +549,15 @@ def _describe(artifact) -> str:
     here — including `observed_text` — has already passed through
     `redact_artifact` at the adapter boundary.
     """
+    if artifact.sensitivity == SECURITY:
+        # Decision 14: CI logs are an exposure; name the finding, not its rows.
+        parts = [
+            f"component={artifact.component}", f"check_type={artifact.check_type}",
+            f"fingerprint={fingerprint_artifact(artifact)}", f"sensitivity={SECURITY}",
+        ]
+        if artifact.check_index is not None:
+            parts.insert(2, f"check=checks[{artifact.check_index}]")
+        return " ".join(parts)
     parts = [f"component={artifact.component}", f"check_type={artifact.check_type}", f"failure_class={artifact.failure_class}"]
     if artifact.target_coordinates:
         coords = ", ".join(f"{k}={v}" for k, v in sorted(artifact.target_coordinates.items()))
@@ -621,6 +659,8 @@ def run_cycle(
     filed_fingerprints: set = set()
     # Labels already ensured this run: each is created once, before first use.
     ensured_labels: set = set()
+    # The repository's visibility, read at most once per run (a one-item cache).
+    visibility_cache: dict = {}
 
     def ensure_label(name: str) -> None:
         if name not in ensured_labels:
@@ -691,7 +731,7 @@ def run_cycle(
             checked_components.add(component_name)
             findings: list = []
             skipped: list = []
-            for check in component.get("checks") or []:
+            for check_index, check in enumerate(component.get("checks") or []):
                 # #3478: one check's failure — a provider SDK error, a missing
                 # credential, a permission the running identity lacks — must
                 # not blind every other check in the run. Report it, keep the
@@ -714,6 +754,20 @@ def run_cycle(
                         f"{type(exc).__name__}: {exc}"
                     )
                     continue
+                if check_is_sensitive(check):
+                    fields = check.get("report_fields")
+                    report_fields = (
+                        tuple(f for f in fields if isinstance(f, str) and f)
+                        if isinstance(fields, list) else None
+                    )
+                    artifacts = [
+                        replace(
+                            a, sensitivity=SECURITY, check_index=check_index,
+                            report_fields=report_fields,
+                            allow_public_repo=check.get("allow_public_repo") is True,
+                        )
+                        for a in artifacts
+                    ]
                 findings.extend(artifacts)
                 skipped.extend(check_skipped)
 
@@ -767,6 +821,23 @@ def run_cycle(
                         repeats += 1
                         continue
                     filed_fingerprints.add(fingerprint)
+                    if artifact.sensitivity == SECURITY and not artifact.allow_public_repo:
+                        # Decision 6: a sensitive finding is never filed into
+                        # a public repository unless its check sets
+                        # `allow_public_repo: true`. Not a filing error: the
+                        # refusal repeats until the config or the visibility
+                        # changes, and the watermark is not held (decision 13).
+                        refusal = _public_repo_refusal(gh_runner, repo, visibility_cache)
+                        if refusal is not None:
+                            any_errored = True
+                            line = (
+                                f"{env_name}/{component_name}: checks[{artifact.check_index}] "
+                                f"({artifact.check_type}) not filed — security-sensitive "
+                                f"finding refused: {refusal}"
+                            )
+                            if line not in summary:
+                                summary.append(line)
+                            continue
                     attempted_fingerprints.add(fingerprint)
                     recorder = _CallRecorder(gh_runner)
                     # #3579: a filing error (a truncated listing, a gh failure)

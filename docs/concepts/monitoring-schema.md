@@ -113,6 +113,26 @@ schema (`AppRequests`, `AppExceptions`, `AppEvents`, with `AppRoleName`,
 (`requests`, `exceptions`, `customEvents`, `cloud_RoleName`, `timestamp`,
 `customDimensions`), which a workspace does not resolve.
 
+## Keys every check type accepts
+
+Four optional keys mark a check security-sensitive and tune how a sensitive
+finding is handled. They are **additive**: a check without them behaves exactly
+as before, and any check type may carry them.
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `sensitivity` | `security` (the only value) | absent | Marks the check's findings as security-sensitive: the issue omits the observed rows, failure class, signature and instances; it gets the `security` label; it is never filed into a public repository (unless `allow_public_repo`); and autofix, automatic merge and automatic diagnosis are off (unless `allow_diagnosis`). |
+| `report_fields` | list of non-empty strings | none | Names of finding context fields the issue may still show, in that order. A name the finding lacks is left out. Values are redacted like every other field. With none, the issue names only the component, check, fingerprint and target. |
+| `allow_diagnosis` | `true` or `false` (a YAML boolean) | `false` | `true` lets the `diagnose` dial diagnose this check's findings automatically. |
+| `allow_public_repo` | `true` or `false` (a YAML boolean) | `false` | `true` lets the finding be filed into a public repository. |
+
+The validator reports a finding when `sensitivity` is anything but `security`,
+when `report_fields` is not a list of non-empty strings, when `allow_diagnosis`
+or `allow_public_repo` is not a boolean, and when any of the three companion
+keys appears on a check without `sensitivity: security`. What each key does to
+the issue and to the fix path is in
+[`monitoring-to-fix.md`](monitoring-to-fix.md).
+
 ## Scope: a component's data store is monitored through the component, never directly
 
 The monitor watches component misbehaviour, not metrics or infrastructure.

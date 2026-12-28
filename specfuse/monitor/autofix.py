@@ -56,6 +56,7 @@ REASON_ALREADY_ATTEMPTED = "fingerprint_already_attempted"
 REASON_DAILY_CAP_REACHED = "daily_cap_reached"
 REASON_ELIGIBLE = "eligible"
 REASON_UNREADABLE_INPUT = "unreadable_input"
+REASON_SECURITY_SENSITIVE = "security_sensitive"
 
 _ROUTE_SCOPES = ("large", "external")
 
@@ -89,6 +90,7 @@ def decide(
     component: str,
     fingerprint: str,
     state_reader: RateLimitStateReader,
+    sensitive: bool = False,
 ) -> AutofixDecision:
     """Decide whether a diagnosed finding should fire an automated fix.
 
@@ -97,7 +99,12 @@ def decide(
     mapping of component name to that component's config (this module reads
     no file); `state_reader` answers the rate-limit questions T02 owns the
     storage for. Any failure to evaluate an input returns DECLINE.
+
+    `sensitive` marks a security-sensitive finding (FEAT-LOOP-2026-0269):
+    it declines before the dial is read, so no dial value fires it.
     """
+    if sensitive:
+        return _decline(REASON_SECURITY_SENSITIVE)
     try:
         diagnosis = parse(diagnosis_body)
     except DiagnosisParseError:
