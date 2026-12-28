@@ -5,7 +5,7 @@ slug: security-sensitive-checks
 branch: feat/FEAT-LOOP-2026-0269-security-sensitive-checks
 roadmap_goal: A check marked `sensitivity: security` files an issue that names the check, the fingerprint and where to look but not the row contents, carries a `security` label, is never fixed or merged automatically, is diagnosed automatically only when the check allows it, and is not filed into a public repository unless the check allows it; a check without the key behaves exactly as today.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3920
 planned_cost_usd: 22.50
 ---
