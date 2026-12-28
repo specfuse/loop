@@ -36,8 +36,14 @@ def is_security_sensitive(body: Optional[str]) -> bool:
 
 
 def check_is_sensitive(check: object) -> bool:
-    """True iff a ``checks[]`` mapping sets ``sensitivity: security``."""
-    return isinstance(check, dict) and check.get("sensitivity") == SECURITY
+    """True iff a ``checks[]`` mapping is sensitive: it sets ``sensitivity:
+    security``, or it is a ``vulnerability`` check without the key
+    (FEAT-LOOP-2026-0270 decision 10)."""
+    if not isinstance(check, dict):
+        return False
+    if check.get("sensitivity") == SECURITY:
+        return True
+    return check.get("type") == "vulnerability" and "sensitivity" not in check
 
 
 _COMPONENT_LINE = re.compile(r"^\*\*Component:\*\* (.+?)\s*$", re.M)

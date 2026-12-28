@@ -58,6 +58,7 @@ CHECK_TYPES = frozenset(
         "memory-regression",
         "queue-stalled",
         "resource-pressure",
+        "vulnerability",
     }
 )
 HARVEST_MODE_VALUES = frozenset({"peek", "quarantine"})
@@ -541,6 +542,7 @@ _TARGETLESS_CHECK_TYPES = frozenset(
         "http-status-regression",
         "invariant",
         "memory-regression",
+        "vulnerability",
     }
 )
 

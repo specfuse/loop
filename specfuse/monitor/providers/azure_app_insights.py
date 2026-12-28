@@ -39,6 +39,12 @@ from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.artifact import FailureArtifact
 from specfuse.monitor.durations import parse_duration_seconds
 from specfuse.monitor.redaction import redact_artifact, redact_text
+from specfuse.monitor.vulnerability import (
+    CycloneDXError,
+    advisory_artifacts,
+    parse_cyclonedx,
+    run_report_command,
+)
 
 # Credential construction is shared with the other Azure provider and looked up
 # reflectively by the core as `build_credential` (#302).
@@ -2422,6 +2428,82 @@ class MemoryRegressionAdapter:
             context=context,
         )
         return redact_artifact(artifact)
+
+
+# The `vulnerability` check (FEAT-LOOP-2026-0270): the versions a component
+# actually runs, from its own telemetry, scanned once each by the project's
+# `report_command`. The command, the CycloneDX parse and the findings are the
+# neutral module's; only the live-version lookup is here.
+VULNERABILITY_DEFAULT_VERSION_WINDOW = "24h"
+VULNERABILITY_DEFAULT_REPORT_TIMEOUT = "10m"
+
+
+def _vulnerability_versions_query(component: str, window_seconds: int) -> str:
+    """One query, built only from operator configuration (the component and
+    ``version_window``): the distinct ``AppVersion`` values the component
+    reported in the window."""
+    literal = _kql_literal(component)
+
+    def scope(table: str) -> str:
+        return (
+            f"{table} | where AppRoleName == '{literal}' "
+            f"and TimeGenerated > ago({int(window_seconds)}s) "
+            "and isnotempty(AppVersion) | project AppVersion"
+        )
+
+    return (
+        scope(_MEMORY_TABLES[0])
+        + "".join(f" | union ({scope(table)})" for table in _MEMORY_TABLES[1:])
+        + " | summarize by AppVersion | sort by AppVersion asc"
+    )
+
+
+class VulnerabilityAdapter:
+    """``TelemetryAdapter`` for the ``vulnerability`` check type."""
+
+    def __init__(
+        self,
+        *,
+        component: str,
+        environment: Mapping[str, object],
+        transport: AppInsightsTransport,
+        report_command: object = None,
+        version_window: object = None,
+        report_timeout: object = None,
+        reference_time: Optional[datetime] = None,
+    ) -> None:
+        self._component = component
+        self._telemetry = resolve_telemetry(component, environment)
+        self._transport = transport
+        self._report_command = report_command
+        self._version_window = (
+            VULNERABILITY_DEFAULT_VERSION_WINDOW if version_window is None else version_window
+        )
+        self._report_timeout = (
+            VULNERABILITY_DEFAULT_REPORT_TIMEOUT if report_timeout is None else report_timeout
+        )
+        self._reference_time = reference_time
+        self.skipped_targets: list = []
+
+    def fetch_failures(self) -> Iterator[FailureArtifact]:
+        if not isinstance(self._report_command, str) or not self._report_command.strip():
+            raise ValueError("vulnerability check needs a non-empty 'report_command'")
+        window = parse_duration_seconds(self._version_window, "version_window")  # type: ignore[arg-type]
+        timeout = parse_duration_seconds(self._report_timeout, "report_timeout")  # type: ignore[arg-type]
+        rows = self._transport.run_query(_vulnerability_versions_query(self._component, window))
+        versions = sorted({str(r.get("AppVersion")) for r in rows if r.get("AppVersion")})
+        for version in versions:
+            result = run_report_command(self._report_command, version, timeout)
+            if result.status != "ok":
+                # Operational findings are T02; never "no findings".
+                raise RuntimeError(f"report_command {result.status} for a live version")
+            try:
+                doc = parse_cyclonedx(result.stdout)
+            except CycloneDXError as exc:
+                raise RuntimeError(f"report_command output invalid: {exc}") from exc
+            yield from advisory_artifacts(self._component, version, doc)
+        if not versions:
+            raise RuntimeError("no live version in the version window")
 
 
 def build_app_insights_transport(

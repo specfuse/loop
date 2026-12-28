@@ -282,6 +282,9 @@ def _build_adapter(
         ratio=check.get("ratio"),
         min_delta=check.get("min_delta"),
         container=check.get("container"),
+        report_command=check.get("report_command"),
+        version_window=check.get("version_window"),
+        report_timeout=check.get("report_timeout"),
         # The harvest window (#3480): adapters that read event history
         # accept it; those that need older history by design do not.
         since=since,

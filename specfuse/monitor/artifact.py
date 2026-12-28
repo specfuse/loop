@@ -41,6 +41,7 @@ _TARGETLESS_CHECK_TYPES = frozenset(
         "http-status-regression",
         "invariant",
         "memory-regression",
+        "vulnerability",
     }
 )
 
