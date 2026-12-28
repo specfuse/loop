@@ -12,6 +12,8 @@ copy of the tree under which the six gate-1 test modules (56 tests) stayed green
 
 ### The unchanged path is not compared byte for byte (clause 1)
 
+**Tracked as #3929.**
+
 **Criterion (verbatim).** "a finding from a check without the key renders a byte-identical title and
 body (PLAN.md decision 1)."
 
@@ -24,6 +26,8 @@ green, and the diff leaves the non-sensitive lines of `_render_title` / `_render
 string, so a change to either fails it.
 
 ### The sensitive body and title are pinned by what they omit, not by what they hold (clause 2)
+
+**Tracked as #3930.**
 
 **Criterion (verbatim).** "the target coordinates when the artifact has them … no `Instances` …
 and the title uses no `Where`. With `report_fields` set, exactly the named context entries appear".
@@ -40,6 +44,8 @@ update and one reopen assert the body.
 
 ### Visibility: `INTERNAL` and one read per run are not pinned (clause 6)
 
+**Tracked as #3931.**
+
 **Criterion (verbatim).** "`gh repo view --json visibility` says `PUBLIC`, or cannot be read" is
 refused; `PRIVATE` and `INTERNAL` are not public and visibility is read at most once per run
 (PLAN.md decisions 6, 13).
@@ -53,6 +59,8 @@ asserts exactly one `gh repo view` call.
 
 ### The edit-history limit is not asserted (clause 8)
 
+**Tracked as #3932.**
+
 **Criterion (verbatim).** "state the keys and the guarantees, including the edit-history limit".
 
 **Evidence.** `SecuritySensitiveDocsTest` pins the key names and the sensitive variant. The edit-history
@@ -61,6 +69,8 @@ paragraph is in `docs/concepts/monitoring-to-fix.md` (read); deleting it leaves 
 **Re-run condition.** `test_finding_to_fix_doc` asserts the words "edit history" in `monitoring-to-fix.md`.
 
 ### The rollup entry title is not asserted (flag-scope table row)
+
+**Tracked as #3933.**
 
 **Criterion (verbatim).** Flag-scope row "`cli.run_cycle` filing, rollup entry title — yes: the rollup
 reuses `_render_title`".
@@ -72,6 +82,8 @@ modules green. No fixture throttles a sensitive finding into the component summa
 entry title is the minimal title and holds no row text.
 
 ### Dedupe is not asserted unchanged by the key (flag-scope table row)
+
+**Tracked as #3934.**
 
 **Criterion (verbatim).** Flag-scope row "`fingerprint.fingerprint_artifact` — no: dedupe must not
 change when the key is set".
