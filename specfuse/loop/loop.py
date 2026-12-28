@@ -8656,6 +8656,27 @@ def _read_declared_sources(cfg: dict, gate_name: str) -> dict:
     return declared
 
 
+# Extensions a test runner can load as a test source (#3855). `format: path`
+# and `format: class_name` pass only these, or an extensionless path such as a
+# directory; data a unit produces under a test root (golden images, JSON
+# fixtures, snapshots) still counts for the deliverable check, never the runner.
+TEST_SOURCE_SUFFIXES = frozenset({
+    ".bats", ".c", ".cc", ".cjs", ".clj", ".cpp", ".cs", ".cts", ".cxx",
+    ".dart", ".erl", ".ex", ".exs", ".feature", ".fs", ".go", ".groovy",
+    ".java", ".jl", ".js", ".jsx", ".kt", ".kts", ".lua", ".m", ".mjs",
+    ".mm", ".mts", ".php", ".py", ".r", ".rb", ".robot", ".rs", ".scala",
+    ".sh", ".swift", ".ts", ".tsx", ".vb", ".zig",
+})
+
+
+def _is_test_source_path(path: str) -> bool:
+    """True when *path* names a test source or has no extension (#3855)."""
+    if path.endswith(("/", "\\")):
+        return True
+    suffix = Path(path).suffix.lower()
+    return not suffix or suffix in TEST_SOURCE_SUFFIXES
+
+
 def render_selected_tests(paths: "list[str]", config: dict) -> "list[str]":
     """Render *paths* (already filtered to *config*'s `test_roots`) through
     *config*'s `format` and `item_template` (FEAT-2026-0110/T01).
@@ -8673,11 +8694,17 @@ def render_selected_tests(paths: "list[str]", config: dict) -> "list[str]":
     `python_module` skips any path that is not an importable `.py` file — a
     fixture glob or data file under `tests/` is something a unit legitimately
     produces, and turning it into a dotted name hands unittest a module it
-    cannot import, failing every attempt identically (#3539).
+    cannot import, failing every attempt identically (#3539). `path` and
+    `class_name` skip a file whose extension is not a test source extension
+    (`TEST_SOURCE_SUFFIXES`): a golden PNG or a JSON fixture handed to a test
+    runner crashes its loader the same way on every attempt (#3855). A path
+    with no extension, such as a directory, is kept.
     """
     fmt = config["format"]
     items = []
     for p in paths:
+        if fmt in ("class_name", "path") and not _is_test_source_path(p):
+            continue
         if fmt == "class_name":
             module = Path(p).stem
         elif fmt == "path":
