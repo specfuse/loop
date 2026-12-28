@@ -16104,7 +16104,6 @@ def run(
                 # build output is already indistinguishable from what was
                 # on disk when it started.
                 ignored_before = ignored_paths()
-                backend.set_wu(wu, "status", "in_progress")
                 # Stamp the resolved execution metadata into the WU frontmatter so
                 # it is visible when you read the .md (not only on the console /
                 # in events.jsonl): the model + effort it runs with (override or
@@ -16113,12 +16112,25 @@ def run(
                 # Written after head_before so they ride the WU's squash commit;
                 # idempotent on retries/re-arms (same values overwrite cleanly,
                 # started_at refreshes to the latest dispatch).
-                backend.set_wu(wu, "model", wu.model)
-                backend.set_wu(wu, "effort", wu.effort)
-                backend.set_wu(wu, "gate_set", GATES_FOR_TYPE.get(wu.type, "code"))
-                backend.set_wu(wu, "driver_version", DRIVER_VERSION)
-                backend.set_wu(wu, "started_at",
-                               dt.datetime.now(dt.timezone.utc).isoformat())
+                #
+                # Uncommitted, so a failed attempt's `reset --hard head_before`
+                # erases it: `_stamp_dispatch` re-applies it at the top of every
+                # attempt, or a retry is verified with the unit reading
+                # `pending` and an oracle scoped to started units checks
+                # nothing (#3856). started_at stays the unit's first dispatch.
+                _started_at = dt.datetime.now(dt.timezone.utc).isoformat()
+
+                def _stamp_dispatch(wu: "WorkUnit" = wu,
+                                    _started_at: str = _started_at) -> None:
+                    backend.set_wu(wu, "status", "in_progress")
+                    backend.set_wu(wu, "model", wu.model)
+                    backend.set_wu(wu, "effort", wu.effort)
+                    backend.set_wu(wu, "gate_set",
+                                   GATES_FOR_TYPE.get(wu.type, "code"))
+                    backend.set_wu(wu, "driver_version", DRIVER_VERSION)
+                    backend.set_wu(wu, "started_at", _started_at)
+
+                _stamp_dispatch()
                 # Events and per-attempt notes are buffered in memory during the
                 # WU's lifecycle and flushed at outcome time. This prevents the
                 # `git reset --hard` between failed attempts from silently
@@ -16256,6 +16268,8 @@ def run(
                               f"inputs. Not dispatching attempt {attempt}.")
                         blocked = True
                         break
+                    if attempt > 1:
+                        _stamp_dispatch(wu)
                     backend.set_wu(wu, "attempts", attempt)
                     print(f"   [{time.strftime('%H:%M:%S')}] attempt "
                           f"{attempt}/{wu_max_attempts} model={wu.model} "
