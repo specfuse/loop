@@ -1,0 +1,5 @@
+---
+class: added
+trace: FEAT-LOOP-2026-0270
+---
+A monitoring check can be `type: vulnerability` (#3919): it reads each live `AppVersion` from telemetry, runs the check's `report_command` (with `{version}`; keys `version_window`, `report_timeout`, `min_severity`, `include_unfixed`) over that release's SBOM, and files one finding per component, advisory and package that names every version carrying it. Every way the check can go blind files its own finding (`version-unresolved`, `version-rejected`, `command-failed`, `command-timed-out`, `report-invalid`, `kev-unavailable`, `kev-stale`). An advisory on the CISA known-exploited catalog (the default feed, or `kev_file` with `kev_max_age`) is filed first with a `known-exploited` label, whatever `min_severity` and `include_unfixed` say. The check is sensitive by default (a minimal `security` issue showing only `Cause` and `Known exploited` unless `report_fields` says otherwise); `sensitivity: none` files full issues, and `none` on any other check type equals no key. Every key is linted, and the docs, both examples and the workflow template (a commented Grype step) cover it.
