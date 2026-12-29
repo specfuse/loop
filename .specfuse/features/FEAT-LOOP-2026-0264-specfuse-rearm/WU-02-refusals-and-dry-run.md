@@ -1,16 +1,26 @@
 ---
 id: FEAT-LOOP-2026-0264/T02
 type: implementation
-status: blocked_human
-attempts: 1
+status: pending
+attempts: 0
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_refusals.py
+  - tests/test_rearm_oracle.py
 duration_seconds: 55.754
 cost_usd: 0.257352
 input_tokens: 14
 output_tokens: 7609
+re_arm_history:
+  -
+    timestamp: 2026-12-29T00:09:43+00:00
+    prior_status: blocked_human
+    prior_attempts: 1
+    prior_cost_usd: 0.257352
+    prior_duration_seconds: 55.754
+    reason: "done really means closed. If extra work is required, it should become a new WU"
+re_arm_count: 1
 ---
 
 # T02 — refusals, spinning attestation and `--dry-run`
@@ -45,8 +55,10 @@ T03 adds it) and exits 0 without writing. Extend `specfuse/loop/rearm.py` (T01);
 4. `DryRun`: `--dry-run` on a re-armable unit exits 0, prints `status`, `attempts`, `re_arm_count`
    and the history entry it would write, and leaves every file byte-identical.
 
-**Do not touch.** `specfuse.loop.loop`, `tests/test_rearm_oracle.py` (T01), both skill copies and
-`docs/` (T05).
+**Do not touch.** `specfuse.loop.loop`, both skill copies and `docs/` (T05). In
+`tests/test_rearm_oracle.py` (T01) change only the `REARMED_ONCE` fixture's `type: implementation` to
+`type: close` (operator decision at re-arm: a `done` implementation unit is never re-armable, "done
+really means closed"); leave every other line of that file as T01 wrote it.
 
 **Verification.** The narrow tier for `implementation`, plus
 `python3 -m unittest tests.test_rearm_refusals tests.test_rearm_oracle -b`.
