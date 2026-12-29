@@ -1,16 +1,27 @@
 ---
 id: FEAT-LOOP-2026-0264/T03
 type: implementation
-status: blocked_human
-attempts: 2
+status: pending
+attempts: 0
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_close_gate.py
+  - tests/test_rearm_oracle.py
+  - tests/test_rearm_refusals.py
 duration_seconds: 161.169
 cost_usd: 0.583682
 input_tokens: 44
 output_tokens: 15059
+re_arm_history:
+  -
+    timestamp: 2026-12-29T01:34:58+00:00
+    prior_status: blocked_human
+    prior_attempts: 2
+    prior_cost_usd: 0.583682
+    prior_duration_seconds: 161.169
+    reason: "lint always run and it provides realistic tests"
+re_arm_count: 1
 ---
 
 # T03 — a re-armed close loses its verdict, the gate reopens, the feature is linted
@@ -42,7 +53,11 @@ the gate change and still writes nothing.
    elsewhere in the feature exits 1, prints the error and omits the resume command.
 
 **Do not touch.** `specfuse.loop.loop` (the driver's fold is out of scope, decision 8),
-`specfuse/loop/lint_plan.py`, the T01/T02 test modules, both skill copies and `docs/` (T05).
+`specfuse/loop/lint_plan.py`, both skill copies and `docs/` (T05). In the T01/T02 test modules
+(`tests/test_rearm_oracle.py`, `tests/test_rearm_refusals.py`) change only the fixtures, so that each
+fixture feature lints clean (every unit's five body sections, one terminal `close` unit, a
+`feature_oracle` on the gate); leave every assertion as it is (operator decision at re-arm: option 1,
+the lint keeps running by default).
 
 **Verification.** The narrow tier for `implementation`, plus `python3 -m unittest tests.test_rearm_close_gate
 tests.test_rearm_refusals tests.test_rearm_oracle tests.test_rearm_clears_close_verdict -b`.
