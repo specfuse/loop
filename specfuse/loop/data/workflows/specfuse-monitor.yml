@@ -34,6 +34,12 @@ jobs:
           python-version: "3.11"
       - name: Install specfuse
         run: pip install specfuse
+      # Optional: a `vulnerability` check runs your scanner (see
+      # docs/concepts/monitoring-runners.md). Uncomment to install Grype; the
+      # install line is from Grype's README. The per-version SBOM
+      # (sboms/<AppVersion>.cdx.json) must be in the checkout.
+      # - name: Install Grype
+      #   run: curl -sSfL https://get.anchore.io/grype | sudo sh -s -- -b /usr/local/bin
       - name: Run monitoring cycle
         run: specfuse monitor run --runner gh-actions
         env:

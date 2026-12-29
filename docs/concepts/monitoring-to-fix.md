@@ -188,6 +188,13 @@ skips an issue labelled both `monitoring-finding` and `security`
 (`security_sensitive`), so it is neither fixed nor merged automatically; a
 `security` label alone on an ordinary bug is not a refusal.
 
+**`vulnerability` findings.** A `vulnerability` finding is never auto-fixed or
+auto-merged: the check is sensitive unless it says `sensitivity: none`, and a
+sensitive finding follows the rules above. Automatic diagnosis needs
+`allow_diagnosis: true` on the check, and a public repository needs
+`allow_public_repo: true`; both default to false. The issue shows only `Cause`
+and `Known exploited` unless the check sets `report_fields`.
+
 ## 5. Fix — a headless `/specfuse:fix-bug`
 
 When the decision is **fire**, `specfuse/monitor/autofix_run.py` records the

@@ -122,17 +122,72 @@ as before, and any check type may carry them.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `sensitivity` | `security` (the only value) | absent | Marks the check's findings as security-sensitive: the issue omits the observed rows, failure class, signature and instances; it gets the `security` label; it is never filed into a public repository (unless `allow_public_repo`); and autofix, automatic merge and automatic diagnosis are off (unless `allow_diagnosis`). |
+| `sensitivity` | `security`, or `none` (see [the `vulnerability` check](#the-vulnerability-check)) | absent | Marks the check's findings as security-sensitive: the issue omits the observed rows, failure class, signature and instances; it gets the `security` label; it is never filed into a public repository (unless `allow_public_repo`); and autofix, automatic merge and automatic diagnosis are off (unless `allow_diagnosis`). |
 | `report_fields` | list of non-empty strings | none | Names of finding context fields the issue may still show, in that order. A name the finding lacks is left out. Values are redacted like every other field. With none, the issue names only the component, check, fingerprint and target. |
 | `allow_diagnosis` | `true` or `false` (a YAML boolean) | `false` | `true` lets the `diagnose` dial diagnose this check's findings automatically. |
 | `allow_public_repo` | `true` or `false` (a YAML boolean) | `false` | `true` lets the finding be filed into a public repository. |
 
-The validator reports a finding when `sensitivity` is anything but `security`,
+The validator reports a finding when `sensitivity` is anything but `security` or `none`,
 when `report_fields` is not a list of non-empty strings, when `allow_diagnosis`
 or `allow_public_repo` is not a boolean, and when any of the three companion
 keys appears on a check without `sensitivity: security`. What each key does to
 the issue and to the fix path is in
 [`monitoring-to-fix.md`](monitoring-to-fix.md).
+
+## The `vulnerability` check
+
+A `vulnerability` check runs your own scanner against the SBOM of each version
+the component currently runs, and files one finding per advisory and package.
+The loop bundles no scanner and no advisory matching.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `report_command` | required | Your scanner command. Must contain `{version}`, replaced by the shell-quoted version; other braces are literal. Its stdout must be CycloneDX JSON. |
+| `version_window` | `24h` | The component's live versions are the distinct `AppVersion` values it reported in `AppRequests`, `AppDependencies` and `AppTraces` within this window. |
+| `report_timeout` | `10m` | The command is killed, with its whole process group, after this long. |
+| `min_severity` | `high` | One of `critical`, `high`, `medium`, `low`, `info`, `none`. An advisory with no rating is reported whatever this says. |
+| `include_unfixed` | `false` | `true` also reports advisories with no fixed version. |
+| `kev_file` | none | Path to a local copy of the CISA Known Exploited Vulnerabilities catalog. Without it the loop fetches the catalog over HTTPS from `www.cisa.gov`. |
+| `kev_max_age` | `30d` | Only with `kev_file`: the file's `dateReleased` older than this is `kev-stale`. A live fetch is never aged. |
+
+**Identity.** One finding per component, advisory id and package. The identity
+carries no version: a release that does not fix the advisory files no duplicate,
+and the deployed versions are context.
+
+**Silence is a failure.** Each cause below is its own finding with its own
+fingerprint, never "no findings":
+
+| Cause | Meaning |
+|---|---|
+| `version-unresolved` | No version reported within `version_window`. |
+| `version-rejected` | A version does not match `^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$` and is never run. |
+| `command-failed` | `report_command` exited non-zero or could not be started. |
+| `command-timed-out` | It ran past `report_timeout`. |
+| `report-invalid` | Its output is not CycloneDX JSON. A document with no `vulnerabilities` key is a valid clean scan. |
+| `kev-unavailable` | The KEV catalog could not be read; advisories still file, unmarked. |
+| `kev-stale` | `kev_file` is older than `kev_max_age`; advisories still file, unmarked. |
+
+**Known exploited.** An advisory listed in the CISA catalog is filed first,
+carries the `known-exploited` label and a `Known exploited` entry (`yes (CISA
+KEV)`), and bypasses `min_severity` and `include_unfixed`. The label can lag a
+listing by the finding throttle: it is added on create and on the next body edit.
+
+**Sensitive by default.** A `vulnerability` check is security-sensitive unless
+it says `sensitivity: none`: its issue is minimal and `security`-labelled, with
+every 0269 guarantee. With no `report_fields` the issue shows two fields,
+`Cause` and `Known exploited`; an explicit list, `[]` included, replaces that.
+On a private tracker, to see the finding itself, set
+`report_fields: [Advisory, Package, Severity, Fixed in, Deployed versions]`.
+`sensitivity: none` files a full issue with no `security` label and rejects the
+companion keys; any other value is treated as sensitive. Flipping an existing
+check to `none` leaves an existing `security` label on its issues: remove it by
+hand. On any other check type `none` equals no key.
+
+**Running it.** The command runs through the shell with the monitor's working
+directory, stdin closed. On Windows it runs under `cmd.exe`, so a POSIX-shell
+command needs Git-Bash. The scanner runs once per live version per run: cache
+its database and keep `version_window` short. Setup of the scanner and the
+per-version SBOM is in [`monitoring-runners.md`](monitoring-runners.md#scanner-and-sbom-for-the-vulnerability-check).
 
 ## Scope: a component's data store is monitored through the component, never directly
 
