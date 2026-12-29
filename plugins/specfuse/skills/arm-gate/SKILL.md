@@ -93,6 +93,11 @@ separate gate to pass silently.
 > exposed in seconds. Also confirm any flag-introducing draft carries its
 > flag-scope table (§3).
 
+Before the per-draft walk, run
+`python3 -m specfuse.loop.close_profile <feature-dir> --gate <N>` for the gate
+being armed and show its one line: the close profile that gate's close will
+run under and why (`.specfuse/rules/close-discipline.md` §1b).
+
 Before the per-draft walk, state the gate's size in one line: the total
 acceptance criteria across its substantive drafts (the number `specfuse
 lint` WARNs on above `MAX_CRITERIA_PER_GATE_WARN`, #3269). Every criterion is

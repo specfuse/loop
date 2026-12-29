@@ -2230,6 +2230,18 @@ def _lint_impl(feature_dir: Path) -> list[str]:
             f"feature status {sorted(VALID_FEATURE_STATUS)}"
         )
 
+    # close_profile is a closed set (FEAT-LOOP-2026-0272). Imported here, not
+    # at module top: close_profile imports this module.
+    from .close_profile import CLOSE_PROFILE_KEY, CLOSE_PROFILES
+
+    if CLOSE_PROFILE_KEY in fm and not (
+        isinstance(fm[CLOSE_PROFILE_KEY], str) and fm[CLOSE_PROFILE_KEY] in CLOSE_PROFILES
+    ):
+        errs.append(
+            f"PLAN.md frontmatter {CLOSE_PROFILE_KEY} {fm[CLOSE_PROFILE_KEY]!r} is not "
+            f"a recognized close profile {sorted(CLOSE_PROFILES)}"
+        )
+
     # Opt-in must-reference gate signatures, loaded once for the
     # Verification-reference WARN below (#176). Empty unless the project flags
     # gates with `wu_must_reference: true`.

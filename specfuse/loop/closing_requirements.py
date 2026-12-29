@@ -234,6 +234,149 @@ def consumer_visible_section_is_na(section_text: str) -> bool:
     return "n/a" in lowered and "no consumer-visible contract change" in lowered
 
 
+# --------------------------------------------------------------------------- #
+# close-p: planned versus shipped (FEAT-LOOP-2026-0272/T04)                   #
+# --------------------------------------------------------------------------- #
+
+#: The tags a §3 bullet ends with under the `light` profile: `— planned:
+#: "<quote>"` or `— unplanned`. A planned quote must occur in the feature's
+#: plan text; an unplanned change is not a failure but halts the close for a
+#: person (PLAN.md decisions 5, 18).
+CONTRACT_TAG_PLANNED = "planned"
+CONTRACT_TAG_UNPLANNED = "unplanned"
+
+#: Frontmatter key an operator writes on the close unit to acknowledge
+#: unplanned changes. The close never writes it.
+CONTRACT_CHANGES_ACKNOWLEDGED_KEY = "contract_changes_acknowledged"
+
+_CONTRACT_SEP = r"(?:\s*[\u2014\u2013]\s*|\s+--?\s+)"
+_CONTRACT_PLANNED_RE = re.compile(
+    rf"^(?P<change>.+?){_CONTRACT_SEP}planned:\s*"
+    r"[\"\u201c](?P<quote>.*)[\"\u201d]\s*\.?$",
+    re.IGNORECASE,
+)
+_CONTRACT_UNPLANNED_RE = re.compile(
+    rf"^(?P<change>.+?){_CONTRACT_SEP}unplanned\b[\s.]*$", re.IGNORECASE,
+)
+_CONTRACT_BULLET_RE = re.compile(r"^[-*]\s+(.*)$")
+
+#: Closing unit types, whose files are not part of the plan a quote is held to.
+_NON_PLAN_UNIT_TYPES = frozenset({"close", "close-intermediate", "plan-next"})
+
+
+def _collapse(text: str) -> str:
+    return " ".join(text.split()).lower()
+
+
+def parse_contract_changes(section_text: str) -> list[tuple[str, str | None, str | None]]:
+    """The section's bullets as ``(change, tag, quote)``, in order.
+
+    ``tag`` is ``"planned"`` (with its ``quote``), ``"unplanned"`` (``quote``
+    None), or None for a bullet carrying neither. A bullet's continuation
+    lines (indented, non-bullet) are joined to it; text outside any bullet is
+    ignored.
+    """
+    bullets: list[str] = []
+    for line in section_text.splitlines():
+        m = _CONTRACT_BULLET_RE.match(line)
+        if m:
+            bullets.append(m.group(1))
+        elif bullets and line.strip() and line[:1] in (" ", "\t"):
+            bullets[-1] += " " + line.strip()
+    out: list[tuple[str, str | None, str | None]] = []
+    for raw in bullets:
+        text = " ".join(raw.split())
+        m = _CONTRACT_PLANNED_RE.match(text)
+        if m and m.group("quote").strip():
+            out.append((m.group("change").strip(), CONTRACT_TAG_PLANNED,
+                        m.group("quote").strip()))
+            continue
+        m = _CONTRACT_UNPLANNED_RE.match(text)
+        if m:
+            out.append((m.group("change").strip(), CONTRACT_TAG_UNPLANNED, None))
+            continue
+        out.append((text, None, None))
+    return out
+
+
+def plan_text_corpus(feature_dir) -> str:
+    """The text a ``planned:`` quote is checked against: ``PLAN.md``, every
+    ``GATE-*.md`` and the feature's non-closing unit files (``WU-*.md`` whose
+    ``type:`` is not a closing type). Unreadable files are skipped."""
+    root = Path(feature_dir)
+    parts: list[str] = []
+    paths = [root / "PLAN.md", *sorted(root.glob("GATE-*.md")),
+             *sorted(root.glob("WU-*.md"))]
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if path.name.startswith("WU-"):
+            m = re.search(r"^type:\s*(\S+)", text, re.MULTILINE)
+            if m and m.group(1).strip("\"'") in _NON_PLAN_UNIT_TYPES:
+                continue
+        parts.append(text)
+    return "\n".join(parts)
+
+
+def contract_change_problems(
+    retrospective_text: str, corpus: str,
+) -> tuple[list[str], list[str]]:
+    """``(malformed, unplanned)`` for a close's §3 section under ``light``.
+
+    *malformed* is one reason per defect: an absent section, an empty one, an
+    untagged bullet, a ``planned:`` quote *corpus* does not contain. The
+    ``n/a`` line yields ``([], [])``. *unplanned* is the change text of every
+    well-formed ``unplanned`` bullet. Quote matching collapses whitespace and
+    ignores case.
+    """
+    section = find_consumer_visible_section(retrospective_text)
+    if section is None:
+        return ([f"'{CONSUMER_VISIBLE_HEADING}' section is absent from "
+                 f"{RETROSPECTIVE_FILENAME}"], [])
+    if consumer_visible_section_is_na(section):
+        return ([], [])
+    changes = parse_contract_changes(section)
+    if not changes:
+        return ([f"'{CONSUMER_VISIBLE_HEADING}' lists no change and is not the "
+                 f"'{CONSUMER_VISIBLE_NA_PHRASE}' line"], [])
+    haystack = _collapse(corpus)
+    malformed: list[str] = []
+    unplanned: list[str] = []
+    for change, tag, quote in changes:
+        shown = change if len(change) <= 80 else change[:77] + "..."
+        if tag is None:
+            malformed.append(
+                f"bullet '{shown}' is untagged — end it with "
+                f"'— planned: \"<quote from the plan>\"' or '— unplanned'")
+        elif tag == CONTRACT_TAG_UNPLANNED:
+            unplanned.append(change)
+        elif _collapse(quote or "") not in haystack:
+            malformed.append(
+                f"bullet '{shown}' quotes \"{quote}\" as planned but PLAN.md, "
+                f"GATE-NN.md and the feature's unit files do not contain it")
+    return (malformed, unplanned)
+
+
+def acknowledged_contract_changes(frontmatter: dict) -> list[str]:
+    """The operator-written ``contract_changes_acknowledged`` list of a close
+    unit's frontmatter; a malformed value covers nothing."""
+    raw = (frontmatter or {}).get(CONTRACT_CHANGES_ACKNOWLEDGED_KEY)
+    if not isinstance(raw, list):
+        return []
+    return [r.strip() for r in raw if isinstance(r, str) and r.strip()]
+
+
+def unacknowledged_changes(unplanned: list[str], acknowledged: list[str]) -> list[str]:
+    """The *unplanned* changes no *acknowledged* entry names. An entry names a
+    change when, whitespace collapsed and case ignored, it equals the change
+    or occurs in it."""
+    acks = [_collapse(a) for a in acknowledged]
+    return [c for c in unplanned
+            if not any(a and a in _collapse(c) for a in acks)]
+
+
 def changelog_has_entry_for(unreleased_entries, feature_id: str) -> bool:
     """True if any Unreleased entry's trace names *feature_id* (or a sub-WU of it)."""
     return any(
@@ -276,6 +419,13 @@ def changelog_has_entry_for_feature(repo_root, feature_id: str) -> bool:
 # --------------------------------------------------------------------------- #
 
 
+#: Every close profile; a requirement that names none applies under both.
+#: Spelled here, not imported from ``close_profile``, which imports ``loop``.
+ALL_PROFILES = frozenset({"full", "light"})
+FULL_ONLY = frozenset({"full"})
+FULL_PROFILE = "full"
+
+
 @dataclass(frozen=True)
 class Requirement:
     """One closing-artifact requirement, as data.
@@ -301,6 +451,11 @@ class Requirement:
     heading_level: Optional[int] = None
     frontmatter_field: Optional[str] = None
     allowed_values: Optional[frozenset] = field(default=None)
+    #: The close profiles (``close_profile.CLOSE_PROFILES``) this requirement
+    #: applies under. Default: both. close-b / close-intermediate-b carry
+    #: ``{"full"}`` — a ``light`` close does not owe a lesson
+    #: (FEAT-LOOP-2026-0272 decisions 4, 17).
+    profiles: frozenset = field(default=ALL_PROFILES)
 
 
 CLOSING_REQUIREMENTS: dict[str, list[Requirement]] = {
@@ -321,6 +476,7 @@ CLOSING_REQUIREMENTS: dict[str, list[Requirement]] = {
             ),
             file=LEARNINGS_PATH,
             enforced_by="assert_learnings_appended_or_noop",
+            profiles=FULL_ONLY,
         ),
         Requirement(
             id="close-c", wu_type="close", phase="pre-squash",
@@ -401,6 +557,22 @@ CLOSING_REQUIREMENTS: dict[str, list[Requirement]] = {
             enforced_by="assert_changelog_entry_for_contract_changes",
         ),
         Requirement(
+            id="close-p", wu_type="close", phase="pre-squash",
+            description=(
+                f"Under light, every bullet of the '{CONSUMER_VISIBLE_HEADING}' "
+                "section ends '— planned: \"<quote>\"' with a quote PLAN.md, "
+                "GATE-NN.md or a non-closing unit file contains, or "
+                "'— unplanned'; the section is present and the n/a line "
+                "passes. An unplanned change does not fail the close: the "
+                "driver halts it for an operator before the judge unless the "
+                f"close unit's {CONTRACT_CHANGES_ACKNOWLEDGED_KEY} names it "
+                "(FEAT-LOOP-2026-0272 decisions 5, 18)"
+            ),
+            file=RETROSPECTIVE_FILENAME,
+            enforced_by="assert_contract_changes_planned",
+            profiles=frozenset({"light"}),
+        ),
+        Requirement(
             id="close-m", wu_type="close", phase="pre-squash",
             description=(
                 f"When verdict is not_met, {FOLLOW_UPS_FILENAME} exists in "
@@ -467,6 +639,7 @@ CLOSING_REQUIREMENTS: dict[str, list[Requirement]] = {
             ),
             file=LEARNINGS_PATH,
             enforced_by="assert_learnings_appended_or_noop",
+            profiles=FULL_ONLY,
         ),
         Requirement(
             id="close-intermediate-c", wu_type="close-intermediate", phase="pre-squash",
@@ -538,5 +711,30 @@ def all_requirements() -> list[Requirement]:
     return out
 
 
-def requirements_for(wu_type: str) -> list[Requirement]:
-    return CLOSING_REQUIREMENTS.get(wu_type, [])
+def requirements_for(wu_type: str, profile: str = FULL_PROFILE) -> list[Requirement]:
+    """The requirements a *wu_type* is held to under close *profile*.
+
+    ``full`` (the default) returns every requirement, in registry order.
+    """
+    return [
+        req for req in CLOSING_REQUIREMENTS.get(wu_type, [])
+        if profile in req.profiles
+    ]
+
+
+def requirement_profiles(wu_type: str, enforced_by: str) -> frozenset:
+    """Profiles under which *wu_type*'s guard named *enforced_by* is required.
+
+    The union over the registry entries of that type naming the guard. A guard
+    the registry does not name for the type is required under every profile.
+    """
+    entries = [
+        req for req in CLOSING_REQUIREMENTS.get(wu_type, [])
+        if req.enforced_by == enforced_by
+    ]
+    if not entries:
+        return ALL_PROFILES
+    out: frozenset = frozenset()
+    for req in entries:
+        out = out | req.profiles
+    return out

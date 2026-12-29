@@ -109,6 +109,7 @@ JUDGE_MODULES = tuple(
         "gen_contract.py",       # IS a `code` gate in component repos; an edit can turn a red contract green
         # What a work unit or a close must satisfy.
         "closing_requirements.py",
+        "close_profile.py",      # resolves which closing requirements a close owes: full or light
         "criteria_state.py",
         "lint_closing.py",
         "changelog.py",          # its parser is how close-k, lint --closing and the auto-close guard read Unreleased

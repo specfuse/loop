@@ -242,6 +242,16 @@ replan, cost overrun) still receives the full close ceremony via the
 driver dispatches the close WU as a normal reflective session. This rule
 trades reflection only on features that stay small and on-plan.
 
+#### Close profile
+
+A standalone feature (no `initiative:`) with one gate and at most 5 substantive
+units: recommend the `light` close profile and, on accept, write
+`close_profile: light` in PLAN.md frontmatter. `light` drops the lesson
+requirement and keeps everything else; an off-plan gate is held to `full`
+(`.specfuse/rules/close-discipline.md` §1b). Larger features write no key
+(default `full`). Never write `close_profile:` for an adopted feature: it
+defaults to `light` from its `initiative:`.
+
 Drawing on the answers, propose N gates (typically 2–4 for a major
 initiative). For each gate:
 

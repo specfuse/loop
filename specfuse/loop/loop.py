@@ -82,6 +82,7 @@ from .changelog import ENTRY_CLASSES
 from .closing_requirements import (
     CHANGELOG_PATH,
     CONSUMER_VISIBLE_HEADING,
+    CONTRACT_CHANGES_ACKNOWLEDGED_KEY,
     COST_ANALYSIS_HEADING,
     COST_ANALYSIS_HEADING_RE,
     DOCS_PREFIX,
@@ -101,15 +102,19 @@ from .closing_requirements import (
     ROADMAP_PATH,
     VERDICT_MIGRATION_NOTE,
     VERDICT_VALUES,
+    acknowledged_contract_changes,
     changelog_exists,
     changelog_has_entry_for_feature,
     consumer_visible_section_is_na,
+    contract_change_problems,
     find_consumer_visible_section,
     find_post_merge_checklist_section,
     gate_review_filename,
     gate_section_heading_re,
     is_followup_grouping,
     learnings_staging_is_required,
+    plan_text_corpus,
+    unacknowledged_changes,
     parse_followup_entries,
 )
 from .escalation import (
@@ -4976,6 +4981,9 @@ REPLAN_OPTION_SCOPE = {
         "the gate's own units change the code or config that grades it, so "
         "a model-authored verdict over those edits cannot be trusted to "
         "close the feature unreviewed"),
+    "unplanned_contract_change": (False,
+        "the close shipped a consumer-visible change the plan never named; "
+        "re-running the same close would only list it again"),
     "spinning_reproduction_missing": (False,
         "a re-arm gate, not a failure; the operator is mid-decision already"),
     "prep_halted": (False,
@@ -5077,6 +5085,70 @@ def _format_judge_editing_terminal_brief(
     return "\n".join(lines)
 
 
+def _format_unplanned_contract_change_brief(
+    wu: "WorkUnit",
+    gate_number: int,
+    done_list: str,
+    changes: list,
+    resume_command: str,
+) -> str:
+    """Six-part brief for the `unplanned_contract_change` halt
+    (FEAT-LOOP-2026-0272/T04). Names every unplanned change and the exact
+    frontmatter that acknowledges it; the reason is the operator's to write."""
+    scope_why = REPLAN_OPTION_SCOPE["unplanned_contract_change"][1]
+    listed = "\n".join(f"  - {c}" for c in changes) or "  - (none recorded)"
+    ack_block = (
+        ["", "Paste into the frontmatter of the close unit:", "",
+         "```yaml", f"{CONTRACT_CHANGES_ACKNOWLEDGED_KEY}:"]
+        + [f"  - {json.dumps(c)}" for c in changes] + ["```"])
+    lines = [
+        _escalation_correlation_marker(wu.wu_id),
+        "",
+        f"ESCALATED — {wu.wu_id} ({wu.title})",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[0]}",
+        f"Gate {gate_number} is the last gate and its close passed every "
+        f"closing guard. Work units done: {done_list}. The terminal judge has "
+        f"not run and nothing has been flipped or archived yet; this halt "
+        f"consumed no attempt.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[1]}",
+        "The close's 'Consumer-visible contract changes' section tags these "
+        f"changes `unplanned` — the plan never named them:\n{listed}",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[2]}",
+        "Someone must decide whether the feature may ship what it did not "
+        "plan, because a close that grades its own surprises would approve "
+        "them unreviewed.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[3]}",
+        f"The safety catch fired as designed, nothing broke: {scope_why}. "
+        "It stops a `light` close only; a `full` close has no such check.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[4]}",
+        f"1. **Acknowledge the changes** — write "
+        f"`{CONTRACT_CHANGES_ACKNOWLEDGED_KEY}` naming them in the frontmatter "
+        f"of {wu.wu_id}, then run `/unblock-wu`. Pros: the close proceeds to "
+        "the judge and the decision is on the record. Cons: you must read "
+        "the changes first; the list covers only what it names.",
+        *ack_block,
+        "2. **Reject the changes** — revert them, or amend the plan if they "
+        "belong in it, then run `/unblock-wu`. Pros: what ships matches what "
+        "was planned. Cons: reopens finished work.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[5]}",
+        "Option 1 once you have read the changes and they are intended; "
+        "option 2 if any of them is a surprise.",
+        "",
+        "Reply with the number of your choice, or prose if none fit:",
+        "1. Acknowledge the changes",
+        "2. Reject the changes",
+        "",
+        f"Resume after deciding:\n  {resume_command}",
+    ]
+    return "\n".join(lines)
+
+
 def format_spinout_escalation_brief(
     wu: "WorkUnit",
     gate_number: int,
@@ -5090,6 +5162,7 @@ def format_spinout_escalation_brief(
     insertion_refused: "dict | None" = None,
     judge_hits: "list | None" = None,
     judge_ack_keys: "list | None" = None,
+    contract_changes: "list | None" = None,
 ) -> str:
     """Render the six-part operator brief for a spun-out unit (FEAT-2026-0104/T06).
 
@@ -5117,6 +5190,9 @@ def format_spinout_escalation_brief(
     """
     done_list = ", ".join(done_wu_ids) if done_wu_ids else "(none yet)"
     remaining = ", ".join(remaining_wu_ids) if remaining_wu_ids else "(none)"
+    if reason == HALT_REASON_UNPLANNED_CONTRACT_CHANGE:
+        return _format_unplanned_contract_change_brief(
+            wu, gate_number, done_list, contract_changes or [], resume_command)
     if reason == "judge_editing_terminal":
         return _format_judge_editing_terminal_brief(
             wu, gate_number, done_list, judge_hits or [], resume_command,
@@ -5285,6 +5361,7 @@ def escalate_unit(
     insertion_refused: "dict | None" = None,
     judge_hits: "list | None" = None,
     judge_ack_keys: "list | None" = None,
+    contract_changes: "list | None" = None,
 ) -> str:
     """Render the six-part operator brief for ANY per-unit `blocked_human`
     escalation -- the single call every `human_escalation` site keyed on
@@ -5304,7 +5381,7 @@ def escalate_unit(
         wu, gate_number, done_wu_ids, remaining_wu_ids, reason,
         wu_max_attempts, attempt_outcomes, replanned, resume_command,
         insertion_refused=insertion_refused, judge_hits=judge_hits,
-        judge_ack_keys=judge_ack_keys,
+        judge_ack_keys=judge_ack_keys, contract_changes=contract_changes,
     )
 
 
@@ -5356,6 +5433,10 @@ def halt_for_human_unit(
 
 
 HALT_REASON_JUDGE_EDITING_TERMINAL = "judge_editing_terminal"
+
+#: A `light` terminal close listed a consumer-visible change the plan did not
+#: (FEAT-LOOP-2026-0272/T04, close-p).
+HALT_REASON_UNPLANNED_CONTRACT_CHANGE = "unplanned_contract_change"
 
 #: A terminal close recorded `met` but its judge gave no verdict (#3620).
 HALT_REASON_JUDGE_UNAVAILABLE_TERMINAL = "judge_unavailable_terminal"
@@ -5520,6 +5601,75 @@ def stop_for_terminal_judge_edit(
     )
     print(f"\n{message}")
     return True
+
+
+def unplanned_contract_changes(
+    wu: "WorkUnit", feature_dir: Path, gate_number: int,
+) -> list:
+    """The unplanned §3 changes of a `light` close that no operator
+    acknowledgement names (FEAT-LOOP-2026-0272/T04, close-p). Empty under
+    `full`, with no section, or when every unplanned change is acknowledged.
+    Malformed bullets are not this function's concern: the closing guard
+    refuses them before the halt is reached."""
+    from .close_profile import effective_close_profile
+
+    if effective_close_profile(feature_dir, gate_number).profile != "light":
+        return []
+    retro = Path(feature_dir) / RETROSPECTIVE_FILENAME
+    if not retro.is_file():
+        return []
+    _, unplanned = contract_change_problems(
+        retro.read_text(), plan_text_corpus(feature_dir))
+    if not unplanned:
+        return []
+    fm, _ = read_frontmatter(wu.file)
+    return unacknowledged_changes(unplanned, acknowledged_contract_changes(fm))
+
+
+def halt_for_unplanned_contract_change(
+    wu: "WorkUnit",
+    backend: "Backend",
+    feature_dir: Path,
+    feature_id: str,
+    gate_number: int,
+    events_path: Path,
+    changes: list,
+    done_ids: "set | None" = None,
+    *,
+    attempts_charged: int = 0,
+    pending_events: "list | None" = None,
+) -> str:
+    """Stop a `light` terminal close in front of the judge: `blocked_human`
+    with a six-part escalation naming *changes*. Returns the message.
+
+    Same seat shape as `stop_for_terminal_judge_edit`, entered after the
+    closing guards pass. No attempt is consumed: `attempts` is left at
+    *attempts_charged* (the attempts before this one). *pending_events* are the
+    attempt loop's buffered events, flushed with the escalation.
+    """
+    message = escalate_unit(
+        wu, gate_number, sorted(done_ids or ()), [],
+        HALT_REASON_UNPLANNED_CONTRACT_CHANGE,
+        resume_command_for(feature_id), resolve_max_attempts(wu, load_verification()),
+        [], contract_changes=list(changes),
+    )
+    backend.set_wu(wu, "attempts", attempts_charged)
+    backend.set_wu(wu, "status", "blocked_human")
+    backend.set_wu(wu, "escalation_reason", HALT_REASON_UNPLANNED_CONTRACT_CHANGE)
+    flush_events(events_path, [*(pending_events or []), build_event(
+        "human_escalation", wu.wu_id, {
+            "reason": HALT_REASON_UNPLANNED_CONTRACT_CHANGE,
+            "gate": gate_number,
+            "changes": list(changes),
+            "message": message,
+        })])
+    commit_bookkeeping(
+        [wu.file, events_path],
+        f"chore(loop): {wu.wu_id} blocked_human (unplanned contract change, "
+        f"no attempt charged)\n\nFeature: {feature_id}",
+    )
+    print(f"\n{message}")
+    return message
 
 
 def _should_report_budget_breach(plan: dict, gate: dict, feature_dir: Path) -> bool:
@@ -6660,10 +6810,25 @@ def _precreate_retrospective_stub(wu: WorkUnit, feature_dir: Path, gate_n: int) 
             "<!-- specfuse:skeleton-stub agent-completable -->\n"
         )
 
-    failure_summary = summarize_attempt_failure_classes(
-        feature_dir, gate_n, exclude_correlation_id=wu.wu_id)
-    if failure_summary != _NO_FAILURES_SENTINEL and not FAILURE_CLASS_HEADING_RE.search(existing_text):
-        sections.append(failure_summary)
+    # The profile is read here, at use, from the one resolver every reader
+    # shares (FEAT-LOOP-2026-0272 decisions 6, 22). Under `light` the stub
+    # carries the two sections every close owes and no failure-class summary;
+    # under `full` it is unchanged.
+    from . import judge  # deferred: judge is not needed on any other path
+    from .close_profile import LIGHT, effective_close_profile
+    from .closing_requirements import CONSUMER_VISIBLE_HEADING_RE
+
+    if effective_close_profile(feature_dir, gate_n).profile == LIGHT:
+        if not judge._MEASUREMENTS_HEADING_RE.search(existing_text):
+            sections.append(f"## {judge.MEASUREMENTS_SECTION}\n")
+        if not CONSUMER_VISIBLE_HEADING_RE.search(existing_text):
+            sections.append(f"## {CONSUMER_VISIBLE_HEADING}\n")
+    else:
+        failure_summary = summarize_attempt_failure_classes(
+            feature_dir, gate_n, exclude_correlation_id=wu.wu_id)
+        if (failure_summary != _NO_FAILURES_SENTINEL
+                and not FAILURE_CLASS_HEADING_RE.search(existing_text)):
+            sections.append(failure_summary)
 
     if not sections:
         return
@@ -6959,6 +7124,44 @@ def format_reverification_worklist(wu: WorkUnit, feature_dir: Path) -> str:
     )
 
     return "\n".join(lines) + "\n"
+
+
+def format_close_profile_section(wu: WorkUnit, feature_dir: Path) -> str:
+    """Render the effective close profile into a `close` / `close-intermediate`
+    dispatch's session prompt (FEAT-LOOP-2026-0272/T03).
+
+    Returns `""` for any other WU type or a WU whose gate cannot be read from
+    its id. Under `full` the section is one line naming the profile and why;
+    under `light` it also names the artifacts the close owes and the two it
+    does not. The profile is read at use from `effective_close_profile`, the
+    resolver the skeleton and the guards read.
+    """
+    if wu.type not in ("close", "close-intermediate"):
+        return ""
+    gate_n = _gate_number_from_wu_id(wu.wu_id)
+    if gate_n is None:
+        return ""
+    from .close_profile import LIGHT, effective_close_profile
+    from .judge import MEASUREMENTS_SECTION
+
+    resolved = effective_close_profile(feature_dir, gate_n)
+    if resolved.profile != LIGHT:
+        return (
+            "## Close profile\n\n"
+            f"This close runs under the `{resolved.profile}` profile: "
+            f"{resolved.reason}.\n"
+        )
+    return (
+        "## Close profile\n\n"
+        f"This close runs under the `{resolved.profile}` profile: "
+        f"{resolved.reason}.\n\n"
+        f"Required: the `verdict:`, the `## {MEASUREMENTS_SECTION}` section and the "
+        f"`## {CONSUMER_VISIBLE_HEADING}` section of {RETROSPECTIVE_FILENAME} "
+        "(the skeleton already holds both headings), and every other closing "
+        "artifact the unit's gate set names.\n\n"
+        f"A narrative retrospective and `{LEARNINGS_PENDING_FILENAME}` are optional. "
+        "Write a lesson only when one generalizes beyond this feature.\n"
+    )
 
 
 def _kill_session_tree(proc: "subprocess.Popen") -> None:
@@ -11073,6 +11276,9 @@ def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     worklist_section = format_reverification_worklist(wu, feature_dir)
     if worklist_section:
         wu.body = wu.body + "\n\n" + worklist_section
+    profile_section = format_close_profile_section(wu, feature_dir)
+    if profile_section:
+        wu.body = wu.body + "\n\n" + profile_section
     return prerun_outcome
 
 
@@ -12405,6 +12611,120 @@ def maybe_auto_close_intermediate(
     return True, decision
 
 
+def _next_gate_already_drafted(
+    feature_dir: Path, gate: "GateNode", gates: "list[GateNode]",
+) -> bool:
+    """True iff the gate after *gate* lists at least one unit that is not a close.
+
+    A next gate whose only unit is its close has nothing drafted: `plan-next`
+    is what drafts it, so it must run. An absent next gate (terminal) is not
+    drafted either, and an unloadable unit file counts as not drafted — the
+    fail-closed reading that keeps `plan-next` dispatched.
+    """
+    next_gate = next((g for g in gates if g.number == gate.number + 1), None)
+    if next_gate is None:
+        return False
+    for ref in next_gate.refs:
+        try:
+            unit = load_wu(feature_dir, ref)
+        except (FileNotFoundError, KeyError, _miniyaml.MiniYAMLError):
+            continue
+        if unit.type != "close":
+            return True
+    return False
+
+
+def maybe_auto_close_plan_next(
+    feature_dir: Path,
+    feature_id: str,
+    gate: "GateNode",
+    gates: "list[GateNode]",
+    events_path: Path,
+    repo_root: Path,
+    plan_next_wu: "WorkUnit | None",
+    override_active: bool = False,
+) -> tuple[bool, AutoCloseDecision]:
+    """Auto-close an adopted feature's `plan-next` that has nothing to plan.
+
+    FEAT-LOOP-2026-0272/T05, clause 6. Fires only when every condition holds:
+    the feature is adopted (`initiative:`), `effective_close_profile` for the
+    gate is `light` (so a declared `full`, or a gate held to `full` by a
+    `replan` or other off-plan signal, dispatches), the next gate already
+    lists a unit that is not a close, the auto-close predicate passes and the
+    gate's declared deliverables are on disk. Every other `plan-next` returns
+    (False, decision) and the caller dispatches it as before.
+
+    On the auto path it writes `GATE-(N+1)-REVIEW.md` (the
+    `_precreate_gate_review_stub` text plus the predicate line; never over a
+    review that already exists), marks the unit `done` with `auto_close: true`
+    and emits one `auto_close_decision` with `gate_type: plan-next`.
+
+    Idempotent like `maybe_auto_close_intermediate`: a second call after the
+    unit is auto-closed on disk emits nothing. An active override
+    (`--force-full-close`, PLAN `auto_close_disabled`) also emits nothing here
+    — the intermediate close already recorded the override for this gate.
+    """
+    def _refused(reasons: "list[str]") -> "tuple[bool, AutoCloseDecision]":
+        return False, AutoCloseDecision(
+            auto=False, reasons=reasons, metrics={}, gate_id=gate.number,
+            feature_id=feature_id, predicate_version="v1",
+        )
+
+    if plan_next_wu is None:
+        return _refused(["no_plan_next_unit"])
+    if override_active:
+        return _refused(["auto_close_override_active"])
+    if _already_auto_closed(plan_next_wu.file):
+        return _refused(["already_auto_closed"])
+    if _close_wu_disables_auto_close(plan_next_wu):
+        return _refused(["auto_close_disabled_per_wu"])
+    if _initiative_without_roadmap_row(feature_dir) is None:
+        return _refused(["not_adopted"])
+    from .close_profile import LIGHT, effective_close_profile
+    if effective_close_profile(feature_dir, gate.number).profile != LIGHT:
+        return _refused(["close_profile_not_light"])
+    if not _next_gate_already_drafted(feature_dir, gate, gates):
+        return _refused(["next_gate_not_drafted"])
+    decision = evaluate_auto_close(feature_dir, gate.number)
+    if not decision.auto:
+        return False, decision
+    present, reason = _gate_impl_deliverables_present(feature_dir, gate)
+    if not present:
+        return False, AutoCloseDecision(
+            auto=False,
+            reasons=[f"declared_deliverable_missing: {reason}"],
+            metrics=decision.metrics,
+            gate_id=gate.number,
+            feature_id=feature_id,
+            predicate_version=decision.predicate_version,
+        )
+    next_gate = gate.number + 1
+    review = feature_dir / gate_review_filename(next_gate)
+    if not review.exists():
+        review.write_text(
+            f"# Gate {next_gate} review\n\n"
+            "<!-- specfuse:skeleton-stub agent-completable -->\n\n"
+            f"Draft gate {next_gate}'s review here before its first work unit "
+            "dispatches.\n\n"
+            f"Auto-closed by the driver (predicate={decision.predicate_version}): "
+            f"gate {gate.number} stayed on plan and gate {next_gate} was already "
+            "drafted.\n"
+        )
+    write_frontmatter_field(plan_next_wu.file, "status", "done")
+    write_frontmatter_field(plan_next_wu.file, "auto_close", "true")
+    write_frontmatter_field(plan_next_wu.file, "auto_close_reasons", "[]")
+    flush_events(events_path, [build_event(
+        "auto_close_decision", feature_id, {
+            "gate": gate.number,
+            "gate_type": "plan-next",
+            "auto": True,
+            "reasons": decision.reasons,
+            "predicate_version": decision.predicate_version,
+        },
+    )])
+    return True, decision
+
+
 def _latest_judged_payload(events_path: Path, wu_id: str) -> "dict | None":
     """Payload of the last `judged` event for *wu_id*, or None."""
     latest = None
@@ -12734,7 +13054,11 @@ def reflection_required(feature_dir: Path, gate_id: int) -> bool:
     ):
         return True
     metrics = decision.metrics
-    if metrics.get("blocked_human_events") or metrics.get("replan_events"):
+    blocked = [
+        wu_id for wu_id in metrics.get("blocked_human_events") or []
+        if wu_id not in _contract_halt_only_ids(Path(feature_dir))
+    ]
+    if blocked or metrics.get("replan_events"):
         return True
     if _gate_has_eventful_history(Path(feature_dir), gate_id):
         return True
@@ -12742,6 +13066,36 @@ def reflection_required(feature_dir: Path, gate_id: int) -> bool:
         reason.startswith(_OFF_PLAN_COST_REASON_PREFIXES)
         for reason in decision.reasons
     )
+
+
+def _contract_halt_only_ids(feature_dir: Path) -> "set[str]":
+    """Units whose only escalation is the close-p halt for an unplanned
+    contract change (FEAT-LOOP-2026-0272/T04).
+
+    That halt is a request for an acknowledgement, not a sign the gate went
+    off plan; counted as one it would make the resumed close resolve to
+    `full`, drop close-p, and never see the acknowledgement it waited for.
+    Unreadable log: nothing is excluded (fails closed, like the callers).
+    """
+    only: "dict[str, bool]" = {}
+    try:
+        lines = (Path(feature_dir) / "events.jsonl").read_text(
+            encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return set()
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("event_type") not in ("human_escalation", "blocked_human"):
+            continue
+        wu_id = event.get("correlation_id", "unknown")
+        is_halt = (event.get("event_type") == "human_escalation"
+                   and (event.get("payload") or {}).get("reason")
+                   == HALT_REASON_UNPLANNED_CONTRACT_CHANGE)
+        only[wu_id] = only.get(wu_id, True) and is_halt
+    return {wu_id for wu_id, halt_only in only.items() if halt_only}
 
 
 def _gate_has_eventful_history(feature_dir: Path, gate_id: int) -> bool:
@@ -12794,6 +13148,8 @@ def _gate_has_eventful_history(feature_dir: Path, gate_id: int) -> bool:
             continue
         kind = event.get("event_type")
         if kind == "human_escalation":
+            if payload.get("reason") == HALT_REASON_UNPLANNED_CONTRACT_CHANGE:
+                continue
             return True
         if kind == "judged" and payload.get("judge_verdict") == "not_met":
             return True
@@ -13452,6 +13808,29 @@ def assert_changelog_entry_for_contract_changes(
     )
 
 
+def assert_contract_changes_planned(
+    wu: WorkUnit, feature_dir: Path, repo_root: Path, head_before: str,
+) -> tuple[bool, str]:
+    """(close-p) Under `light`, every §3 change is tagged planned or unplanned.
+
+    Fails an absent section, an untagged bullet, and a `planned:` quote that
+    PLAN.md, GATE-NN.md and the feature's non-closing unit files do not
+    contain. An `unplanned` bullet passes here: it halts the close in front of
+    the judge instead (`halt_for_unplanned_contract_change`). The registry
+    entry carries `profiles={"light"}`, so `assert_closing_deliverables` does
+    not call this under `full`.
+    """
+    retro = feature_dir / RETROSPECTIVE_FILENAME
+    if not retro.exists():
+        return True, ""  # assert_retrospective_exists already fires for this
+    malformed, _ = contract_change_problems(
+        retro.read_text(), plan_text_corpus(feature_dir))
+    if not malformed:
+        return True, ""
+    return False, (
+        "assert_contract_changes_planned: " + "; ".join(malformed))
+
+
 # --------------------------------------------------------------------------- #
 # The judge (FEAT-2026-0100/T02)                                              #
 # --------------------------------------------------------------------------- #
@@ -13960,6 +14339,7 @@ CLOSING_ASSERTIONS_BY_TYPE: dict[str, list] = {
         assert_failure_class_breakdown_when_failures_present,
         assert_changelog_entry_for_contract_changes,
         assert_followups_recorded,
+        assert_contract_changes_planned,
     ],
     "close-intermediate": [
         assert_retrospective_gate_section,
@@ -14002,8 +14382,21 @@ def assert_closing_deliverables(
     # sections spins to a block (and can oscillate — fix A, drop B, regress A).
     # Run every assertion each attempt and return the complete unmet list so a
     # single attempt can satisfy them all and a re-fix re-checks everything.
+    #
+    # A guard whose registry entry excludes the effective close profile is
+    # skipped (FEAT-LOOP-2026-0272 decision 17). Matched on `enforced_by`, the
+    # same key `lint --closing` dispatches on, so lint and guards cannot
+    # disagree. The profile is read here, at use, never stored (decision 22).
+    from .close_profile import effective_close_profile
+    from .closing_requirements import requirement_profiles
+
+    profile = effective_close_profile(
+        feature_dir, _gate_number_from_wu_id(wu.wu_id),
+    ).profile
     failures = []
     for fn in assertions:
+        if profile not in requirement_profiles(wu.type, fn.__name__):
+            continue
         ok, reason = fn(wu, feature_dir, repo_root, head_before)
         if not ok:
             failures.append(reason)
@@ -16158,6 +16551,29 @@ def run(
                         done_ids.add(wu.wu_id)
                         dispatch_order.append(wu.wu_id)
                         continue
+                elif wu.type == "plan-next":
+                    # FEAT-LOOP-2026-0272/T05 — an adopted feature's plan-next
+                    # that has nothing to plan auto-closes; any other runs.
+                    _auto_closed, _ = maybe_auto_close_plan_next(
+                        feature_dir, feature_id, gate, gates,
+                        events_path, REPO_ROOT, wu,
+                        override_active=_override_active,
+                    )
+                    if _auto_closed:
+                        _review_path = feature_dir / gate_review_filename(
+                            gate.number + 1)
+                        commit_bookkeeping(
+                            [p for p in (_review_path, wu.file, events_path)
+                             if p.exists()],
+                            f"chore(loop): {wu.wu_id} auto-closed "
+                            f"(plan-next, predicate=v1)\n\nFeature: {feature_id}",
+                        )
+                        # Mirror disk -> memory so ready() filters this WU on
+                        # the next pass (see the intermediate branch, #23).
+                        wu.status = DONE
+                        done_ids.add(wu.wu_id)
+                        dispatch_order.append(wu.wu_id)
+                        continue
                 elif wu.type == "close-intermediate" and _override_active:
                     flush_events(events_path, [build_event(
                         "auto_close_decision", wu.wu_id, {
@@ -17220,6 +17636,31 @@ def run(
                                     f"{attempt}/{wu_max_attempts} — {stage_reason}"
                                 )
                                 continue
+                        if wu.type == "close" and gate is gates[-1]:
+                            # close-p halt (FEAT-LOOP-2026-0272/T04): a `light`
+                            # close with an unplanned, unacknowledged change
+                            # stops for a person here — after the closing
+                            # guards, before the judge. No attempt is charged;
+                            # the close's squash is discarded.
+                            _unplanned = unplanned_contract_changes(
+                                wu, feature_dir, gate.number)
+                            if _unplanned:
+                                # Drop the squash: the close re-runs from the
+                                # operator's decision, and a re-dispatch that
+                                # rewrote an already-committed retrospective
+                                # would present close-c an empty diff. The
+                                # changes are named in the escalation.
+                                reset_preserving_events(
+                                    head_before, events_path,
+                                    untracked_before=untracked_before)
+                                write_cost_to_wu(backend, wu, cum_usage)
+                                halt_for_unplanned_contract_change(
+                                    wu, backend, feature_dir, feature_id,
+                                    gate.number, events_path, _unplanned,
+                                    done_ids, attempts_charged=attempt - 1,
+                                    pending_events=wu_events)
+                                blocked = True
+                                break
                         if wu.type == "close":
                             # The judge (FEAT-2026-0100/T02) runs HERE: after
                             # the closing-deliverable guards above (so it never

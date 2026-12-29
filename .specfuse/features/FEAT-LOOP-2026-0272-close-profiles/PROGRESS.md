@@ -1,0 +1,9 @@
+- **FEAT-LOOP-2026-0272/T01**: Added close_profile.effective_close_profile, Requirement.profiles, requirements_for(wu_type, profile), and profile-aware lint --closing and assert_closing_deliverables; oracle test now green.
+  - note: requirement_profiles(wu_type, enforced_by) is the guard-side filter; declared_close_profile(plan_fm) already handles the explicit key (invalid value falls to full) so T02 only needs lint_plan validation and the CLI.
+- **FEAT-LOOP-2026-0272/T02**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0272/T03**: Skeleton and prompt now read the effective close profile; close-intermediate-b's profiles=FULL_ONLY was already in place from T01, so closing_requirements.py needed no edit.
+- **FEAT-LOOP-2026-0272/T04**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0272/T05**: Added maybe_auto_close_plan_next, wired it into loop.run for plan-next units honouring the override, and added AdoptedPlanNextTest.
+  - note: The auto-written GATE-(N+1)-REVIEW stub has no open_questions frontmatter, so arm predicate class 7 vetoes auto-arm on it (a human /arm-gate still works); this only occurs when the next gate is drafted but its review is absent.
+- **FEAT-LOOP-2026-0272/T06**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0272/G1-CLOSE**: Closed FEAT-LOOP-2026-0272. RETROSPECTIVE.md, FOLLOW-UPS.md, LEARNINGS-pending.md and one changelog fragment are written; `specfuse lint --closing` exits 0. Advisory verdict `met`, with seven proof gaps recorded.

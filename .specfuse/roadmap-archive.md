@@ -43,6 +43,25 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0272"></a>
+## FEAT-LOOP-2026-0272 — Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan
+
+**Why.** Every dispatched close carries the full standalone ceremony, whatever the feature. On one consumer's event logs, the terminal close is 27.1% of agent spend on 36 orchestrator-dispatched features against 12.5% on 88 standalone ones, and all 26 `plan-next` and `close-intermediate` units on the orchestrated features passed at attempt 1. Part of the close's content duplicates what the orchestrator did upstream (it planned the gates and reviewed the contract change), and part is written to surfaces nothing reads in that mode: the narrative retrospective and `LEARNINGS-pending.md`. Small standalone features pay the same fixed ceremony. Closing obligations are keyed by unit type only (`closing_requirements.requirements_for`); there is no notion of a profile. Tracks #3936.
+
+**Goal.** A closed set of two close profiles, chosen in PLAN frontmatter as `close_profile: full | light`. `full` is today's ceremony, unchanged. `light` requires the fresh oracle re-run, `## Measurements`, the binary verdict, `FOLLOW-UPS.md` and the changelog entry; the narrative retrospective sections and `LEARNINGS-pending.md` become optional; the consumer-visible contract enumeration becomes a planned-versus-shipped check where only a change the plan did not name needs a human. A PLAN with `initiative:` defaults to `light`; a standalone feature defaults to `full` and may opt in (`/draft-feature` recommends `light` for small features, and arming shows it). A gate that goes off plan (a blocked unit, a re-plan, a cost overrun, the existing ceremony-proportionality signal) is closed under `full` whatever the PLAN says. For an adopted multi-gate feature, `plan-next` and `close-intermediate` auto-close on plan. The terminal judge and the verdict are unchanged. `lint --closing`, the driver's post-squash guards and `close-discipline.md` all read the same profile. Additive: a PLAN without the key behaves as today.
+
+**Benefits.** Orchestrated features stop paying for ceremony the orchestrator already did or never reads, and small features can opt into the same, while every close keeps the evidence the judge and the orchestrator's merge watcher rely on, and a feature that went wrong still gets the full reflection.
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- On a consumer repository, an orchestrator-adopted feature (`initiative:` in PLAN.md) closes on plan
+  with a `RETROSPECTIVE.md` holding only `## Measurements` and `## Consumer-visible contract changes`,
+  no `LEARNINGS-pending.md`, and the orchestrator's merge watcher still records it done.
+- A real adopted close whose contract section carries an `unplanned` change halts for the operator,
+  and resumes after `contract_changes_acknowledged` and `/unblock-wu`.
+
 <a id="feat-loop-2026-0270"></a>
 ## FEAT-LOOP-2026-0270 — Monitoring: vulnerability check type (the deployed version against advisories published after it shipped)
 
