@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0266/T06
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 3.00
 effort: medium
 produces:
@@ -29,6 +29,13 @@ runs_tests:
   - tests/test_close_profile_docs.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T13:41:13.619451+00:00
+attempts: 1
+duration_seconds: 117.242
+cost_usd: 0.315642
+input_tokens: 32
+output_tokens: 7688
 ---
 
 # T06 — `tier: close` is documented wherever `tier: broad` is

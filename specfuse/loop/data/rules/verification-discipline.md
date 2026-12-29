@@ -39,7 +39,8 @@ Two generic meanings, both apply unless the unit narrows the scope:
   decide done. Run them yourself first, in declared order, with full output.
   Generic verifications — "I assume the tests still pass" — are not verifications.
   The commands are the verification. Where a surface tiers its checks — the
-  loop's per-attempt narrow tier against the driver's once-per-gate broad run —
+  loop's per-attempt narrow tier against the driver's once-per-gate broad run
+  and its once-per-tree `tier: close` run before the terminal close —
   the declared set is the tier the surface assigns to the session; running the
   broader tier in-session proves nothing the surface does not re-run itself.
 - **Observe behavior, not source.** A claim that code does X is verified by making
