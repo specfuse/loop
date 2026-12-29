@@ -114,7 +114,7 @@ class TestEverySpawnStripsThePinMarker(unittest.TestCase):
         for marker in (
             "popen_argv, stdin=subprocess.DEVNULL",      # the gate runner
             "cmd, input=prompt",                          # agent dispatch
-            "build_judge_cmd(), input=prompt",            # the judge
+            "build_judge_cmd(), stdin=subprocess.PIPE",   # the judge (#3851)
         ):
             idx = source.find(marker)
             self.assertNotEqual(idx, -1, f"spawn site moved: {marker!r}")

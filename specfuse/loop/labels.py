@@ -111,6 +111,14 @@ LABEL_REGISTRY: tuple[LabelSpec, ...] = (
         description="A finding from a security-sensitive check; never fixed or merged automatically",
         consumer="monitor/sensitivity.py",
     ),
+    # FEAT-LOOP-2026-0270/T08: a vulnerability advisory listed as known-exploited.
+    # Cosmetic: left off with a stderr line when it cannot be made.
+    LabelSpec(
+        name=issues.KNOWN_EXPLOITED_LABEL,
+        colour="b60205",
+        description="An advisory on the known-exploited catalog",
+        consumer="issues.py",
+    ),
     # FEAT-LOOP-2026-0260 (#3593): the one summary issue per component that
     # holds findings past the run's issue cap. Its own label, not FINDING_LABEL,
     # so the per-fingerprint lookup, the quiet annotation and findings-diagnose

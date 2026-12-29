@@ -39,11 +39,19 @@ BASELINE = {
     "code_gate_names",
     "collect_reports",
     "diff_edits_driver",
+    # Reached as `kev.read_catalog`'s default (`fetch = fetcher or
+    # default_fetcher`), a reference the `name(` scan does not count
+    # (FEAT-LOOP-2026-0270).
+    "default_fetcher",
     "doctor",
     "list_promoted",
     "migrate_legacy",
     "ratified_after_override",
     "released_section_drift",
+    # Reached as `judge_close`'s default `runner` (`run = runner or
+    # run_judge_session`), a reference the `name(` scan does not count; listed
+    # since its own test calls it directly (#3851).
+    "run_judge_session",
     "stamp_release",
     "sweep_arm_predicate",
     "triaged_bug_intake",

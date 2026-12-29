@@ -17,8 +17,14 @@ from typing import Any, Optional
 #: The only value of a check's optional ``sensitivity:`` key.
 SECURITY = "security"
 
+#: ``sensitivity: none`` switches a ``vulnerability`` check's sensitive default off.
+NONE = "none"
+
 #: Every value ``sensitivity:`` may take (lint names this set).
-SENSITIVITY_VALUES = (SECURITY,)
+SENSITIVITY_VALUES = (SECURITY, NONE)
+
+#: ``report_fields`` a sensitive ``vulnerability`` check shows when it sets none.
+DEFAULT_VULNERABILITY_REPORT_FIELDS = ("Cause", "Known exploited")
 
 #: Hidden marker a sensitive finding's issue body carries.
 SENSITIVITY_MARKER = f"<!-- specfuse:finding-sensitivity={SECURITY} -->"
@@ -36,8 +42,16 @@ def is_security_sensitive(body: Optional[str]) -> bool:
 
 
 def check_is_sensitive(check: object) -> bool:
-    """True iff a ``checks[]`` mapping sets ``sensitivity: security``."""
-    return isinstance(check, dict) and check.get("sensitivity") == SECURITY
+    """True iff a ``checks[]`` mapping is sensitive: it sets ``sensitivity:
+    security``, or it is a ``vulnerability`` check without the key
+    (FEAT-LOOP-2026-0270 decision 10)."""
+    if not isinstance(check, dict):
+        return False
+    if check.get("type") == "vulnerability":
+        # Only the exact string ``none`` opts out; the lint is not relied on.
+        value = check.get("sensitivity")
+        return not (isinstance(value, str) and value == NONE)
+    return check.get("sensitivity") == SECURITY
 
 
 _COMPONENT_LINE = re.compile(r"^\*\*Component:\*\* (.+?)\s*$", re.M)

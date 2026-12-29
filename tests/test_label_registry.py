@@ -52,7 +52,7 @@ class TestLabelRegistry(unittest.TestCase):
         # label constant in the package and asserts each is declared here.
         # The method name carried a literal number until #3377 and had already
         # drifted from the assertion twice; it no longer names one.
-        self.assertEqual(len(LABEL_REGISTRY), 29)
+        self.assertEqual(len(LABEL_REGISTRY), 30)
 
     def test_entries_expose_nonempty_string_fields(self):
         for entry in LABEL_REGISTRY:
@@ -74,7 +74,7 @@ class TestLabelRegistry(unittest.TestCase):
             | {gh_features.FEATURE_LABEL}
             | {issues.FINDING_LABEL, issues.REDIAGNOSE_LABEL, issues.ROLLUP_LABEL}
             | {autofix_state.AUTOFIX_FAILED_LABEL}
-            | {sensitivity.SECURITY_LABEL}
+            | {sensitivity.SECURITY_LABEL, issues.KNOWN_EXPLOITED_LABEL}
             | {
                 triage.BUG_LABEL,
                 triage.FEATURE_LABEL,

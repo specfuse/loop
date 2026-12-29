@@ -121,6 +121,25 @@ components:
         min_delta: 64Mi     # default 64Mi; bytes or Ki|Mi|Gi
         container: api      # default: all containers summed
 
+      # vulnerability: reads the versions this component reports in its
+      # telemetry (`version_window`, default 24h), runs your own scanner
+      # command once per version (`{version}` is replaced by the shell-quoted
+      # version) and files one security-sensitive finding per advisory and
+      # package from its CycloneDX output. Sensitive by default.
+      - type: vulnerability
+        report_command: "grype sbom:sboms/{version}.cdx.json -o cyclonedx-json"
+        # Optional keys (defaults shown):
+        # version_window: 24h        # how far back to read AppVersion values
+        # report_timeout: 10m
+        # min_severity: high         # critical|high|medium|low|info|none
+        # include_unfixed: false     # true also reports advisories with no fix
+        # kev_file: ./kev.json       # local CISA KEV copy; else fetched from www.cisa.gov
+        # kev_max_age: 30d           # only with kev_file
+        # sensitivity: none          # opt out of the minimal, security-labelled issue
+        #
+        # The same check with Trivy (keep --scanners vuln):
+        # report_command: "trivy sbom sboms/{version}.cdx.json --scanners vuln --format cyclonedx"
+
       # heartbeat: alerts when the component stops reporting in at all —
       # the check that catches "it didn't error, it just went silent."
       - type: heartbeat

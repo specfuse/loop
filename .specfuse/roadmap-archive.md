@@ -62,6 +62,40 @@ sections inline in `roadmap.md`.
 - A real adopted close whose contract section carries an `unplanned` change halts for the operator,
   and resumes after `contract_changes_acknowledged` and `/unblock-wu`.
 
+<a id="feat-loop-2026-0270"></a>
+## FEAT-LOOP-2026-0270 — Monitoring: vulnerability check type (the deployed version against advisories published after it shipped)
+
+**Why.** Every current check watches how a deployed component behaves; none can say that the version running in production has become vulnerable since it shipped. A release gate only sees what was known on release day. Dependency bots compare the default branch, not what is deployed, and a broken or stale CI scan is easy to miss. `invariant` can express it only if each project builds its own scanner and emits the results as telemetry. Tracks #3919.
+
+**Goal.** A provider-neutral `vulnerability` check type. The deployed version is read from evidence, never from a repository value that can go stale; an unresolvable version is a failure, not "no findings". Known vulnerabilities come from a scanner report or a software bill of materials the project already produces; no scanner is bundled. One finding per component, advisory and package, with the deployed version as context so a release that does not fix it creates no duplicate. Options: minimum severity, and whether to report advisories with no fix available. Known-exploited vulnerabilities are marked. A report older than a set age raises its own finding. Checks of this type are security-sensitive by default (FEAT-LOOP-2026-0269). Settle in drafting which report formats are accepted and where the deployed version is read from.
+
+**Benefits.** An advisory published after a release reaches the team as a finding against the version actually running, through the same find-or-create lifecycle as every other check, without each project rebuilding the scanner plumbing.
+
+**Depends on.** FEAT-LOOP-2026-0269, drafted and shipped first (the finding must not expose the weakness it reports).
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- On a private consumer repository with a per-version SBOM, a monitor run with a `vulnerability`
+  check over one App Insights component files one `security`-labelled minimal issue per advisory and
+  package, and a second run after a release that does not fix it updates the same issues.
+- On the same consumer, breaking the SBOM path files a `command-failed` finding, and a component
+  with no telemetry in the window files `version-unresolved`.
+- On a public repository, the same check without `allow_public_repo` prints the 0269 refusal line
+  and files nothing.
+- **`real-scanner-output`** (gate 2, decisions 14, 19, 20): run real Grype and real Trivy CycloneDX
+  output for one SBOM (Trivy with `--scanners vuln`, without which its CycloneDX has no
+  `vulnerabilities`) through `parse_cyclonedx` and `advisory_records`, and compare the advisories,
+  severities and the "fix available" rule against each scanner's own table output; then run the
+  version query with `| take 0` through `TestBuiltInQueriesRunAgainstLiveWorkspace`.
+- **`real-kev-fetch`**: one monitor run with no `kev_file` against the live CISA feed marks a CVE
+  that is listed there, and files no `kev-unavailable`; the same run with `kev_file` pointing at a
+  month-old copy files `kev-stale`.
+- **`windows-kill-test`**: add a vulnerability timeout test to the `windows-smoke` job's module list in
+  `.github/workflows/ci.yml` (a judge path, so a separate human-acknowledged edit) and confirm the
+  process tree dies on a Windows runner; until then GATE-01 clause 2 is POSIX-verified only.
+
 <a id="feat-loop-2026-0269"></a>
 ## FEAT-LOOP-2026-0269 — Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically
 
@@ -70,6 +104,15 @@ sections inline in `roadmap.md`.
 **Goal.** An optional per-check key, `sensitivity: security`. For such a check the issue carries the check name, the fingerprint and where to look, with row contents left out unless an allowlist of fields is set; `autofix` and automatic merge are refused whatever the component's dial says; automatic diagnosis is off unless explicitly allowed; a `security` label is added so a project can route it; `specfuse monitor run` refuses to file it in a public repository unless explicitly overridden; `monitor-lint` validates the key and rejects unknown values. Additive: a check without the key behaves exactly as today. Settle in drafting the allowlist's shape and the override's name.
 
 **Benefits.** A project can monitor security properties without publishing its weaknesses or letting an agent edit its controls. Prerequisite for FEAT-LOOP-2026-0270.
+
+<a id="feat-loop-2026-0264"></a>
+## FEAT-LOOP-2026-0264 — `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it
+
+**Why.** Re-arming a work unit is a hand edit of frontmatter guided by `/unblock-wu`'s prose: `status`, `attempts: 0`, `re_arm_count`, a six-field `re_arm_history` entry, the gate's `awaiting_review` back to `open`, and for a close, clearing `verdict:`. Each step is a chance to get it wrong, and the skill itself missed the last one (#3826, fixed in the driver's re-arm fold). Observed 2026-12-25 on a consumer: a hand re-arm kept a judge-lowered verdict and cost an hour and a third close; a second hand edit matched `status: done` inside `re_arm_history` (`prior_status: done`) and only an assertion stopped it corrupting the history. The v0.38.0 dogfood re-armed by hand about eight times. Tracks #3837.
+
+**Goal.** `specfuse rearm <WU-ID> --reason "<operator's words>"` refuses an empty reason, a `type: human` unit, and a spinning-escalated unit without `--reproduced`/`--override` (the rules the skill already states); writes status, attempts, `re_arm_count` and the history entry in one frontmatter write; clears `verdict:` on close units; reopens the gate if it is `awaiting_review`; lints the feature and prints the resume command. `/unblock-wu` calls it instead of describing the edit. Settle in drafting whether the `--unsandboxed --rationale` path and the `type: human` `--done --evidence` path belong in the same command.
+
+**Benefits.** The re-arm rules live in tested code, not in prose an agent re-implements each time. A re-arm can no longer leave a stale verdict, a malformed history entry or a gate stuck in `awaiting_review`. The operator's reason is still the operator's: the command records it and never drafts it.
 
 **Status: done.**
 
@@ -80,6 +123,13 @@ sections inline in `roadmap.md`.
   `specfuse agent run`.
 - On a public repository, the same check without `allow_public_repo` prints the refusal line and
   files nothing.
+
+- In the `specfuse` umbrella repo, add `"rearm": ("specfuse.loop.rearm:main", None, "re-arm a
+  blocked work unit")` to `DELEGATED_COMMANDS` after the loop release carrying this module, so
+  `specfuse rearm` works (Assumption A1).
+- The next real halt in this repo or a consumer is re-armed with `/unblock-wu` through the command,
+  and the following `specfuse run` dispatches it with a `re_arm_dispatched` event carrying the
+  operator's reason.
 
 <a id="feat-loop-2026-0081"></a>
 ## FEAT-LOOP-2026-0081 — Feature-ID collision prevention

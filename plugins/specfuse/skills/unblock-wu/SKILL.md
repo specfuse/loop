@@ -1,6 +1,6 @@
 ---
 name: unblock-wu
-description: "Re-arm one or more `blocked_human` work units after a fix (credentials, spec ambiguity, missing dep, etc.) so the loop driver retries them. Flips each WU `status: blocked_human` \u2192 `pending` and `attempts: 0`; if the WU's gate is `awaiting_review` (driver left it stuck after the block), flips the gate back to `open`. Also records a completed `type: human` step with `--done --evidence \"<text>\"`. Per-WU propose-and-confirm. Prints the resume command."
+description: "Re-arm one or more `blocked_human` work units after a fix (credentials, spec ambiguity, missing dep, etc.) so the loop driver retries them, by running `python3 -m specfuse.loop.rearm`. Flips each WU `status: blocked_human` \u2192 `pending` and `attempts: 0`; if the WU's gate is `awaiting_review` (driver left it stuck after the block), flips the gate back to `open`. Also records a completed `type: human` step with `--done --evidence \"<text>\"`. Per-WU propose-and-confirm. Prints the resume command."
 ---
 
 <!--
@@ -30,8 +30,8 @@ WUs and stop" mode.
   each blocked WU is its own retry/abandon/skip decision. (A
   `--all` shortcut may grow later when evidence shows the
   per-WU prompt is friction without value; today, no.)
-- **Modify only the WU `status` + `attempts` fields and, if needed,
-  the gate file's `status`.** No body edits, no PLAN graph surgery,
+- **Modify only through `python3 -m specfuse.loop.rearm`** (the WU's
+  re-arm fields and, if needed, the gate file's `status`). No body edits, no PLAN graph surgery,
   no roadmap edits. If a blocked WU needs spec changes, exit the
   skill and edit the WU file directly, then re-run.
 - **Never hand-edit `GATE-NN-CRITERIA.md`, and do not delete it.**
@@ -126,15 +126,12 @@ being touched.
 
 ### 3. Per-WU re-arm / abandon / skip
 
-> **Write-ordering invariant (BEFORE driver dispatch).** For `r` and
-> `u` choices, the frontmatter write — `status: pending`, `attempts: 0`,
-> incremented `re_arm_count`, and appended `re_arm_history` entry — MUST
-> complete before the operator runs `specfuse run`. The driver's
-> `detect_rearm_dispatch` reads `re_arm_count` from disk on the first
-> dispatch of the new cycle; if the write has not landed, the cumulative
-> fold misfires. The "Print the resume command" step (§5) follows this
-> write; do not print the resume command before the frontmatter write is
-> confirmed.
+> **One command, one write.** `r`, `w` and `u` run
+> `python3 -m specfuse.loop.rearm`; it writes the whole re-arm in one
+> frontmatter write (`status: pending`, `attempts: 0`, `re_arm_count`
+> incremented, one `re_arm_history` entry), reopens the gate, and prints the
+> resume command. Do not edit the frontmatter by hand. Add `--dry-run` to any
+> line below to print the planned changes and write nothing.
 
 For each candidate, ask:
 
@@ -158,76 +155,48 @@ of the prompt. `r` stays the default.
   re-arm rationale required — type a one-line reason or choose s/a
   ```
 
-  and re-prompt the same WU. Do NOT proceed to any frontmatter write
-  with an empty rationale. A non-empty rationale is the audit signal;
-  `events.jsonl` already carries the prior escalation context.
+  and re-prompt the same WU. Do NOT run the command with an empty
+  rationale. On a non-empty rationale (trimmed), run:
 
-  On accept of a non-empty rationale (trimmed), perform ONE frontmatter
-  write that atomically sets all of the following:
+  ```
+  python3 -m specfuse.loop.rearm <FEAT-YYYY-NNNN/TNN> --reason "<operator's rationale>"
+  ```
 
-  1. `status: blocked_human` → `pending`
-  2. `attempts: N` → `attempts: 0`
-  3. `re_arm_count`: read existing value (default `0` when absent),
-     write back `re_arm_count + 1`.
-  4. Append to `re_arm_history` list (initialise to `[]` when absent):
-
-     ```yaml
-     -
-       timestamp: <ISO 8601 UTC, e.g. 2026-06-15T12:34:56+00:00>
-       prior_status: blocked_human
-       prior_attempts: <int — the WU's pre-re-arm `attempts`>
-       prior_cost_usd: <float — the WU's pre-re-arm `cost_usd`, default 0.0 when absent>
-       prior_duration_seconds: <float — the WU's pre-re-arm `duration_seconds`, default 0.0>
-       reason: "<operator's one-line rationale, trimmed>"
-       answer_ref: "<optional — INIT-YYYY-NNNN#(needs_human|standing)/<slug>>"
-       failure_evidence:   # only when the unit's last attempt_outcome is could_not_run
-         gate: "<gate from that event>"
-         command: "<command from that event>"
-         output: "<output from that event>"
-     ```
-
-     `answer_ref` is optional: write it only when the operator names the
-     orchestrator reference their reply came from (an `INIT-` feature).
-     `failure_evidence` is copied, not authored: when the unit's last
-     `attempt_outcome` event in `events.jsonl` is `could_not_run`, copy that
-     event's `gate`, `command` and `output` as single-line double-quoted
-     strings (newlines escaped). Omit it otherwise. Neither field changes the
-     rule on `reason`: it stays the operator's own words, never drafted by
-     this skill.
+  The `reason` is the operator's own words, never drafted by this skill; the
+  command records it as `re_arm_history[-1].reason`, which the driver's
+  `re_arm_dispatched` event reads. It copies `failure_evidence` (the `gate`,
+  `command` and `output` of the unit's last `attempt_outcome` event) itself
+  when that event is `could_not_run`, and refuses a unit that is not
+  `blocked_human`. When the operator names the orchestrator reference their
+  reply came from (an `INIT-` feature), add
+  `--answer-ref "INIT-YYYY-NNNN#(needs_human|standing)/<slug>"`; the command
+  stores it as `answer_ref` and refuses a malformed one.
 
   **Spinning-escalated WU (#200).** If the WU's frontmatter carries
-  `escalation_reason: spinning_signature_repeat`, the driver will REFUSE
-  the re-arm dispatch (event `re_arm_rejected`, reason
-  `spinning_reproduction_missing`) unless one of these is also written:
+  `escalation_reason: spinning_signature_repeat`, the driver REFUSES the
+  re-arm dispatch (event `re_arm_rejected`, reason
+  `spinning_reproduction_missing`) unless the command is given one of:
 
-  - `reproduced_signature: "<exact escalation_failure_signature value>"`
-    — only after the operator has actually reproduced the escalated
-    failure in full (run the failing command the signature names, whole
-    suite, not a subset). Quote the WU frontmatter's
-    `escalation_failure_signature` verbatim.
-  - `re_arm_override: true` — explicit bypass; record WHY in the re-arm
-    rationale.
+  - `--reproduced` — only after the operator has actually reproduced the
+    escalated failure in full (run the failing command the signature names,
+    whole suite, not a subset). The command writes `reproduced_signature`
+    from the WU's `escalation_failure_signature`.
+  - `--override` — explicit bypass (`re_arm_override: true`); record WHY in
+    the re-arm rationale.
 
   So for such WUs, prompt additionally:
 
   ```
   spinning escalation — signature: "<escalation_failure_signature>"
-  Reproduced in full (y = write reproduced_signature) /
-  override without reproduction (o = write re_arm_override: true) /
+  Reproduced in full (y = pass --reproduced) /
+  override without reproduction (o = pass --override) /
   back (b)?
   ```
 
   Refuse `y` unless the operator confirms the reproduction ran the
   full failing command (FEAT-2026-0049/WU-06 was re-armed twice on
   test-subset diagnoses; the first full reproduction found the real
-  defect immediately). Include the chosen field in the same atomic
-  frontmatter write as steps 1-4.
-
-  The `reason` field in the new `re_arm_history` entry is the string the
-  driver's `re_arm_dispatched` event reads via `re_arm_history[-1].reason`.
-  A re-arm without this write produces a `re_arm_dispatched` event with
-  `reason: ""` — treat that as a bug in the skill execution, not expected
-  behaviour. WU dispatches under the normal claude-p sandbox on next run.
+  defect immediately). The command refuses a spinning unit given neither flag.
 
 - **Re-arm from saved work (w)** (#3667) — the next attempt starts from
   where the blocked one stopped instead of a clean tree. Take the same
@@ -239,13 +208,12 @@ of the prompt. `r` stays the default.
 
   It applies the saved diff onto the current tree and commits it as
   `chore(loop): <WU-ID> carry blocked attempt <N> work` (only the saved
-  work's files). Exit 0: perform exactly `r`'s frontmatter write and
-  `re_arm_history` entry, adding ` (carried <saved_ref>)` to the end of the
-  rationale. Exit 2: nothing was changed — quote its `not carried: …` line
-  in plain English (the files moved on since the attempt, or have
-  uncommitted edits) and re-prompt the same WU without `w`. Never apply
-  the diff by hand as a fallback. Tell the operator the carried work is
-  now ordinary history the next session will see as the starting tree.
+  work's files). Exit 0: run `r`'s command, adding ` (carried <saved_ref>)`
+  to the end of the rationale. Exit 2: nothing was changed — quote its
+  `not carried: …` line in plain English (the files moved on since the
+  attempt, or have uncommitted edits) and re-prompt the same WU without `w`.
+  Never apply the diff by hand as a fallback. Tell the operator the carried
+  work is now ordinary history the next session will see as the starting tree.
 - **Re-arm UNSANDBOXED** — sandbox-escape escalation. Use ONLY when
   diagnosis pinpoints the sandbox itself as the block (e.g. `gh
   auth status` succeeds in the operator shell but fails inside
@@ -254,33 +222,29 @@ of the prompt. `r` stays the default.
   1. Quote the diagnostic evidence that points at sandbox (the
      same evidence the operator just confirmed in `/gate-status`
      or via direct probe like `echo … | claude -p`).
-  2. Ask the operator for an explicit one-line **rationale** (this
-     is written to the WU frontmatter — it is the durable audit
-     signal, not a per-run comment). The rationale must name the
-     specific blocked surface: "gh CLI auth requires unsandboxed
-     subprocess" beats "needs unsandboxed". Apply the same
-     mandatory-rationale rule as the sandboxed branch: empty or
-     whitespace-only input prints `re-arm rationale required — type
+  2. Ask the operator for an explicit one-line **rationale** (stored in
+     the WU frontmatter — it is the durable audit signal, not a per-run
+     comment). The rationale must name the specific blocked surface: "gh
+     CLI auth requires unsandboxed subprocess" beats "needs unsandboxed".
+     Apply the same mandatory-rationale rule as the sandboxed branch: empty
+     or whitespace-only input prints `re-arm rationale required — type
      a one-line reason or choose s/a` and re-prompts.
   3. Surface the security implication: an unsandboxed agent has
      full shell. The `Do not touch` clause + driver `git reset
      --hard` on failed attempts contain blast radius but do not
      eliminate it. Require explicit yes/no.
-  4. On yes: perform ONE frontmatter write that atomically sets:
-     - `unsandboxed: true`
-     - `unsandboxed_rationale: "<one-line>"` (the rationale the
-       operator typed — unchanged, not truncated)
-     - `status: pending`, `attempts: 0`
-     - `re_arm_count`: incremented by 1 (same rule as sandboxed)
-     - `re_arm_history`: append one entry with the same five-field
-       shape as the sandboxed branch. The `reason` field is THE
-       SAME rationale string the operator typed — one input, two
-       homes: `unsandboxed_rationale` for the driver's sandbox gate;
-       `re_arm_history[-1].reason` for the cross-cycle audit trail.
-     Driver will refuse to dispatch if `unsandboxed_rationale` is
-     missing — both `unsandboxed` fields are mandatory. The driver
-     emits an `unsandboxed_dispatch` event in `events.jsonl` before
-     each attempt.
+  4. On yes, run:
+
+     ```
+     python3 -m specfuse.loop.rearm <FEAT-YYYY-NNNN/TNN> --unsandboxed --rationale "<operator's rationale>"
+     ```
+
+     One input, two homes: the command writes `unsandboxed: true` and
+     `unsandboxed_rationale` for the driver's sandbox gate, and the same
+     text as `re_arm_history[-1].reason`. It refuses `--reason` alongside
+     `--unsandboxed` and an empty rationale; the driver refuses to dispatch
+     without `unsandboxed_rationale`, and emits an `unsandboxed_dispatch`
+     event before each attempt.
   5. Append a learning entry to `.specfuse/LEARNINGS.md` (if not
      already there) tagged with the sandbox-trigger pattern so
      future WU drafts anticipate this surface at plan time rather
@@ -357,23 +321,13 @@ The lint gate backs this up: a `human` unit at `status: done` with no
 non-empty `evidence` is an ERROR (`specfuse lint <feature-dir>`), so a
 `done` written without it does not survive the next structural check.
 
-### 4. Reopen the gate (if needed)
+### 4. Reopen the gate and resume
 
-After per-WU decisions, look at each gate that had a re-armed WU:
-
-- If the gate's `status: awaiting_review` (the driver flipped it
-  during the block path), flip it back to `status: open`. Without
-  this flip, the driver's closing-sequence dispatch logic still
-  thinks the gate is closing and may behave unpredictably.
-- If `status: open` already, leave alone. The human-step halt leaves
-  the gate `open`, so a `--done` recording normally needs no flip
-  here — check anyway; another block may have flipped it.
-
-### 5. Print the resume command
-
-- One active feature: `specfuse run`
-- Multiple active features: `specfuse run --feature FEAT-YYYY-NNNN-<slug>`
-  (name the chosen feature).
+The command reopens the gate (`awaiting_review` → `open`) and prints the
+resume command; relay it to the operator (`specfuse run`, or
+`specfuse run --feature FEAT-YYYY-NNNN-<slug>` with several active features).
+After an abandon or a `--done` recording, which the command does not cover,
+check the gate's `status` yourself: if `awaiting_review`, flip it to `open`.
 
 Mention: `--dry-run` confirms the ready-set before dispatch.
 
@@ -414,6 +368,12 @@ Never author the operator's own justification. Where a field records *why a huma
 decided something*, that text comes from them.
 
 ## Version
+
+**v0.5.** `r`, `w` and `u` call `python3 -m specfuse.loop.rearm` instead of
+describing the frontmatter edit; the command makes the one write, reopens the
+gate and prints the resume command. Prompts, the rationale re-prompt, the
+spinning prompt, the `w` carry step, the unsandboxed confirmation and §3b are
+unchanged.
 
 **v0.4.** Adds `w`, re-arm from saved work (#3667): offered only when the
 unit's latest `human_escalation` names a `saved_ref`, it carries that work

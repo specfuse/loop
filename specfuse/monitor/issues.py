@@ -62,6 +62,8 @@ from specfuse.monitor.sensitivity import SECURITY, SECURITY_LABEL, SENSITIVITY_M
 # harvester findings, not generic operator escalations, and keeping their
 # own label lets `gh issue list` scope to exactly this lifecycle's issues.
 FINDING_LABEL = "monitoring-finding"
+# FEAT-LOOP-2026-0270/T08: cosmetic like `component:*`; never blocks a filing.
+KNOWN_EXPLOITED_LABEL = "known-exploited"
 
 # The per-component summary issue that holds findings rolled up past the
 # issue cap. Its own label keeps it out of the finding lookups, which list by
@@ -272,6 +274,34 @@ def _security_label_args(artifact: FailureArtifact) -> list:
     """``--add-label security`` for a sensitive finding's body edit, else ``[]``
     (the edit of any other finding is byte-identical to before)."""
     return ["--add-label", SECURITY_LABEL] if artifact.sensitivity == SECURITY else []
+
+
+def _known_exploited_label_args(
+    artifact: FailureArtifact,
+    fingerprint: str,
+    ensure_label: Optional[Callable[[str], None]],
+    verb: str,
+) -> list:
+    """``--add-label known-exploited`` for a listed advisory's body edit, else ``[]``.
+
+    The label is ensured first (an issue filed before the advisory entered the
+    catalog may live in a repository that lacks it, and ``--add-label`` of a
+    missing label fails the whole edit). A failed ensure leaves the label off
+    with a stderr line; it never blocks the edit.
+    """
+    if not artifact.known_exploited:
+        return []
+    if ensure_label is not None:
+        try:
+            ensure_label(KNOWN_EXPLOITED_LABEL)
+        except Exception as exc:  # noqa: BLE001 — a cosmetic label never blocks the edit
+            print(
+                f"specfuse monitor: finding {fingerprint[:12]} {verb} "
+                f"without label {KNOWN_EXPLOITED_LABEL!r}: {_first_error_line(exc)}",
+                file=sys.stderr,
+            )
+            return []
+    return ["--add-label", KNOWN_EXPLOITED_LABEL]
 
 
 def _render_title(artifact: FailureArtifact) -> str:
@@ -627,7 +657,10 @@ def record_finding(
             if ensure_label is not None:
                 ensure_label(SECURITY_LABEL)
             labels.append(SECURITY_LABEL)
-        for label in (_label("component", artifact.component), _label("check", artifact.check_type)):
+        cosmetic = [_label("component", artifact.component), _label("check", artifact.check_type)]
+        if artifact.known_exploited:
+            cosmetic.append(KNOWN_EXPLOITED_LABEL)
+        for label in cosmetic:
             if ensure_label is not None:
                 # #3656: these labels only help a person sort issues. One that
                 # cannot be created is left off, so the finding is still filed
@@ -697,6 +730,7 @@ def record_finding(
                     first_seen=first_seen, messages=messages, seen=seen,
                 ),
                 *_security_label_args(artifact),
+                *_known_exploited_label_args(artifact, fingerprint, ensure_label, "edited"),
             ],
             check=True,
         )
@@ -711,7 +745,8 @@ def record_finding(
     )
     runner(
         ["gh", "issue", "edit", number, "--repo", repo, "--body", new_body,
-         *_security_label_args(artifact)],
+         *_security_label_args(artifact),
+         *_known_exploited_label_args(artifact, fingerprint, ensure_label, "edited")],
         check=True,
     )
     return number

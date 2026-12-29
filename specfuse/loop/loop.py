@@ -11227,10 +11227,35 @@ def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
     return events
 
 
+def refresh_unit_text(wu: WorkUnit) -> None:
+    """Re-read *wu*'s text from its file just before a dispatch (#3838).
+
+    `run()` loads every unit once, when the run starts. A unit edited and
+    committed while the run was still on an earlier unit (a PM re-planning
+    it after a human answered differently) was then dispatched with its old
+    body, and nothing said so. The text fields come from disk again here:
+    the body, the title, `produces:` and `runs_tests:`. Status, attempts and
+    every other field the driver tracks stay as they are. Re-reading the
+    body also drops the sections a previous attempt appended to it.
+    """
+    if not wu.file.is_file():
+        return
+    ref = {"id": wu.wu_id, "file": wu.file.name, "depends_on": wu.depends_on}
+    fresh = load_wu(wu.file.parent, ref)
+    if not wu.body.startswith(fresh.body):
+        print(f"   unit text changed on disk since the run started — "
+              f"dispatching {wu.file.name} as it is now")
+    wu.body = fresh.body
+    wu.title = fresh.title
+    wu.produces = fresh.produces
+    wu.runs_tests = fresh.runs_tests
+
+
 def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     """Do everything that precedes a unit's session, in the working directory.
 
-    Runs the declared `prep`/`oracles`, appends the oracle capture to
+    Re-reads the unit's text from disk (`refresh_unit_text`, #3838), runs
+    the declared `prep`/`oracles`, appends the oracle capture to
     `wu.body`, pre-creates the dispatch skeleton and appends the
     re-verification worklist. Returns `run_pre_dispatch`'s outcome dict; when
     it is halted, nothing after `prep` ran. The serial path and the batch
@@ -11240,6 +11265,7 @@ def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     from specfuse.loop.prerun import run_pre_dispatch
     from specfuse.loop.prerun_capture import format_oracle_capture
 
+    refresh_unit_text(wu)
     prerun_outcome = run_pre_dispatch(wu, feature_dir, cfg)
     if prerun_outcome["halted"]:
         return prerun_outcome
@@ -13883,11 +13909,28 @@ def run_judge_session(
     # take their pinned branch and lowered a correct `met` to `not_met` on
     # evidence that was an artifact of its environment. See
     # `child_env_without_pin_marker`.
-    proc = subprocess.run(
-        build_judge_cmd(), input=prompt, capture_output=True, text=True,
-        check=False, timeout=timeout, env=child_env_without_pin_marker(),
+    #
+    # The session runs in its own process group (#3851). A judge reproduces
+    # measurements by running the project's commands; `subprocess.run`'s
+    # timeout killed `claude` alone, and a full suite the judge had started
+    # kept the project's test pool and CPU busy after the session was gone.
+    # On timeout the whole group is killed before `TimeoutExpired` reaches
+    # `judge_close`, which still owns what a timeout means.
+    spawn = ({"creationflags": getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+             if sys.platform == "win32" else {"start_new_session": True})
+    proc = subprocess.Popen(  # nosec B603 - argv from build_judge_cmd
+        build_judge_cmd(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, env=child_env_without_pin_marker(),
+        **spawn,
     )
-    return parse_claude_json_output(proc.stdout or "")
+    try:
+        stdout, _ = proc.communicate(input=prompt, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_session_tree(proc)
+        proc.communicate()
+        raise
+    return parse_claude_json_output(stdout or "")
 
 
 def _feature_integration_merge_base(

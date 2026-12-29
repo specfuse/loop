@@ -41,6 +41,7 @@ _TARGETLESS_CHECK_TYPES = frozenset(
         "http-status-regression",
         "invariant",
         "memory-regression",
+        "vulnerability",
     }
 )
 
@@ -81,6 +82,9 @@ class FailureArtifact:
     # (``allow_public_repo``). Not part of the fingerprint.
     report_fields: Optional[tuple] = None
     allow_public_repo: bool = False
+    # The advisory is listed in CISA's KEV catalog (FEAT-LOOP-2026-0270). Not
+    # part of the fingerprint.
+    known_exploited: bool = False
 
     @classmethod
     def from_target(

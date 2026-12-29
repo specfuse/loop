@@ -176,6 +176,7 @@ _BUILT_IN_QUERIES = {
         "acme-widget", "orders-api", 3600
     ),
     "memory-regression": lambda component: aai._memory_regression_query(component, 7200),
+    "vulnerability": lambda component: aai._vulnerability_versions_query(component, 86400),
     "memory-regression reproduce": lambda component: aai._memory_regression_reproduce_query(
         component, 7200, ["1.4.0", "1.5.0"]
     ),
