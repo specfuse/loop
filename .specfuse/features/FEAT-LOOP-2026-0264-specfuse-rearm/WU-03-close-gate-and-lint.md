@@ -1,12 +1,16 @@
 ---
 id: FEAT-LOOP-2026-0264/T03
 type: implementation
-status: pending
-attempts: 0
+status: blocked_human
+attempts: 2
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_close_gate.py
+duration_seconds: 161.169
+cost_usd: 0.583682
+input_tokens: 44
+output_tokens: 15059
 ---
 
 # T03 — a re-armed close loses its verdict, the gate reopens, the feature is linted
