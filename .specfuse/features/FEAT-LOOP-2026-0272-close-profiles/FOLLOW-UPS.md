@@ -13,6 +13,8 @@ stayed green.
 
 ### `full` is not pinned to the registry it had before (clause 2)
 
+**Tracked as #3947.**
+
 **Criterion (verbatim).** "For every closing type, `requirements_for(t)` and `requirements_for(t,
 "full")` return the requirement ids `requirements_for(t)` returns on HEAD, in the same order"
 
@@ -26,6 +28,8 @@ for `close`, `close-intermediate` and `plan-next`, so the code is right today.
 close-intermediate-b plus close-p; probes 2a and 2c then fail.
 
 ### The requirements `light` keeps are not asserted (clause 3)
+
+**Tracked as #3948.**
 
 **Criterion (verbatim).** "close-a, close-c, close-d, close-k, close-m, close-n, close-o and close-i
 still are [required]."
@@ -43,6 +47,8 @@ entry).
 
 ### The close's prompt names the profile but not its reason in any test (clause 4)
 
+**Tracked as #3949.**
+
 **Criterion (verbatim).** "the prompt section names the profile, its reason and the optional
 sections"
 
@@ -54,6 +60,8 @@ one; both survive. `PromptSectionTest` asserts `light`, `LEARNINGS-pending.md`, 
 initiative sentence under `light`, the default sentence under `full`) occurs in the section.
 
 ### The halt's `full` guard is untested (clause 5)
+
+**Tracked as #3950.**
 
 **Criterion (verbatim).** "under `full`, close-p does not run"
 
@@ -67,6 +75,8 @@ an equivalent mutant and is not asked for.)
 
 ### Two `plan-next` refusals hide each other (clause 6)
 
+**Tracked as #3951.**
+
 **Criterion (verbatim).** "It is dispatched when the gate is off plan, when the next gate has nothing
 drafted, for a standalone feature, and for an adopted feature with `close_profile: full`"
 
@@ -79,6 +89,8 @@ profile refusal fires first; every off-plan fixture is refused by the profile be
 example a missing declared deliverable) dispatches.
 
 ### The docs and skills are pinned by needles (clause 7)
+
+**Tracked as #3952.**
 
 **Criterion (verbatim).** "`/draft-feature` (canonical and vendored copies) states the decision-21
 threshold and writes the key; `/arm-gate` runs that CLI. `close-discipline.md` and its packaged copy
@@ -95,6 +107,8 @@ sentence, `--gate`, and one phrase of each rule paragraph (what `light` drops, t
 off-plan fallback, why); a multi-gate `CliTest` fixture makes probe 7k fail.
 
 ### The fail-closed paths of the resolver are barely tested (clause 1, rule §1b)
+
+**Tracked as #3953.**
 
 **Criterion (verbatim).** "A declared `light` resolves to `full` when `loop.reflection_required` is
 true for the gate"; the rule adds "when PLAN.md is unreadable, or when the gate cannot be identified".
