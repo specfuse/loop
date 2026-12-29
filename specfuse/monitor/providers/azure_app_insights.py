@@ -39,6 +39,8 @@ from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.artifact import FailureArtifact
 from specfuse.monitor.durations import parse_duration_seconds
 from specfuse.monitor.redaction import redact_artifact, redact_text
+from specfuse.monitor.kev import DEFAULT_MAX_AGE as KEV_DEFAULT_MAX_AGE
+from specfuse.monitor.kev import KevStale, KevUnavailable, load_catalog
 from specfuse.monitor.vulnerability import (
     check_min_severity,
     merge_records,
@@ -2473,9 +2475,15 @@ class VulnerabilityAdapter:
         report_timeout: object = None,
         min_severity: object = None,
         include_unfixed: object = None,
+        kev_file: object = None,
+        kev_max_age: object = None,
+        kev_fetcher: Optional[object] = None,
         reference_time: Optional[datetime] = None,
     ) -> None:
         self._component = component
+        self._kev_file = kev_file
+        self._kev_max_age = KEV_DEFAULT_MAX_AGE if kev_max_age is None else kev_max_age
+        self._kev_fetcher = kev_fetcher
         self._min_severity = min_severity
         self._include_unfixed = include_unfixed is True
         self._telemetry = resolve_telemetry(component, environment)
@@ -2505,16 +2513,40 @@ class VulnerabilityAdapter:
             return
         check_min_severity(self._min_severity)
         records: dict = {}
+        operational_findings: list = []
         for version in versions:
             operational, found = scan_version(
                 self._component, self._report_command, version, timeout
             )
-            yield from operational
+            operational_findings.extend(operational)
             merge_records(records, found)
-        yield from records_to_artifacts(
+        kev_ids = None
+        kev_finding = None
+        if records:
+            try:
+                kev_ids = load_catalog(
+                    self._kev_file if isinstance(self._kev_file, str) else None,
+                    fetcher=self._kev_fetcher, now=self._reference_time,
+                    max_age=str(self._kev_max_age),
+                ).cve_ids
+            except KevStale as exc:
+                kev_finding = operational_artifact(
+                    self._component, "kev-stale", detail=str(exc),
+                )
+            except KevUnavailable as exc:
+                kev_finding = operational_artifact(
+                    self._component, "kev-unavailable", detail=str(exc),
+                )
+        listed, others = records_to_artifacts(
             self._component, records,
             min_severity=self._min_severity, include_unfixed=self._include_unfixed,
+            kev_ids=kev_ids,
         )
+        yield from listed
+        yield from operational_findings
+        if kev_finding is not None:
+            yield kev_finding
+        yield from others
 
 
 def build_app_insights_transport(
