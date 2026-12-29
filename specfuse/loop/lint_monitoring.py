@@ -36,7 +36,8 @@ import re
 from pathlib import Path
 
 from specfuse.monitor.durations import DURATION_GRAMMAR, parse_duration_seconds
-from specfuse.monitor.sensitivity import SECURITY, SENSITIVITY_VALUES
+from specfuse.monitor.sensitivity import SENSITIVITY_VALUES, check_is_sensitive
+from specfuse.monitor.vulnerability import SEVERITY_ORDER
 
 from . import _miniyaml
 
@@ -237,22 +238,25 @@ def _check_components(components: object, source: str) -> list[str]:
     return findings
 
 
-#: Keys that only mean something on a ``sensitivity: security`` check.
+#: Keys that only mean something on a sensitive check.
 _COMPANION_KEYS = ("report_fields", "allow_diagnosis", "allow_public_repo")
 
 
 def _check_companion_keys(check: dict, component_label: str, index: int) -> list[str]:
     """Lint ``report_fields`` / ``allow_diagnosis`` / ``allow_public_repo``
-    (FEAT-LOOP-2026-0269): each needs ``sensitivity: security`` on its check;
+    (FEAT-LOOP-2026-0269): each needs an effectively sensitive check
+    (``sensitivity: security``, or a ``vulnerability`` check not set to ``none``);
     ``report_fields`` is a list of non-empty strings, the others booleans."""
     findings: list[str] = []
     where = f"component '{component_label}': checks[{index}]"
     for key in _COMPANION_KEYS:
         if key not in check:
             continue
-        if check.get("sensitivity") != SECURITY:
+        if not check_is_sensitive(check):
             findings.append(
-                f"{where}: '{key}' requires 'sensitivity: {SECURITY}' on the same check"
+                f"{where}: '{key}' requires a sensitive check — "
+                f"'sensitivity: security', or a 'vulnerability' check that "
+                f"does not set 'sensitivity: none'"
             )
         value = check[key]
         if key == "report_fields":
@@ -265,6 +269,64 @@ def _check_companion_keys(check: dict, component_label: str, index: int) -> list
                 )
         elif not isinstance(value, bool):
             findings.append(f"{where}: '{key}' must be true or false, got {value!r}")
+    return findings
+
+
+def _check_vulnerability(
+    check: dict, component_label: str, index: int
+) -> list[str]:
+    """Field rules for one `vulnerability` check. `targets` is rejected by
+    `_check_targets`."""
+    where = f"component '{component_label}': checks[{index}]"
+    findings: list[str] = []
+
+    command = check.get("report_command")
+    if not isinstance(command, str) or not command.strip():
+        findings.append(
+            f"{where}: 'vulnerability' check requires 'report_command' — a "
+            f"non-empty string containing '{{version}}', got {command!r}"
+        )
+    elif "{version}" not in command:
+        findings.append(
+            f"{where}: 'report_command' {command!r} must contain '{{version}}'"
+        )
+
+    for key in ("version_window", "report_timeout", "kev_max_age"):
+        if key not in check:
+            continue
+        value = check[key]
+        try:
+            if not isinstance(value, str):
+                raise TypeError(value)
+            parse_duration_seconds(value)
+        except (TypeError, ValueError):
+            findings.append(
+                f"{where}: '{key}' value {value!r} is not a valid duration — "
+                f"expected {DURATION_GRAMMAR}"
+            )
+
+    if "min_severity" in check:
+        value = check["min_severity"]
+        if not isinstance(value, str) or value.strip().lower() not in SEVERITY_ORDER:
+            findings.append(
+                f"{where}: 'min_severity' {value!r} must be one of "
+                f"{', '.join(SEVERITY_ORDER)}"
+            )
+
+    if "include_unfixed" in check and not isinstance(check["include_unfixed"], bool):
+        findings.append(
+            f"{where}: 'include_unfixed' must be true or false, "
+            f"got {check['include_unfixed']!r}"
+        )
+
+    if "kev_file" in check:
+        value = check["kev_file"]
+        if not isinstance(value, str) or not value.strip():
+            findings.append(
+                f"{where}: 'kev_file' must be a non-empty path string, got {value!r}"
+            )
+    if "kev_max_age" in check and "kev_file" not in check:
+        findings.append(f"{where}: 'kev_max_age' requires 'kev_file' on the same check")
     return findings
 
 
@@ -345,6 +407,8 @@ def _check_checks(
             findings.extend(_check_dependency_regression(check, component_label, index))
         elif check_type == "memory-regression":
             findings.extend(_check_memory_regression(check, component_label, index))
+        elif check_type == "vulnerability":
+            findings.extend(_check_vulnerability(check, component_label, index))
         elif check_type == "invariant":
             for field in ("query", "fingerprint_by"):
                 if not check.get(field):
