@@ -56,14 +56,14 @@ class SensitivityKeyTest(unittest.TestCase):
         findings = self._lint("sensitivity: secret")
         self.assertEqual(len(findings), 2)  # one per check
         for finding in findings:
-            self.assertIn("['security']", finding)
+            self.assertIn("['none', 'security']", finding)
             self.assertIn("sensitivity", finding)
 
     def test_non_string_names_allowed_set(self):
         findings = self._lint("sensitivity: 1")
         self.assertEqual(len(findings), 2)
         for finding in findings:
-            self.assertIn("['security']", finding)
+            self.assertIn("['none', 'security']", finding)
 
     def test_example_still_lints_clean(self):
         self.assertEqual(validate_monitoring(_EXAMPLE), [])
