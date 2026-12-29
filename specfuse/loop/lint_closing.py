@@ -57,6 +57,9 @@ class ClosingContext:
     _failures_present: bool | None = field(default=None, repr=False)
     _off_plan: bool | None = field(default=None, repr=False)
     profile: str = creq.FULL_PROFILE
+    #: Advisory lines a checker adds beyond its findings; `lint_closing`
+    #: appends them to the returned notes.
+    notes: list[str] = field(default_factory=list)
 
     def changed_paths(self) -> list[str]:
         if self._diff_paths is None:
@@ -313,6 +316,35 @@ def _check_changelog_entry_for_contract_changes(req: creq.Requirement, ctx: Clos
     )
 
 
+def _check_contract_changes_planned(req: creq.Requirement, ctx: ClosingContext):
+    """Pre-squash analogue of `assert_contract_changes_planned` (close-p).
+
+    Findings: an absent section, an untagged bullet, a `planned:` quote the
+    plan does not contain. Each `unplanned` change the close unit's
+    `contract_changes_acknowledged` does not name becomes a NOTE, never a
+    finding: the driver halts the close for an operator before the judge.
+    """
+    retro = ctx.feature_dir / creq.RETROSPECTIVE_FILENAME
+    if not retro.exists():
+        return True, ""  # assert_retrospective_exists already covers this
+    malformed, unplanned = creq.contract_change_problems(
+        retro.read_text(), creq.plan_text_corpus(ctx.feature_dir))
+    acknowledged = creq.acknowledged_contract_changes(ctx.wfm)
+    pending = creq.unacknowledged_changes(unplanned, acknowledged)
+    for change in unplanned:
+        if change in pending:
+            ctx.notes.append(
+                f"NOTE: {req.id}: unplanned consumer-visible change "
+                f"'{change}' — the driver halts this close for an operator "
+                f"before the judge unless `{creq.CONTRACT_CHANGES_ACKNOWLEDGED_KEY}` "
+                f"on the close unit names it.")
+        else:
+            ctx.notes.append(
+                f"NOTE: {req.id}: unplanned consumer-visible change "
+                f"'{change}' is acknowledged on the close unit.")
+    return malformed
+
+
 def check_feature_oracle_verdict_recorded(req: creq.Requirement, ctx: ClosingContext):
     """The gate's declared `feature_oracle`, re-run and recorded (T02).
 
@@ -462,6 +494,7 @@ _CHECKS = {
     "assert_followups_recorded": _check_followups_recorded,
     "check_feature_oracle_verdict_recorded": check_feature_oracle_verdict_recorded,
     "check_carry_summary_recorded": check_carry_summary_recorded,
+    "assert_contract_changes_planned": _check_contract_changes_planned,
 }
 
 
@@ -537,7 +570,7 @@ def lint_closing(feature_dir: Path) -> tuple[list[str], list[str]]:
     )
 
     findings: list[str] = []
-    notes: list[str] = []
+    notes: list[str] = ctx.notes
 
     # One resolver for every reader (FEAT-LOOP-2026-0272 decision 6): the
     # driver's guards ask the same function, so lint and guards cannot differ.

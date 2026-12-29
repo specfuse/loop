@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0272/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 effort: high
 produces_driver_helper:
@@ -12,6 +12,14 @@ produces:
   - specfuse/loop/lint_closing.py
   - specfuse/loop/loop.py
   - tests/test_close_profile_contract_check.py
+model: sonnet
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T03:31:48.159198+00:00
+duration_seconds: 476.466
+cost_usd: 1.522256
+input_tokens: 96
+output_tokens: 39942
 ---
 
 # T04 — the planned-versus-shipped contract check, and the halt for an unplanned change

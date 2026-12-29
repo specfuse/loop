@@ -2,3 +2,4 @@
   - note: requirement_profiles(wu_type, enforced_by) is the guard-side filter; declared_close_profile(plan_fm) already handles the explicit key (invalid value falls to full) so T02 only needs lint_plan validation and the CLI.
 - **FEAT-LOOP-2026-0272/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0272/T03**: Skeleton and prompt now read the effective close profile; close-intermediate-b's profiles=FULL_ONLY was already in place from T01, so closing_requirements.py needed no edit.
+- **FEAT-LOOP-2026-0272/T04**: attempt 1 outcome=passed
