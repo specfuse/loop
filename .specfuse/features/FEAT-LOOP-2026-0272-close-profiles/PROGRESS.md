@@ -6,3 +6,4 @@
 - **FEAT-LOOP-2026-0272/T05**: Added maybe_auto_close_plan_next, wired it into loop.run for plan-next units honouring the override, and added AdoptedPlanNextTest.
   - note: The auto-written GATE-(N+1)-REVIEW stub has no open_questions frontmatter, so arm predicate class 7 vetoes auto-arm on it (a human /arm-gate still works); this only occurs when the next gate is drafted but its review is absent.
 - **FEAT-LOOP-2026-0272/T06**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0272/G1-CLOSE**: Closed FEAT-LOOP-2026-0272. RETROSPECTIVE.md, FOLLOW-UPS.md, LEARNINGS-pending.md and one changelog fragment are written; `specfuse lint --closing` exits 0. Advisory verdict `met`, with seven proof gaps recorded.

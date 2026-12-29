@@ -1,13 +1,14 @@
 ---
 id: FEAT-LOOP-2026-0272/G1-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
 effort: high
 gate_set: plannext
+verdict: met
 judge_edit_acknowledged:
   paths:
     - .specfuse/rules/close-discipline.md
@@ -19,6 +20,12 @@ judge_edit_acknowledged:
     - specfuse/loop/lint_plan.py
     - specfuse/loop/loop.py
   reason: "This is the expected behavior to support a 'light' close. If issues are found later, they will be tracked separately"
+driver_version: 0.38.0
+started_at: 2026-12-29T12:15:05.731089+00:00
+duration_seconds: 1430.967
+cost_usd: 2.368017
+input_tokens: 128
+output_tokens: 65739
 ---
 
 # G1-CLOSE — terminal close
