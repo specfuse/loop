@@ -10,6 +10,8 @@ verdict `not_met`; each is recorded so a fix, a test or a wording change can clo
 
 ### `finalize_fix_unit_insertion` re-renders `re_arm_history` and keeps only each entry's `reason` (PLAN.md decision 8)
 
+**Tracked as #3941.**
+
 **Criterion (verbatim).** "Also untouched: `finalize_fix_unit_insertion` (loop.py), which re-renders
 `re_arm_history` keeping only each entry's `reason`, so a fix-unit insertion drops earlier entries'
 other fields. That is a separate bug, noted here for a follow-up issue." (`PLAN.md` decision 8, out
@@ -27,6 +29,8 @@ re-render.
 
 ### A re-arm's "written once" and "every other frontmatter line unchanged" are not asserted (clause 1)
 
+**Tracked as #3942.**
+
 **Criterion (verbatim).** "the file is written once; the body and every other frontmatter line are
 unchanged".
 
@@ -43,6 +47,8 @@ patches `Path.write_text` and asserts one call on the unit file.
 
 ### "Prints why" is asserted for only some refusals (clause 2)
 
+**Tracked as #3943.**
+
 **Criterion (verbatim).** "Each of these exits non-zero, prints why, and leaves every file
 byte-identical: an empty or whitespace-only reason; ..."
 
@@ -57,6 +63,8 @@ with no test failing.
 `--override` respectively.
 
 ### The skill says the command "refuses a unit that is not `blocked_human`", which the command does not (clause 5)
+
+**Tracked as #3944.**
 
 **Criterion (verbatim).** "Both `/unblock-wu` copies are identical, run `python3 -m specfuse.loop.rearm`
 for `r`, `w` and `u`, keep the per-unit propose-and-confirm, the rule that the reason is the operator's
