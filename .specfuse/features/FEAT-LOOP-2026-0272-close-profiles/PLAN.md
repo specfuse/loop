@@ -5,7 +5,7 @@ slug: close-profiles
 branch: feat/FEAT-LOOP-2026-0272-close-profiles
 roadmap_goal: A closed set of two close profiles chosen in PLAN frontmatter as `close_profile: full | light`, where `light` keeps the oracle re-run, measurements, verdict, follow-ups and changelog and drops the narrative retrospective and staged lessons, a PLAN with `initiative:` defaults to `light`, a gate that went off plan is closed under `full` whatever the PLAN says, and a PLAN without the key behaves as today.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3936
 planned_cost_usd: 31.00
 ---

@@ -1,6 +1,6 @@
 ---
 gate: 1
-status: awaiting_review
+status: passed
 feature_oracle: "python3 -m unittest tests.test_close_profile_oracle -v -b"
 cost_budget_usd: 38.00
 broad_run:
