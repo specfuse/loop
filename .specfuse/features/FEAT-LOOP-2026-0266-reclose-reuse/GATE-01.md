@@ -1,8 +1,21 @@
 ---
 gate: 1
-status: open
+status: awaiting_review
 feature_oracle: "python3 -m unittest tests.test_close_suite_oracle -v -b"
 cost_budget_usd: 32.00
+broad_run:
+  tree: 12064a6191eeb830a9826d911a8543fbaba3da75:27968248a450a842ccd187b7dce0fb0ded934866:376d225b072f93f846fbc4a1cad02c4fdcfe8d99:42796ea0e0a6c03811b0e4bc9dbd3b5ee62dd2e4:4aa02e51c7cf52c79ad1f31d5a37247ba608cbac:4acc6dfc5e8cece358c167d876515eba4a39a500:64d660a3ecb66296267dc13491e19dd01eb71cae:77c1658aeb1de7e417611433365e9acde3550bc8:7b6fc55cbf8ed660f007d6c02287b0d154e05bee:834d9d9c16094a386cd9b5a6f9ced9a3a9b4e7fb:96d553d4c432986fc79b9bbf5d20174c7eb1034d:a38295352054790029faf407e7e6d033a875323c:a8015e1fd00a16725e9f262f1075e31bd8c3c16e:bbd1aea514612d76722a18c7aece7c767cf1a076:c23b62e87f1ae3890c6f9e3d8c7ca7ec9225ed81:caffe2d63ceacde448842a91bc7a12c206a67523:e3b0de29b81a6c8e0abeacb3898519b98014b9ef:fa2f4f88657587b6e3b560977858810846b1d366
+  ran_at: 2026-12-29T15:58:50.918387+00:00
+  ok: false
+  gate_set: "19c1975a6a1f6df3dc5c60cac24905fe23f73d8a35295744b45c1e0387796428"
+  failing:
+    - gate: tests
+      failure_class: tests
+      failure_signature: "(errors=9,"
+    - gate: coverage
+      failure_class: other
+      failure_signature: "no_gate_marker"
+  duration_seconds: 2347.668
 ---
 
 # Gate 1 — a driver-run close suite, reused with the broad run across bookkeeping-only re-closes
