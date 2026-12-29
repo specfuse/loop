@@ -147,9 +147,10 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0266 | A re-close at an unchanged code tree reuses the broad run and the full-suite result | planned | — | [→ detail](#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
 | FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
-| FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | planned | — | [→ detail](#feat-loop-2026-0269) |
+| FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | done | `.specfuse/features/FEAT-LOOP-2026-0269-security-sensitive-checks/` | [→ archive](roadmap-archive.md#feat-loop-2026-0269) |
 | FEAT-LOOP-2026-0270 | Monitoring: vulnerability check type (the deployed version against advisories published after it shipped) | planned | — | [→ detail](#feat-loop-2026-0270) |
 | FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | planned | — | [→ detail](#feat-loop-2026-0271) |
+| FEAT-LOOP-2026-0272 | Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan | planned | — | [→ detail](#feat-loop-2026-0272) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -967,17 +968,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Status: planned.**
 
-<a id="feat-loop-2026-0269"></a>
-## FEAT-LOOP-2026-0269 — Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically
-
-**Why.** Every finding takes one path: a GitHub issue carrying the observed text, then optional diagnosis, fix and merge. For a security finding that path is wrong twice. The issue can expose the weakness: the invariant adapter puts the whole row in `observed_text`, and redaction removes secret-shaped text, not resource names or the weakness itself; issues may be public. And an automatic fix is risky: the text a diagnosis or fix session reads may be attacker-influenced, and a plausible fix can weaken a control so that the check passes. The `diagnose` and `autofix` dials are per component, so one sensitive check cannot be held back alone. Tracks #3920.
-
-**Goal.** An optional per-check key, `sensitivity: security`. For such a check the issue carries the check name, the fingerprint and where to look, with row contents left out unless an allowlist of fields is set; `autofix` and automatic merge are refused whatever the component's dial says; automatic diagnosis is off unless explicitly allowed; a `security` label is added so a project can route it; `specfuse monitor run` refuses to file it in a public repository unless explicitly overridden; `monitor-lint` validates the key and rejects unknown values. Additive: a check without the key behaves exactly as today. Settle in drafting the allowlist's shape and the override's name.
-
-**Benefits.** A project can monitor security properties without publishing its weaknesses or letting an agent edit its controls. Prerequisite for FEAT-LOOP-2026-0270.
-
-**Status: planned.**
-
 <a id="feat-loop-2026-0270"></a>
 ## FEAT-LOOP-2026-0270 — Monitoring: vulnerability check type (the deployed version against advisories published after it shipped)
 
@@ -999,6 +989,17 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Goal.** `task_completed` carries the unit's total across every attempt, including attempts from a driver process that did not survive, alongside the last attempt's figure. An `attempt_outcome` whose usage could not be read in full says so in an additive field, and the close's cost reconciliation counts and names such attempts instead of trusting their figure. Settle in drafting how the cost of a dispatch in a dead process is recovered, and the name of the partial marker. Additive to the event schema only: a consumer on the previous scaffold still lints.
 
 **Benefits.** Cost analysis in a close matches what was spent, so the dollar cap and the estimates it is tuned against stop drifting low on every feature that retries.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0272"></a>
+## FEAT-LOOP-2026-0272 — Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan
+
+**Why.** Every dispatched close carries the full standalone ceremony, whatever the feature. On one consumer's event logs, the terminal close is 27.1% of agent spend on 36 orchestrator-dispatched features against 12.5% on 88 standalone ones, and all 26 `plan-next` and `close-intermediate` units on the orchestrated features passed at attempt 1. Part of the close's content duplicates what the orchestrator did upstream (it planned the gates and reviewed the contract change), and part is written to surfaces nothing reads in that mode: the narrative retrospective and `LEARNINGS-pending.md`. Small standalone features pay the same fixed ceremony. Closing obligations are keyed by unit type only (`closing_requirements.requirements_for`); there is no notion of a profile. Tracks #3936.
+
+**Goal.** A closed set of two close profiles, chosen in PLAN frontmatter as `close_profile: full | light`. `full` is today's ceremony, unchanged. `light` requires the fresh oracle re-run, `## Measurements`, the binary verdict, `FOLLOW-UPS.md` and the changelog entry; the narrative retrospective sections and `LEARNINGS-pending.md` become optional; the consumer-visible contract enumeration becomes a planned-versus-shipped check where only a change the plan did not name needs a human. A PLAN with `initiative:` defaults to `light`; a standalone feature defaults to `full` and may opt in (`/draft-feature` recommends `light` for small features, and arming shows it). A gate that goes off plan (a blocked unit, a re-plan, a cost overrun, the existing ceremony-proportionality signal) is closed under `full` whatever the PLAN says. For an adopted multi-gate feature, `plan-next` and `close-intermediate` auto-close on plan. The terminal judge and the verdict are unchanged. `lint --closing`, the driver's post-squash guards and `close-discipline.md` all read the same profile. Additive: a PLAN without the key behaves as today.
+
+**Benefits.** Orchestrated features stop paying for ceremony the orchestrator already did or never reads, and small features can opt into the same, while every close keeps the evidence the judge and the orchestrator's merge watcher rely on, and a feature that went wrong still gets the full reflection.
 
 **Status: planned.**
 

@@ -43,6 +43,25 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0269"></a>
+## FEAT-LOOP-2026-0269 — Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically
+
+**Why.** Every finding takes one path: a GitHub issue carrying the observed text, then optional diagnosis, fix and merge. For a security finding that path is wrong twice. The issue can expose the weakness: the invariant adapter puts the whole row in `observed_text`, and redaction removes secret-shaped text, not resource names or the weakness itself; issues may be public. And an automatic fix is risky: the text a diagnosis or fix session reads may be attacker-influenced, and a plausible fix can weaken a control so that the check passes. The `diagnose` and `autofix` dials are per component, so one sensitive check cannot be held back alone. Tracks #3920.
+
+**Goal.** An optional per-check key, `sensitivity: security`. For such a check the issue carries the check name, the fingerprint and where to look, with row contents left out unless an allowlist of fields is set; `autofix` and automatic merge are refused whatever the component's dial says; automatic diagnosis is off unless explicitly allowed; a `security` label is added so a project can route it; `specfuse monitor run` refuses to file it in a public repository unless explicitly overridden; `monitor-lint` validates the key and rejects unknown values. Additive: a check without the key behaves exactly as today. Settle in drafting the allowlist's shape and the override's name.
+
+**Benefits.** A project can monitor security properties without publishing its weaknesses or letting an agent edit its controls. Prerequisite for FEAT-LOOP-2026-0270.
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- On a private consumer repository, a `sensitivity: security` invariant check that fires files one
+  issue with the `security` label, no row contents, and no diagnosis or autofix from the next
+  `specfuse agent run`.
+- On a public repository, the same check without `allow_public_repo` prints the refusal line and
+  files nothing.
+
 <a id="feat-loop-2026-0081"></a>
 ## FEAT-LOOP-2026-0081 — Feature-ID collision prevention
 

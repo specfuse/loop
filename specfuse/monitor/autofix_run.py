@@ -42,6 +42,7 @@ from typing import Any, Callable, Mapping, Optional, Protocol
 from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
 from specfuse.monitor.autofix import FIRE, decide
 from specfuse.monitor.autofix_state import AUTOFIX_FAILED_LABEL, GitHubAutofixState, record_attempt
+from specfuse.monitor.sensitivity import finding_is_sensitive
 
 __all__ = ("AutofixRunResult", "Invoker", "run_autofix", "main")
 
@@ -203,6 +204,9 @@ def run_autofix(
         component=component,
         fingerprint=fingerprint,
         state_reader=GitHubAutofixState(runner=runner, repo=repo),
+        # FEAT-LOOP-2026-0269 decision 3: a sensitive finding (marker or
+        # config) is never fixed automatically, whatever the dial says.
+        sensitive=finding_is_sensitive(issue.get("body", ""), monitoring_config, component),
     )
 
     if decision.decision != FIRE:
