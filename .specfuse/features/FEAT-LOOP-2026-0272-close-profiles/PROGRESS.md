@@ -3,3 +3,5 @@
 - **FEAT-LOOP-2026-0272/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0272/T03**: Skeleton and prompt now read the effective close profile; close-intermediate-b's profiles=FULL_ONLY was already in place from T01, so closing_requirements.py needed no edit.
 - **FEAT-LOOP-2026-0272/T04**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0272/T05**: Added maybe_auto_close_plan_next, wired it into loop.run for plan-next units honouring the override, and added AdoptedPlanNextTest.
+  - note: The auto-written GATE-(N+1)-REVIEW stub has no open_questions frontmatter, so arm predicate class 7 vetoes auto-arm on it (a human /arm-gate still works); this only occurs when the next gate is drafted but its review is absent.

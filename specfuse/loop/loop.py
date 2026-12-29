@@ -12585,6 +12585,120 @@ def maybe_auto_close_intermediate(
     return True, decision
 
 
+def _next_gate_already_drafted(
+    feature_dir: Path, gate: "GateNode", gates: "list[GateNode]",
+) -> bool:
+    """True iff the gate after *gate* lists at least one unit that is not a close.
+
+    A next gate whose only unit is its close has nothing drafted: `plan-next`
+    is what drafts it, so it must run. An absent next gate (terminal) is not
+    drafted either, and an unloadable unit file counts as not drafted — the
+    fail-closed reading that keeps `plan-next` dispatched.
+    """
+    next_gate = next((g for g in gates if g.number == gate.number + 1), None)
+    if next_gate is None:
+        return False
+    for ref in next_gate.refs:
+        try:
+            unit = load_wu(feature_dir, ref)
+        except (FileNotFoundError, KeyError, _miniyaml.MiniYAMLError):
+            continue
+        if unit.type != "close":
+            return True
+    return False
+
+
+def maybe_auto_close_plan_next(
+    feature_dir: Path,
+    feature_id: str,
+    gate: "GateNode",
+    gates: "list[GateNode]",
+    events_path: Path,
+    repo_root: Path,
+    plan_next_wu: "WorkUnit | None",
+    override_active: bool = False,
+) -> tuple[bool, AutoCloseDecision]:
+    """Auto-close an adopted feature's `plan-next` that has nothing to plan.
+
+    FEAT-LOOP-2026-0272/T05, clause 6. Fires only when every condition holds:
+    the feature is adopted (`initiative:`), `effective_close_profile` for the
+    gate is `light` (so a declared `full`, or a gate held to `full` by a
+    `replan` or other off-plan signal, dispatches), the next gate already
+    lists a unit that is not a close, the auto-close predicate passes and the
+    gate's declared deliverables are on disk. Every other `plan-next` returns
+    (False, decision) and the caller dispatches it as before.
+
+    On the auto path it writes `GATE-(N+1)-REVIEW.md` (the
+    `_precreate_gate_review_stub` text plus the predicate line; never over a
+    review that already exists), marks the unit `done` with `auto_close: true`
+    and emits one `auto_close_decision` with `gate_type: plan-next`.
+
+    Idempotent like `maybe_auto_close_intermediate`: a second call after the
+    unit is auto-closed on disk emits nothing. An active override
+    (`--force-full-close`, PLAN `auto_close_disabled`) also emits nothing here
+    — the intermediate close already recorded the override for this gate.
+    """
+    def _refused(reasons: "list[str]") -> "tuple[bool, AutoCloseDecision]":
+        return False, AutoCloseDecision(
+            auto=False, reasons=reasons, metrics={}, gate_id=gate.number,
+            feature_id=feature_id, predicate_version="v1",
+        )
+
+    if plan_next_wu is None:
+        return _refused(["no_plan_next_unit"])
+    if override_active:
+        return _refused(["auto_close_override_active"])
+    if _already_auto_closed(plan_next_wu.file):
+        return _refused(["already_auto_closed"])
+    if _close_wu_disables_auto_close(plan_next_wu):
+        return _refused(["auto_close_disabled_per_wu"])
+    if _initiative_without_roadmap_row(feature_dir) is None:
+        return _refused(["not_adopted"])
+    from .close_profile import LIGHT, effective_close_profile
+    if effective_close_profile(feature_dir, gate.number).profile != LIGHT:
+        return _refused(["close_profile_not_light"])
+    if not _next_gate_already_drafted(feature_dir, gate, gates):
+        return _refused(["next_gate_not_drafted"])
+    decision = evaluate_auto_close(feature_dir, gate.number)
+    if not decision.auto:
+        return False, decision
+    present, reason = _gate_impl_deliverables_present(feature_dir, gate)
+    if not present:
+        return False, AutoCloseDecision(
+            auto=False,
+            reasons=[f"declared_deliverable_missing: {reason}"],
+            metrics=decision.metrics,
+            gate_id=gate.number,
+            feature_id=feature_id,
+            predicate_version=decision.predicate_version,
+        )
+    next_gate = gate.number + 1
+    review = feature_dir / gate_review_filename(next_gate)
+    if not review.exists():
+        review.write_text(
+            f"# Gate {next_gate} review\n\n"
+            "<!-- specfuse:skeleton-stub agent-completable -->\n\n"
+            f"Draft gate {next_gate}'s review here before its first work unit "
+            "dispatches.\n\n"
+            f"Auto-closed by the driver (predicate={decision.predicate_version}): "
+            f"gate {gate.number} stayed on plan and gate {next_gate} was already "
+            "drafted.\n"
+        )
+    write_frontmatter_field(plan_next_wu.file, "status", "done")
+    write_frontmatter_field(plan_next_wu.file, "auto_close", "true")
+    write_frontmatter_field(plan_next_wu.file, "auto_close_reasons", "[]")
+    flush_events(events_path, [build_event(
+        "auto_close_decision", feature_id, {
+            "gate": gate.number,
+            "gate_type": "plan-next",
+            "auto": True,
+            "reasons": decision.reasons,
+            "predicate_version": decision.predicate_version,
+        },
+    )])
+    return True, decision
+
+
 def _latest_judged_payload(events_path: Path, wu_id: str) -> "dict | None":
     """Payload of the last `judged` event for *wu_id*, or None."""
     latest = None
@@ -16390,6 +16504,29 @@ def run(
                         # is called a second time, and (absent its idempotency
                         # guard) a duplicate auto_close_decision event +
                         # duplicate bookkeeping commit are produced (issue #23).
+                        wu.status = DONE
+                        done_ids.add(wu.wu_id)
+                        dispatch_order.append(wu.wu_id)
+                        continue
+                elif wu.type == "plan-next":
+                    # FEAT-LOOP-2026-0272/T05 — an adopted feature's plan-next
+                    # that has nothing to plan auto-closes; any other runs.
+                    _auto_closed, _ = maybe_auto_close_plan_next(
+                        feature_dir, feature_id, gate, gates,
+                        events_path, REPO_ROOT, wu,
+                        override_active=_override_active,
+                    )
+                    if _auto_closed:
+                        _review_path = feature_dir / gate_review_filename(
+                            gate.number + 1)
+                        commit_bookkeeping(
+                            [p for p in (_review_path, wu.file, events_path)
+                             if p.exists()],
+                            f"chore(loop): {wu.wu_id} auto-closed "
+                            f"(plan-next, predicate=v1)\n\nFeature: {feature_id}",
+                        )
+                        # Mirror disk -> memory so ready() filters this WU on
+                        # the next pass (see the intermediate branch, #23).
                         wu.status = DONE
                         done_ids.add(wu.wu_id)
                         dispatch_order.append(wu.wu_id)

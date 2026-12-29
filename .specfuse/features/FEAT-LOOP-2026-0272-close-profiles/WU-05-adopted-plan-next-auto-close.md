@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0272/T05
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 4.50
 effort: high
 produces_driver_helper:
@@ -10,6 +10,14 @@ produces_driver_helper:
 produces:
   - specfuse/loop/loop.py
   - tests/test_close_profile_plan_next.py
+model: sonnet
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T03:39:45.145114+00:00
+duration_seconds: 142.672
+cost_usd: 0.63609
+input_tokens: 44
+output_tokens: 15917
 ---
 
 # T05 — an adopted feature's `plan-next` auto-closes on plan when the next gate is already drafted
