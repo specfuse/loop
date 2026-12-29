@@ -123,8 +123,13 @@ def _wu01_md(candidate: dict) -> str:
     return f"{fm}\n\n# {title}\n\n{objective}\n\n{body_text}\n"
 
 
-def _close_wu(feature_id: str) -> str:
-    """The terminal `close` unit: retrospective, changelog and verdict in one (#3685)."""
+def _close_wu(feature_id: str, has_initiative: bool = False) -> str:
+    """The terminal `close` unit: retrospective, changelog and verdict in one (#3685).
+
+    With *has_initiative* the feature closes under the `light` profile
+    (FEAT-LOOP-2026-0272): criterion 1 asks for `## Measurements` and the
+    tagged `## Consumer-visible contract changes`, not per-clause records and
+    a `## Cost analysis`."""
     fm = (
         "---\n"
         f"id: {feature_id}/G1-CLOSE\n"
@@ -136,6 +141,20 @@ def _close_wu(feature_id: str) -> str:
         "auto_close_disabled: true\n"
         "---"
     )
+    if has_initiative:
+        criterion_1 = (
+            "1. `RETROSPECTIVE.md` has a `## Measurements` section: each oracle "
+            "re-run fresh, with its command and exit code. Its `## Consumer-visible "
+            "contract changes` section lists every change, each bullet ending "
+            "`— planned: \"<quote from the plan>\"` or `— unplanned`, or the "
+            "`n/a — no consumer-visible contract change` line.\n"
+        )
+    else:
+        criterion_1 = (
+            "1. `RETROSPECTIVE.md` records, per Definition-of-done clause, what was "
+            "proven and by which test, with a `## Cost analysis` section reconciling "
+            "each unit against `events.jsonl`.\n"
+        )
     body = (
         "\n# G1-CLOSE — terminal close\n\n"
         f"**Objective.** Close `{feature_id}`: record what gate 1 proved and the "
@@ -144,9 +163,7 @@ def _close_wu(feature_id: str) -> str:
         "Definition of done, the feature's `events.jsonl` and the commits on the "
         "feature branch. Obligations: `.specfuse/rules/close-discipline.md`.\n\n"
         "**Acceptance criteria.**\n\n"
-        "1. `RETROSPECTIVE.md` records, per Definition-of-done clause, what was "
-        "proven and by which test, with a `## Cost analysis` section reconciling "
-        "each unit against `events.jsonl`.\n"
+        f"{criterion_1}"
         "2. Each consumer-visible change is recorded with "
         "`python3 -m specfuse.loop.changelog_fragments add`, tracing to "
         f"`{feature_id}`.\n"
@@ -209,7 +226,7 @@ def adopt_feature(candidate: dict, root: Path) -> Path:
         _gate_md(1, candidate["title"], f"Gate 1 implementation complete: {candidate['title']}")
     )
     (folder / f"WU-01-{slug}.md").write_text(_wu01_md(candidate))
-    (folder / _CLOSE_FILE).write_text(_close_wu(fid))
+    (folder / _CLOSE_FILE).write_text(_close_wu(fid, bool(candidate.get("initiative"))))
 
     return folder
 

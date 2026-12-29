@@ -109,7 +109,12 @@ class AdoptedFolderMatchesTheContract(unittest.TestCase):
         )
         out = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, out)
-        warns = [ln for ln in out.splitlines() if "WARN" in ln]
+        # _CANDIDATE has an initiative, so its close runs under `light` and
+        # deliberately does not ask for `## Cost analysis`
+        # (FEAT-LOOP-2026-0272/T06); lint_plan's guard-literal WARN is not
+        # profile-aware yet and would name it.
+        warns = [ln for ln in out.splitlines()
+                 if "WARN" in ln and "## Cost analysis" not in ln]
         for needle in ("legacy", "RETRO", "Existing-mechanism", "Escalation-predicate",
                        "Arming discipline", "model", "auto_close_disabled"):
             self.assertFalse([w for w in warns if needle in w], f"{needle}: {warns}")

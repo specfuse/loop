@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0272/T06
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.50
 effort: medium
 produces:
@@ -14,6 +14,14 @@ produces:
   - .specfuse/skills/arm-gate/SKILL.md
   - specfuse/loop/adopt_feature.py
   - tests/test_close_profile_docs.py
+model: sonnet
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T03:42:08.884227+00:00
+duration_seconds: 105.91
+cost_usd: 0.415729
+input_tokens: 30
+output_tokens: 8766
 ---
 
 # T06 — the rule, the two skills and the adopted close scaffold say what the code now does

@@ -90,6 +90,57 @@ proportionality" states the same off-plan signal at the gate-dispatch level
 (whether a close runs at all); this section is the narrower case of a close
 that does run still skipping prose the gate didn't earn.
 
+## 1b. Close profiles: `full` and `light` (FEAT-LOOP-2026-0272)
+
+A close runs under one of two profiles. `full` is the ceremony §1–§5 describe.
+`light` drops one requirement and keeps the rest: `close-b` and
+`close-intermediate-b` (the lesson) are `full` only, so a `light` close may
+leave `LEARNINGS.md`, `LEARNINGS-pending.md` and the narrative retrospective
+empty. Everything else still binds under `light`: the fresh oracle re-runs, the
+`verdict:`, `## Measurements`, the §3 section, the changelog entry, `FOLLOW-UPS.md`
+on `not_met` and the judge.
+
+**The key and the default.** PLAN.md frontmatter `close_profile: full | light`
+declares it; any other value is a lint ERROR and is read as `full`. Without the
+key, a PLAN with a non-empty `initiative:` (an adopted feature) defaults to
+`light`, and every other PLAN defaults to `full`. An explicit value wins in both
+directions. `python3 -m specfuse.loop.close_profile <feature-dir> [--gate N]`
+prints the effective profile and why.
+
+**When `light` is held to `full`.** The profile is computed at use, never stored.
+A declared `light` becomes `full` for a gate when `loop.reflection_required`
+reports the gate off plan (the signal §1a reads: a blocked WU, a `replan` event,
+a cost overrun), when PLAN.md is unreadable, or when the gate cannot be
+identified. A gate that goes off plan between the dispatch skeleton and the
+closing guard is held to `full` by the guard.
+
+**Minimum `RETROSPECTIVE.md` under `light`.** The `verdict:`, `## Measurements`
+(§1) and `## Consumer-visible contract changes` (§3). The dispatch skeleton
+pre-creates both headings and the prompt names the two optional artifacts.
+
+**Planned versus shipped (`close-p`).** Under `light` only, every bullet of the
+§3 section ends `— planned: "<quote>"`, where the quote occurs in PLAN.md,
+GATE-NN.md or a non-closing unit file, or `— unplanned`; the `n/a` line passes.
+A missing section, an untagged bullet or a quote the plan does not contain
+fails the close as a closing-deliverable refusal. An `unplanned` bullet does not
+fail it: after the closing guards pass and before the judge, the driver halts the
+terminal close as `blocked_human` and names the changes; no attempt is charged.
+An operator releases it by listing the changes in the close unit's
+`contract_changes_acknowledged` frontmatter and resuming. The close never writes
+that key. The check reads the tags the close wrote; it does not diff the code.
+
+**`plan-next`.** For an adopted feature under `light`, a `plan-next` whose next
+gate already lists a non-close unit auto-closes on the auto-close predicate; any
+other `plan-next` dispatches as before.
+
+**Why.** On adopted features (#3936) the lesson and the per-clause retrospective
+were written on gates that stayed on plan and carried no information a reader
+used, while the contract-change list and the measurements were what the judge and
+the operator read. `light` stops paying for the first and keeps the second; the
+off-plan fallback keeps the full ceremony for the gates that earn it. The
+registry in `specfuse/loop/closing_requirements.py` stays the one list: each
+requirement's `profiles` field says which profile it binds under.
+
 ## 2. The verdict is binary; unfinished work is tracked, not hedged
 
 The verdict a close records is `met` or `not_met` — there is no partial
@@ -136,6 +187,8 @@ fabricate an empty enumeration; the n/a line is the reviewed claim).
 
 A close carrying this obligation is always load-bearing
 (`auto_close_disabled: true`).
+
+Under the `light` profile each bullet also carries a planned-versus-shipped tag; see §1b.
 
 **Also append it to `CHANGELOG.md`'s `Unreleased` section (FEAT-2026-0064).**
 When this section is a real enumeration — not the `n/a` line — run one
