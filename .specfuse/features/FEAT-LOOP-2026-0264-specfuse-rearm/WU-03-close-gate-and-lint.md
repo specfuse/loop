@@ -53,11 +53,10 @@ the gate change and still writes nothing.
    elsewhere in the feature exits 1, prints the error and omits the resume command.
 
 **Do not touch.** `specfuse.loop.loop` (the driver's fold is out of scope, decision 8),
-`specfuse/loop/lint_plan.py`, both skill copies and `docs/` (T05). In the T01/T02 test modules
-(`tests/test_rearm_oracle.py`, `tests/test_rearm_refusals.py`) change only the fixtures, so that each
-fixture feature lints clean (every unit's five body sections, one terminal `close` unit, a
-`feature_oracle` on the gate); leave every assertion as it is (operator decision at re-arm: option 1,
-the lint keeps running by default).
+`specfuse/loop/lint_plan.py`, both skill copies and `docs/` (T05). The T01/T02 test modules are
+open to this unit except their assertions: change only their fixtures, so that each fixture feature
+lints clean (every unit's five body sections, one terminal `close` unit, a `feature_oracle` on the
+gate) (operator decision at re-arm: option 1, the lint keeps running by default).
 
 **Verification.** The narrow tier for `implementation`, plus `python3 -m unittest tests.test_rearm_close_gate
 tests.test_rearm_refusals tests.test_rearm_oracle tests.test_rearm_clears_close_verdict -b`.
