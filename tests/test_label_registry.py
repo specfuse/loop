@@ -8,7 +8,7 @@ import re
 import unittest
 
 from specfuse.loop import bug_lane, closing_requirements, escalation, gh_features, notify_sla, triage
-from specfuse.monitor import autofix_state, issues
+from specfuse.monitor import autofix_state, issues, sensitivity
 from specfuse.loop.labels import LABEL_REGISTRY
 
 _COLOUR_RE = re.compile(r"^[0-9a-f]{6}$")
@@ -43,13 +43,16 @@ class TestLabelRegistry(unittest.TestCase):
         # The twenty-eighth is FEAT-LOOP-2026-0260's rollup label: the one
         # summary issue per component that holds findings past the issue cap.
         #
+        # The twenty-ninth is FEAT-LOOP-2026-0269's `security` label: a finding
+        # from a `sensitivity: security` check, read by the bug lane's refusal.
+        #
         # A bare count is a weak invariant — it fails on every legitimate addition
         # and catches nothing a coverage assertion does not. The real guard is
         # tests/test_label_registry_covers_consumers.py, which discovers every
         # label constant in the package and asserts each is declared here.
         # The method name carried a literal number until #3377 and had already
         # drifted from the assertion twice; it no longer names one.
-        self.assertEqual(len(LABEL_REGISTRY), 28)
+        self.assertEqual(len(LABEL_REGISTRY), 29)
 
     def test_entries_expose_nonempty_string_fields(self):
         for entry in LABEL_REGISTRY:
@@ -71,6 +74,7 @@ class TestLabelRegistry(unittest.TestCase):
             | {gh_features.FEATURE_LABEL}
             | {issues.FINDING_LABEL, issues.REDIAGNOSE_LABEL, issues.ROLLUP_LABEL}
             | {autofix_state.AUTOFIX_FAILED_LABEL}
+            | {sensitivity.SECURITY_LABEL}
             | {
                 triage.BUG_LABEL,
                 triage.FEATURE_LABEL,

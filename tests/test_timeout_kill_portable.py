@@ -44,9 +44,12 @@ class TestWin32TimeoutKill(unittest.TestCase):
         cfg = {"code": [{"name": "hang", "command": "sleep 999"}]}
         fake_proc = mock.Mock()
         fake_proc.pid = 4321
-        fake_proc.communicate.side_effect = [
+        # The gate's output is read on a thread (#3815): an empty stream,
+        # then a wait that times out and a wait after the kill.
+        fake_proc.stdout = iter(())
+        fake_proc.wait.side_effect = [
             subprocess.TimeoutExpired(cmd="sleep 999", timeout=900),
-            ("", None),
+            -9,
         ]
 
         with tempfile.TemporaryDirectory() as d:
@@ -86,9 +89,12 @@ class TestPosixTimeoutKillUnchanged(unittest.TestCase):
         cfg = {"code": [{"name": "hang", "command": "sleep 999"}]}
         fake_proc = mock.Mock()
         fake_proc.pid = 1234
-        fake_proc.communicate.side_effect = [
+        # The gate's output is read on a thread (#3815): an empty stream,
+        # then a wait that times out and a wait after the kill.
+        fake_proc.stdout = iter(())
+        fake_proc.wait.side_effect = [
             subprocess.TimeoutExpired(cmd="sleep 999", timeout=900),
-            ("", None),
+            -9,
         ]
 
         with tempfile.TemporaryDirectory() as d:

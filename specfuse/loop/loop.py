@@ -2764,6 +2764,15 @@ _LOG_NOISE_RE = re.compile(
     r"^\[(?:[\w.-]+\]\s+(?:TRACE|DEBUG|INFO|WARN|WARNING)\b|(?:TRACE|DEBUG|INFO|WARNING)\])",
 )
 
+#: A test file the runner could not load or compile (#3866). Its first
+#: occurrence is the cause; exceptions after it (a listener failing to clean
+#: up, a runner crashing on teardown) are fallout, so it wins over them.
+_LOAD_FAILURE_RE = re.compile(
+    r"\bFailed to (?:load|decode|compile)\b|\bCompilation failed\b"
+    r"|^\S+:\d+:\d+: Error: |\b(?:ModuleNotFoundError|ImportError|SyntaxError)\b"
+    r"|\berror CS\d{4}\b",
+)
+
 #: A line that names a failure, preferred over the first non-noise line.
 _FAILURE_KEYWORD_RE = re.compile(
     r"^\[ERROR\]|\bFAIL(?:ED|URE)?\b|\bERROR\b|\bException\b|^Traceback\b"
@@ -2792,7 +2801,11 @@ _FAILING_TEST_PYTEST_RE = re.compile(r"^FAILED (\S+)")
 _FAILING_TEST_SUREFIRE_RE = re.compile(r"^\[ERROR\]\s+([\w.$]+\.\w+)(?::\d+)?")
 _FAILING_TEST_JEST_SYMBOL_RE = re.compile(r"^\s*[✕×] (.+)$")
 _FAILING_TEST_JEST_FAIL_RE = re.compile(r"^FAIL (\S+)")
-_FAILING_TEST_DOTNET_RE = re.compile(r"^\s*Failed (\S+)")
+# `dotnet test` names a failed test fully qualified (`Failed Ns.Class.Test
+# [10 ms]`). The dot is required: without it any prose line opening with
+# "Failed" (`Failed to load "x.png": …`) yielded a failing test named `to`
+# (#3866).
+_FAILING_TEST_DOTNET_RE = re.compile(r"^\s*Failed ([^\s.]+\.\S+)")
 _FAILING_TEST_DART_RE = re.compile(r"^(.+) \[E\]$")
 _FAILING_TEST_BATS_RE = re.compile(r"^not ok \d+ (.+)$")
 
@@ -3025,6 +3038,9 @@ def parse_gate_failure_signature(stdout: str) -> tuple[str, str]:
         if sm:
             sig = sm.group(1)
             return failure_class, sig if sig else "unknown"
+    load_failure = _first_load_failure(after_lines, stdout)
+    if load_failure:
+        return failure_class, _truncate_signature(load_failure)
     candidates: list[str] = []
     for line in after_lines:
         stripped = line.strip()
@@ -3056,6 +3072,33 @@ def parse_gate_failure_signature(stdout: str) -> tuple[str, str]:
     if candidates:
         return failure_class, _truncate_signature(candidates[0])
     return failure_class, NO_SIGNATURE
+
+
+def _first_load_failure(report_lines: "list[str]", stdout: str) -> "str | None":
+    """The first load or compile failure (`_LOAD_FAILURE_RE`) in the full
+    log a gate report names, else in the report's own lines, or None (#3866).
+
+    The full log comes first: the report keeps only the output's tail, and
+    the load failure is usually ahead of it, followed by the teardown
+    fallout the tail does keep.
+    """
+    sources: list[list[str]] = []
+    log_match = _FULL_OUTPUT_PATH_RE.search(stdout)
+    if log_match:
+        try:
+            sources.append(Path(log_match.group(1)).read_text(
+                encoding="utf-8", errors="replace").splitlines())
+        except OSError:
+            pass
+    sources.append(report_lines)
+    for lines in sources:
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("$ "):
+                continue
+            if _LOAD_FAILURE_RE.search(stripped):
+                return stripped
+    return None
 
 
 def _truncate_signature(line: str, limit: int = 100) -> str:
@@ -8056,6 +8099,30 @@ def _gate_shell_command(gate: dict, feature_dir: Path) -> str:
     return normalize_interpreter(command)
 
 
+#: How long a timed-out gate's output thread may take to drain after the
+#: process group is killed.
+_GATE_PUMP_DRAIN_SECONDS = 5.0
+#: A gate silent this long before its timeout reads as hung, not slow
+#: (#3815): five minutes, or half the gate's timeout when that is shorter.
+_GATE_HANG_SILENCE_SECONDS = 300
+
+
+def _gate_timeout_line(timeout: int, silent_for: float) -> str:
+    """The GATE TIMEOUT line, reading *silent_for* — how long the gate had
+    printed nothing before the kill — as a likely hang or a likely slow run
+    (#3815)."""
+    head = f"GATE TIMEOUT: exceeded {timeout}s and was killed (process group)"
+    silent = round(silent_for)
+    if silent_for >= min(_GATE_HANG_SILENCE_SECONDS, timeout / 2):
+        return (f"{head} — no output for the last {silent}s, likely a hang "
+                f"(a test reading stdin, an infinite loop, or a wedged "
+                f"subprocess) in what the last lines above show running.")
+    return (f"{head} — still producing output {silent}s before the kill, so "
+            f"likely slower than its limit rather than hung: raise this "
+            f"gate's `timeout_seconds` in .specfuse/verification.yml, or "
+            f"find what made it slower.")
+
+
 def _run_gate(
     gate: dict, feature_dir: Path,
     _capture_returncodes: "dict | None" = None,
@@ -8118,8 +8185,29 @@ def _run_gate(
         env=gate_child_env(child_env_without_pin_marker()),  # TMPDIR: #3789
         **popen_kwargs, **spawn_kwargs,
     )
+    # Output is read on a thread that stamps each line, so a timeout can say
+    # how long the gate had been silent: a hang and a run slower than its
+    # limit read alike in the tail, and only the silence tells them apart
+    # (#3815). The join is bounded by the same deadline as the wait: a
+    # grandchild that keeps the pipe open past the shell's exit times out
+    # here exactly as it used to inside `communicate`.
+    chunks: list[str] = []
+    last_output = [gate_started]
+
+    def _pump() -> None:
+        for line in proc.stdout:
+            chunks.append(line)
+            last_output[0] = time.monotonic()
+
+    pump = threading.Thread(target=_pump, daemon=True)
+    pump.start()
+    timeout = _gate_timeout(gate)
     try:
-        out, _ = proc.communicate(timeout=_gate_timeout(gate))
+        proc.wait(timeout=timeout)
+        pump.join(max(0.0, gate_started + timeout - time.monotonic()))
+        if pump.is_alive():
+            raise subprocess.TimeoutExpired(command, timeout)
+        out = "".join(chunks)
         ok = proc.returncode == 0
         if _capture_returncodes is not None:
             _capture_returncodes[gate["name"]] = proc.returncode
@@ -8144,13 +8232,13 @@ def _run_gate(
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 proc.kill()
-        out, _ = proc.communicate()
+        silent_for = time.monotonic() - last_output[0]
+        pump.join(_GATE_PUMP_DRAIN_SECONDS)
+        proc.wait()
+        out = "".join(chunks)
         ok = False
         tail = select_gate_report_lines(out, window=10) + [
-            f"GATE TIMEOUT: exceeded {_gate_timeout(gate)}s and was killed "
-            f"(process group) — a hang (test reading stdin, infinite loop, "
-            f"or a wedged subprocess)."
-        ]
+            _gate_timeout_line(timeout, silent_for)]
     gate_duration = round(time.monotonic() - gate_started, 3)
     _progress.gate_finished(gate["name"], ok, gate_duration)
     log_path = persist_gate_output(feature_dir, gate["name"], out)
@@ -10936,10 +11024,35 @@ def build_attempt_gate_events(wu: "WorkUnit", attempt: int) -> list[dict]:
     return events
 
 
+def refresh_unit_text(wu: WorkUnit) -> None:
+    """Re-read *wu*'s text from its file just before a dispatch (#3838).
+
+    `run()` loads every unit once, when the run starts. A unit edited and
+    committed while the run was still on an earlier unit (a PM re-planning
+    it after a human answered differently) was then dispatched with its old
+    body, and nothing said so. The text fields come from disk again here:
+    the body, the title, `produces:` and `runs_tests:`. Status, attempts and
+    every other field the driver tracks stay as they are. Re-reading the
+    body also drops the sections a previous attempt appended to it.
+    """
+    if not wu.file.is_file():
+        return
+    ref = {"id": wu.wu_id, "file": wu.file.name, "depends_on": wu.depends_on}
+    fresh = load_wu(wu.file.parent, ref)
+    if not wu.body.startswith(fresh.body):
+        print(f"   unit text changed on disk since the run started — "
+              f"dispatching {wu.file.name} as it is now")
+    wu.body = fresh.body
+    wu.title = fresh.title
+    wu.produces = fresh.produces
+    wu.runs_tests = fresh.runs_tests
+
+
 def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     """Do everything that precedes a unit's session, in the working directory.
 
-    Runs the declared `prep`/`oracles`, appends the oracle capture to
+    Re-reads the unit's text from disk (`refresh_unit_text`, #3838), runs
+    the declared `prep`/`oracles`, appends the oracle capture to
     `wu.body`, pre-creates the dispatch skeleton and appends the
     re-verification worklist. Returns `run_pre_dispatch`'s outcome dict; when
     it is halted, nothing after `prep` ran. The serial path and the batch
@@ -10949,6 +11062,7 @@ def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     from specfuse.loop.prerun import run_pre_dispatch
     from specfuse.loop.prerun_capture import format_oracle_capture
 
+    refresh_unit_text(wu)
     prerun_outcome = run_pre_dispatch(wu, feature_dir, cfg)
     if prerun_outcome["halted"]:
         return prerun_outcome
@@ -13416,11 +13530,28 @@ def run_judge_session(
     # take their pinned branch and lowered a correct `met` to `not_met` on
     # evidence that was an artifact of its environment. See
     # `child_env_without_pin_marker`.
-    proc = subprocess.run(
-        build_judge_cmd(), input=prompt, capture_output=True, text=True,
-        check=False, timeout=timeout, env=child_env_without_pin_marker(),
+    #
+    # The session runs in its own process group (#3851). A judge reproduces
+    # measurements by running the project's commands; `subprocess.run`'s
+    # timeout killed `claude` alone, and a full suite the judge had started
+    # kept the project's test pool and CPU busy after the session was gone.
+    # On timeout the whole group is killed before `TimeoutExpired` reaches
+    # `judge_close`, which still owns what a timeout means.
+    spawn = ({"creationflags": getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+             if sys.platform == "win32" else {"start_new_session": True})
+    proc = subprocess.Popen(  # nosec B603 - argv from build_judge_cmd
+        build_judge_cmd(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, env=child_env_without_pin_marker(),
+        **spawn,
     )
-    return parse_claude_json_output(proc.stdout or "")
+    try:
+        stdout, _ = proc.communicate(input=prompt, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_session_tree(proc)
+        proc.communicate()
+        raise
+    return parse_claude_json_output(stdout or "")
 
 
 def _feature_integration_merge_base(
