@@ -1,12 +1,21 @@
 ---
 id: FEAT-LOOP-2026-0264/T04
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.50
 produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_unsandboxed.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T02:29:17.971260+00:00
+duration_seconds: 104.764
+cost_usd: 0.376973
+input_tokens: 28
+output_tokens: 10291
 ---
 
 # T04 — `--unsandboxed --rationale`, multi-line reasons, `answer_ref` and `failure_evidence`

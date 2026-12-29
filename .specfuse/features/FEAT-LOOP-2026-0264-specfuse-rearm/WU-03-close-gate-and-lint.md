@@ -8,7 +8,6 @@ produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_close_gate.py
   - tests/test_rearm_oracle.py
-  - tests/test_rearm_refusals.py
 duration_seconds: 120.367
 cost_usd: 0.444525
 input_tokens: 36
@@ -33,6 +32,9 @@ effort: medium
 gate_set: code
 driver_version: 0.38.0
 started_at: 2026-12-29T02:27:17.022209+00:00
+produces_dropped:
+  - path: tests/test_rearm_refusals.py
+    reason: "its refusal cases exit before the lint step, so its fixtures needed no lint-clean change. All of its tests pass unchanged against the new rearm.py (`python3 -m unittest tests.test_rearm_close_gate tests.test_rearm_refusals tests.test_rearm_oracle tests.test_rearm_clears_close_verdict -b` gives 28 tests, OK)."
 ---
 
 # T03 — a re-armed close loses its verdict, the gate reopens, the feature is linted

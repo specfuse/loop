@@ -3,3 +3,4 @@
 - **FEAT-LOOP-2026-0264/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0264/T03**: Added verdict removal, gate reopen, lint-after-rearm and `--dry-run` output to `specfuse/loop/rearm.py`, plus new `tests/test_rearm_close_gate.py` (7 pass). The feature lint now rejects the fixtures in the frozen T01/T02 test modules, so the feature oracle fails.
 - **FEAT-LOOP-2026-0264/T03**: attempt 2 outcome=passed
+- **FEAT-LOOP-2026-0264/T04**: rearm.py gains --unsandboxed/--rationale, multi-line reasons as |-/|+ blocks, --answer-ref validation, and failure_evidence copied from a could_not_run last attempt; tests/test_rearm_unsandboxed.py added.

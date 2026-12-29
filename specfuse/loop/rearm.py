@@ -4,7 +4,9 @@
 #
 """Re-arm a blocked work unit in one frontmatter write (FEAT-LOOP-2026-0264).
 
-  python3 -m specfuse.loop.rearm <WU-ID> --reason "<one line>" [--feature <ID>]
+  python3 -m specfuse.loop.rearm <WU-ID> --reason "<text>" [--feature <ID>]
+      [--answer-ref INIT-YYYY-NNNN#(needs_human|standing)/<slug>]
+  python3 -m specfuse.loop.rearm <WU-ID> --unsandboxed --rationale "<text>"
 
 Flips a `blocked_human` unit to `pending`, zeroes `attempts`, bumps
 `re_arm_count`, appends a `re_arm_history` entry (the shape
@@ -59,16 +61,60 @@ def _top_level(block: list[str], key: str) -> Optional[int]:
     return None
 
 
+def _render_text(key: str, text: str, indent: int) -> list[str]:
+    """Lines for `key: text` at *indent* spaces. Single-line text keeps
+    `_render_frontmatter_scalar`; text spanning lines becomes a `|-` block
+    (`|+` when it ends in a newline) `_miniyaml` reads back byte-equal."""
+    pad = " " * indent
+    if "\n" not in text:
+        return [f"{pad}{key}: {loop._render_frontmatter_scalar(text)}"]
+    keep = text.endswith("\n")
+    body = text[:-1] if keep else text
+    out = [f"{pad}{key}: |{'+' if keep else '-'}"]
+    out += [f"{pad}  {ln}" if ln else "" for ln in body.split("\n")]
+    return out
+
+
+def _unwritable(text: str) -> Optional[str]:
+    """Why *text* cannot be written faithfully, or None."""
+    if "\r" in text:
+        return "contains a carriage return"
+    first = text.split("\n", 1)[0]
+    if "\n" in text and (first == "" or first[0] in " \t"):
+        return "starts with a blank or indented line"
+    return None
+
+
 def _set_scalar(block: list[str], key: str, value) -> None:
-    rendered = f"{key}: {loop._render_frontmatter_scalar(value)}"
     idx = _top_level(block, key)
-    if idx is None:
-        block.append(rendered)
+    if isinstance(value, str) and "\n" in value:
+        rendered = _render_text(key, value, 0)
     else:
-        block[idx] = rendered
+        rendered = [f"{key}: {loop._render_frontmatter_scalar(value)}"]
+    if idx is None:
+        block.extend(rendered)
+        return
+    end = idx + 1
+    while end < len(block) and (block[end].strip() == ""
+                                or block[end][0] in " \t"):
+        end += 1
+    block[idx:end] = rendered
 
 
-def _history_entry(fm: dict, reason: str, now: str) -> list[str]:
+def _evidence_lines(event: Optional[dict]) -> list[str]:
+    """`failure_evidence:` lines (4-space key) when *event* is a
+    `could_not_run` outcome, else []."""
+    if not event or event.get("outcome") != "could_not_run":
+        return []
+    out = ["    failure_evidence:"]
+    for key in ("gate", "command", "output"):
+        out += _render_text(key, str(event.get(key) or ""), 6)
+    return out
+
+
+def _history_entry(fm: dict, reason: str, now: str,
+                   answer_ref: Optional[str] = None,
+                   evidence: Optional[dict] = None) -> list[str]:
     def num(key):
         try:
             return float(fm.get(key) or 0.0)
@@ -76,15 +122,19 @@ def _history_entry(fm: dict, reason: str, now: str) -> list[str]:
             return 0.0
 
     q = loop._render_frontmatter_scalar
-    return [
+    out = [
         "  -",
         f"    timestamp: {now}",
         f"    prior_status: {q(str(fm.get('status', '')))}",
         f"    prior_attempts: {loop._int_or_zero(fm.get('attempts'))}",
         f"    prior_cost_usd: {num('cost_usd')}",
         f"    prior_duration_seconds: {num('duration_seconds')}",
-        f"    reason: {q(reason)}",
+        *_render_text("reason", reason, 4),
     ]
+    if answer_ref:
+        out.append(f"    answer_ref: {q(answer_ref)}")
+    out += _evidence_lines(evidence)
+    return out
 
 
 REARMABLE = ("blocked_human for every non-human type; done for "
@@ -134,7 +184,9 @@ def _gate_reopen(gate) -> Optional[Path]:
 
 
 def _plan(path: Path, reason: str, now: Optional[str], reproduced: bool,
-          override: bool):
+          override: bool, unsandboxed: bool = False,
+          answer_ref: Optional[str] = None, feature_dir: Optional[Path] = None,
+          wu_id: Optional[str] = None):
     """(new_text, change_lines) for re-arming *path*; writes nothing."""
     fm, _body = loop.read_frontmatter(path)
     lines = path.read_text().splitlines()
@@ -142,13 +194,26 @@ def _plan(path: Path, reason: str, now: Optional[str], reproduced: bool,
     while j < len(lines) and not loop.FM.match(lines[j]):
         j += 1
     block = lines[1:j]
-    now = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
-    entry = _history_entry(fm, reason, now)
+    stamp = datetime.now(timezone.utc)
+    now = now or stamp.isoformat(timespec="seconds")
+    evidence = None
+    if feature_dir is not None and wu_id:
+        from . import answer_refs
+        try:
+            when = datetime.fromisoformat(now)
+        except ValueError:
+            when = stamp
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        evidence = answer_refs._last_attempt_before(feature_dir, wu_id, when)
+    entry = _history_entry(fm, reason, now, answer_ref, evidence)
     changes: list[str] = []
 
     def put(key, value):
         _set_scalar(block, key, value)
-        changes.append(f"set {key}: {loop._render_frontmatter_scalar(value)}")
+        shown = ("|" if isinstance(value, str) and "\n" in value
+                 else loop._render_frontmatter_scalar(value))
+        changes.append(f"set {key}: {shown}")
 
     put("status", "pending")
     put("attempts", 0)
@@ -158,6 +223,9 @@ def _plan(path: Path, reason: str, now: Optional[str], reproduced: bool,
             str(fm.get("escalation_failure_signature") or ""))
     if override:
         put("re_arm_override", "true")
+    if unsandboxed:
+        put("unsandboxed", "true")
+        put("unsandboxed_rationale", reason)
     if (str(fm.get("type") or "") in _CLOSE_TYPES
             and _top_level(block, "verdict") is not None):
         del block[_top_level(block, "verdict")]
@@ -187,9 +255,13 @@ def _plan(path: Path, reason: str, now: Optional[str], reproduced: bool,
 
 
 def rearm(path: Path, reason: str, now: Optional[str] = None,
-          reproduced: bool = False, override: bool = False) -> None:
+          reproduced: bool = False, override: bool = False,
+          unsandboxed: bool = False, answer_ref: Optional[str] = None,
+          feature_dir: Optional[Path] = None,
+          wu_id: Optional[str] = None) -> None:
     """Re-arm the unit file *path* with a single write."""
-    text, _changes = _plan(path, reason, now, reproduced, override)
+    text, _changes = _plan(path, reason, now, reproduced, override,
+                           unsandboxed, answer_ref, feature_dir, wu_id)
     path.write_text(text)
 
 
@@ -198,8 +270,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         prog="python3 -m specfuse.loop.rearm",
         description="Re-arm a blocked work unit in one frontmatter write.")
     ap.add_argument("wu_id", help="work-unit id, e.g. FEAT-2026-0039/T02 or T02")
-    ap.add_argument("--reason", required=True,
-                    help="one-line re-arm rationale")
+    ap.add_argument("--reason", default=None,
+                    help="re-arm rationale (may span lines); required "
+                         "unless --unsandboxed")
+    ap.add_argument("--unsandboxed", action="store_true",
+                    help="re-arm with unsandboxed: true; needs --rationale "
+                         "and refuses --reason")
+    ap.add_argument("--rationale", default=None,
+                    help="sandbox-escape rationale, stored as "
+                         "unsandboxed_rationale and the history reason")
+    ap.add_argument("--answer-ref", default=None, dest="answer_ref",
+                    help="orchestrator reference INIT-YYYY-NNNN#"
+                         "(needs_human|standing)/<slug>")
     ap.add_argument("--feature", default=None,
                     help="feature id or folder when WU_ID is a bare T-number")
     flags = ap.add_mutually_exclusive_group()
@@ -213,18 +295,47 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="print the planned changes and write nothing")
     args = ap.parse_args(argv)
 
+    if args.unsandboxed:
+        if args.reason is not None:
+            ap.error("--unsandboxed takes --rationale, not --reason")
+        if args.rationale is None:
+            ap.error("--unsandboxed requires --rationale")
+        text = args.rationale
+    else:
+        if args.rationale is not None:
+            ap.error("--rationale applies only with --unsandboxed")
+        if args.reason is None:
+            ap.error("--reason is required")
+        text = args.reason
+    flag = "--rationale" if args.unsandboxed else "--reason"
+    if args.answer_ref is not None:
+        from . import answer_refs
+        if not answer_refs.ANSWER_REF_RE.match(args.answer_ref):
+            print(f"ERROR: refused: --answer-ref {args.answer_ref!r} does not "
+                  f"match INIT-YYYY-NNNN#(needs_human|standing)/<slug>",
+                  file=sys.stderr)
+            return 2
+    bad = _unwritable(text.strip())
+    if bad:
+        print(f"ERROR: refused: {flag} {bad}; it cannot be written "
+              f"faithfully", file=sys.stderr)
+        return 2
+
     feature_dir, ref, gate = _resolve(args.wu_id, args.feature)
     path = feature_dir / ref["file"]
     fm0, _ = loop.read_frontmatter(path)
-    why = refusal(fm0, args.wu_id, args.reason, args.reproduced,
-                  args.override)
+    why = refusal(fm0, args.wu_id, text, args.reproduced, args.override)
     if why:
+        if args.unsandboxed:
+            why = why.replace("--reason must", "--rationale must")
         print(f"ERROR: {why}", file=sys.stderr)
         return 2
-    reason = args.reason.strip()
+    reason = text.strip()
+    extra = dict(unsandboxed=args.unsandboxed, answer_ref=args.answer_ref,
+                 feature_dir=feature_dir, wu_id=ref["id"])
     if args.dry_run:
         _text, changes = _plan(path, reason, None, args.reproduced,
-                               args.override)
+                               args.override, **extra)
         print(f"dry run: would re-arm {args.wu_id}; nothing written")
         print("\n".join(changes))
         gate_file = _gate_reopen(gate)
@@ -232,7 +343,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"set gate {gate_file.name} status: open "
                   f"(was awaiting_review)")
         return 0
-    rearm(path, reason, reproduced=args.reproduced, override=args.override)
+    rearm(path, reason, reproduced=args.reproduced, override=args.override,
+          **extra)
     gate_file = _gate_reopen(gate)
     if gate_file is not None:
         loop.write_frontmatter_field(gate_file, "status", "open")
