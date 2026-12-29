@@ -8,10 +8,10 @@ produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_refusals.py
   - tests/test_rearm_oracle.py
-duration_seconds: 55.754
-cost_usd: 0.257352
-input_tokens: 14
-output_tokens: 7609
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_history:
   -
     timestamp: 2026-12-29T00:09:43+00:00
@@ -21,6 +21,12 @@ re_arm_history:
     prior_duration_seconds: 55.754
     reason: "done really means closed. If extra work is required, it should become a new WU"
 re_arm_count: 1
+cumulative_cost_usd: 0.257352
+cumulative_duration_seconds: 55.754
+cumulative_input_tokens: 14
+cumulative_output_tokens: 7609
+cumulative_attempts: 1
+folded_through_re_arm: 1
 ---
 
 # T02 — refusals, spinning attestation and `--dry-run`
