@@ -6669,12 +6669,12 @@ your context through .claude/CLAUDE.md; read a further file under .specfuse/rule
 only when your unit body names it. Do NOT run any git command — the driver owns all commits \
 and bookkeeping. Edit files only. Verification is tiered: before you report, run \
 only the per-attempt (narrow) tier yourself — your unit type's gate set in \
-.specfuse/verification.yml minus every gate declaring `tier: broad`, with the \
+.specfuse/verification.yml minus every gate declaring `tier: broad` or `tier: close`, with the \
 `tests` gate run through its `narrow_command`. Its test selection is `produces:` \
 ∪ `runs_tests:` ∪ the gate's `changed_path_map` ∪ `always`: run \
-`specfuse run --show-narrow <WU-ID>` and execute what it prints. Do NOT run the full test suite, coverage, or any `tier: broad` \
-gate: the driver re-runs the narrow tier as this attempt's exit oracle and runs \
-the full set once per gate. Only when the `tests` gate declares no \
+`specfuse run --show-narrow <WU-ID>` and execute what it prints. Do NOT run the full test suite, coverage, or any `tier: broad` or `tier: close` \
+gate: the driver re-runs the narrow tier as this attempt's exit oracle, runs \
+the full set once per gate and runs the close suite once before a terminal close. Only when the `tests` gate declares no \
 `narrow_command`, or the selection falls back to the full command (it prints \
 that command with a NOTE), run the full `tests` \
 command — exactly once, at the end. End your turn with the RESULT block defined in \
@@ -8258,6 +8258,11 @@ def order_gate_set(gate_set: list, verification_cfg: "dict | None" = None) -> li
                 f"got {limit!r}"
             )
     for gate in gate_set:
+        if "tier" in gate and gate["tier"] not in GATE_TIERS:
+            raise ValueError(
+                f"gate {gate['name']!r} declares `tier: {gate['tier']!r}` but "
+                f"it must be one of {', '.join(GATE_TIERS)}"
+            )
         if "timeout_seconds" in gate:
             ceiling = gate["timeout_seconds"]
             if type(ceiling) is not int or ceiling < 1:

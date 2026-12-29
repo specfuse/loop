@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0266/T05
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 2.50
 effort: medium
 produces_driver_helper:
@@ -18,6 +18,13 @@ runs_tests:
   - tests/test_loop_caveman_preamble.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T13:39:51.614596+00:00
+attempts: 1
+duration_seconds: 81.287
+cost_usd: 0.207558
+input_tokens: 22
+output_tokens: 4351
 ---
 
 # T05 — an unknown tier is a configuration error, and the session is told not to run `tier: close`
