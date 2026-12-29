@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0266/T01
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 5.00
 effort: high
 produces_driver_helper:
@@ -24,6 +24,13 @@ runs_tests:
   - tests/test_judge_path_registry.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T13:17:36.163650+00:00
+attempts: 1
+duration_seconds: 337.517
+cost_usd: 0.792029
+input_tokens: 58
+output_tokens: 20521
 ---
 
 # T01 — walking skeleton: a `tier: close` gate runs once, before the terminal close
