@@ -7164,6 +7164,107 @@ def format_close_profile_section(wu: WorkUnit, feature_dir: Path) -> str:
     )
 
 
+def _latest_gate_run_event(
+    events_path: Path, result_type: str, reuse_type: str, gate_number: int,
+    tree: str, gate_set: str,
+) -> "str | None":
+    """`result_type` or `reuse_type`, whichever the latest event in this
+    feature's log for the same gate, tree and gate set is, else None
+    (FEAT-LOOP-2026-0266/T04). Tells a run the driver did this session from
+    one it skipped because an earlier green record already covered the tree."""
+    try:
+        lines = events_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            evt = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(evt, dict):
+            continue
+        if evt.get("event_type") not in (result_type, reuse_type):
+            continue
+        payload = evt.get("payload")
+        if (isinstance(payload, dict)
+                and payload.get("gate") == gate_number
+                and payload.get("tree") == tree
+                and payload.get("gate_set") == gate_set):
+            return evt["event_type"]
+    return None
+
+
+def _verification_record_lines(
+    feature_dir: Path, gate_number: int, cfg: "dict | None",
+) -> "list[str]":
+    """One line for the broad run and one for the close suite of gate
+    *gate_number*, read from the gate file's records against the tree and
+    gate set that would run now (FEAT-LOOP-2026-0266/T04)."""
+    gate_file = Path(feature_dir) / f"GATE-{gate_number:02d}.md"
+    events_path = Path(feature_dir) / "events.jsonl"
+    code = (cfg or {}).get("code") or []
+    tree = _reuse_tree_key()
+    rows = (
+        ("Broad run", "broad", read_gate_broad_run,
+         "broad_run_result", "broad_run_reused"),
+        ("Close suite", "close", read_gate_close_suite,
+         "close_suite_result", "close_suite_reused"),
+    )
+    lines = []
+    for label, tier, reader, result_type, reuse_type in rows:
+        names = [str(g.get("name")) for g in resolve_gate_tiers(code, tier)]
+        if tier == "close" and not names:
+            lines.append(f"- {label}: none declared.")
+            continue
+        gates = ", ".join(f"`{n}`" for n in names) or "no gates"
+        record = reader(gate_file)
+        if record is None:
+            lines.append(f"- {label} ({gates}): no record at this gate.")
+            continue
+        gate_set = _reuse_gate_set_digest(cfg, tier)
+        if (tree is None or record["tree"] != tree
+                or record.get("gate_set") != gate_set):
+            lines.append(
+                f"- {label} ({gates}): does not cover this tree "
+                f"(recorded ran_at {record.get('ran_at')}, "
+                f"ok: {str(record['ok']).lower()}).")
+            continue
+        event = _latest_gate_run_event(
+            events_path, result_type, reuse_type, gate_number, tree, gate_set)
+        how = {result_type: "fresh", reuse_type: "reused"}.get(
+            event, "recorded")
+        lines.append(
+            f"- {label} ({gates}): {how}, ran_at {record.get('ran_at')}, "
+            f"ok: {str(record['ok']).lower()}.")
+    return lines
+
+
+def format_verification_record_section(
+    wu: WorkUnit, feature_dir: Path, cfg: "dict | None" = None,
+) -> str:
+    """Render what the driver already ran at this tree into a terminal
+    `close`'s session prompt (FEAT-LOOP-2026-0266/T04).
+
+    Returns `""` for any other WU type or a WU whose gate cannot be read from
+    its id. *cfg* is the parsed `verification.yml`; absent, it is read from
+    the repo.
+    """
+    if wu.type != "close":
+        return ""
+    gate_n = _gate_number_from_wu_id(wu.wu_id)
+    if gate_n is None:
+        return ""
+    if cfg is None:
+        cfg = load_verification()
+    lines = _verification_record_lines(feature_dir, gate_n, cfg)
+    return (
+        "## Driver verification at this tree\n\n"
+        + "\n".join(lines) + "\n\n"
+        "Do not re-run a suite whose record above covers this tree. Cite the "
+        "record in your `## Measurements` section instead.\n"
+    )
+
+
 def _kill_session_tree(proc: "subprocess.Popen") -> None:
     """Kill *proc* and everything it spawned. Best-effort."""
     if sys.platform == "win32":
@@ -11527,6 +11628,9 @@ def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     profile_section = format_close_profile_section(wu, feature_dir)
     if profile_section:
         wu.body = wu.body + "\n\n" + profile_section
+    record_section = format_verification_record_section(wu, feature_dir, cfg)
+    if record_section:
+        wu.body = wu.body + "\n\n" + record_section
     return prerun_outcome
 
 
@@ -14417,6 +14521,7 @@ def judge_close(
     *,
     gate=None,
     runner=None,
+    cfg: "dict | None" = None,
 ) -> dict:
     """Dispatch the judge for a terminal close and honour only a lowered verdict.
 
@@ -14483,6 +14588,9 @@ def judge_close(
     bundle = build_judge_bundle(
         feature_dir, gate_number, diff_text=capture_gate_diff(start_sha),
         driver_oracle=driver_oracle,
+        verification_runs="\n".join(_verification_record_lines(
+            feature_dir, gate_number,
+            cfg if cfg is not None else load_verification())),
     )
     prompt = render_judge_prompt(bundle)
 
@@ -18093,6 +18201,7 @@ def run(
                                 try:
                                     _judged = judge_close(
                                         wu, feature_dir, REPO_ROOT, gate=gate,
+                                        cfg=cfg,
                                     )
                                 except Exception as _exc:  # noqa: BLE001
                                     # A defect in the judge path neither vetoes

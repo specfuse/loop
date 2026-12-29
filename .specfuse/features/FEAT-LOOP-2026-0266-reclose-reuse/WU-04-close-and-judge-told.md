@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0266/T04
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 3.50
 effort: high
 produces_driver_helper:
@@ -20,6 +20,13 @@ runs_tests:
   - tests/test_close_suite_oracle.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T13:32:58.158573+00:00
+attempts: 1
+duration_seconds: 413.072
+cost_usd: 0.585532
+input_tokens: 48
+output_tokens: 15852
 ---
 
 # T04 — the close and the judge are told what the driver ran at this tree
