@@ -9,10 +9,10 @@ produces:
   - tests/test_rearm_close_gate.py
   - tests/test_rearm_oracle.py
   - tests/test_rearm_refusals.py
-duration_seconds: 161.169
-cost_usd: 0.583682
-input_tokens: 44
-output_tokens: 15059
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_history:
   -
     timestamp: 2026-12-29T01:34:58+00:00
@@ -22,6 +22,12 @@ re_arm_history:
     prior_duration_seconds: 161.169
     reason: "lint always run and it provides realistic tests"
 re_arm_count: 1
+cumulative_cost_usd: 0.583682
+cumulative_duration_seconds: 161.169
+cumulative_input_tokens: 44
+cumulative_output_tokens: 15059
+cumulative_attempts: 2
+folded_through_re_arm: 1
 ---
 
 # T03 — a re-armed close loses its verdict, the gate reopens, the feature is linted
