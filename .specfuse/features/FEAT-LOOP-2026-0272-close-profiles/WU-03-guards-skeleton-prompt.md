@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0272/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 2
 planned_cost_usd: 4.50
 effort: high
 produces_driver_helper:
@@ -11,6 +11,14 @@ produces:
   - specfuse/loop/closing_requirements.py
   - specfuse/loop/loop.py
   - tests/test_close_profile_readers.py
+model: sonnet
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T03:29:15.557747+00:00
+duration_seconds: 151.733
+cost_usd: 0.667796
+input_tokens: 52
+output_tokens: 14679
 ---
 
 # T03 — close-intermediate, the dispatch skeleton and the close's prompt read the profile

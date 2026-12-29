@@ -6660,10 +6660,25 @@ def _precreate_retrospective_stub(wu: WorkUnit, feature_dir: Path, gate_n: int) 
             "<!-- specfuse:skeleton-stub agent-completable -->\n"
         )
 
-    failure_summary = summarize_attempt_failure_classes(
-        feature_dir, gate_n, exclude_correlation_id=wu.wu_id)
-    if failure_summary != _NO_FAILURES_SENTINEL and not FAILURE_CLASS_HEADING_RE.search(existing_text):
-        sections.append(failure_summary)
+    # The profile is read here, at use, from the one resolver every reader
+    # shares (FEAT-LOOP-2026-0272 decisions 6, 22). Under `light` the stub
+    # carries the two sections every close owes and no failure-class summary;
+    # under `full` it is unchanged.
+    from . import judge  # deferred: judge is not needed on any other path
+    from .close_profile import LIGHT, effective_close_profile
+    from .closing_requirements import CONSUMER_VISIBLE_HEADING_RE
+
+    if effective_close_profile(feature_dir, gate_n).profile == LIGHT:
+        if not judge._MEASUREMENTS_HEADING_RE.search(existing_text):
+            sections.append(f"## {judge.MEASUREMENTS_SECTION}\n")
+        if not CONSUMER_VISIBLE_HEADING_RE.search(existing_text):
+            sections.append(f"## {CONSUMER_VISIBLE_HEADING}\n")
+    else:
+        failure_summary = summarize_attempt_failure_classes(
+            feature_dir, gate_n, exclude_correlation_id=wu.wu_id)
+        if (failure_summary != _NO_FAILURES_SENTINEL
+                and not FAILURE_CLASS_HEADING_RE.search(existing_text)):
+            sections.append(failure_summary)
 
     if not sections:
         return
@@ -6959,6 +6974,44 @@ def format_reverification_worklist(wu: WorkUnit, feature_dir: Path) -> str:
     )
 
     return "\n".join(lines) + "\n"
+
+
+def format_close_profile_section(wu: WorkUnit, feature_dir: Path) -> str:
+    """Render the effective close profile into a `close` / `close-intermediate`
+    dispatch's session prompt (FEAT-LOOP-2026-0272/T03).
+
+    Returns `""` for any other WU type or a WU whose gate cannot be read from
+    its id. Under `full` the section is one line naming the profile and why;
+    under `light` it also names the artifacts the close owes and the two it
+    does not. The profile is read at use from `effective_close_profile`, the
+    resolver the skeleton and the guards read.
+    """
+    if wu.type not in ("close", "close-intermediate"):
+        return ""
+    gate_n = _gate_number_from_wu_id(wu.wu_id)
+    if gate_n is None:
+        return ""
+    from .close_profile import LIGHT, effective_close_profile
+    from .judge import MEASUREMENTS_SECTION
+
+    resolved = effective_close_profile(feature_dir, gate_n)
+    if resolved.profile != LIGHT:
+        return (
+            "## Close profile\n\n"
+            f"This close runs under the `{resolved.profile}` profile: "
+            f"{resolved.reason}.\n"
+        )
+    return (
+        "## Close profile\n\n"
+        f"This close runs under the `{resolved.profile}` profile: "
+        f"{resolved.reason}.\n\n"
+        f"Required: the `verdict:`, the `## {MEASUREMENTS_SECTION}` section and the "
+        f"`## {CONSUMER_VISIBLE_HEADING}` section of {RETROSPECTIVE_FILENAME} "
+        "(the skeleton already holds both headings), and every other closing "
+        "artifact the unit's gate set names.\n\n"
+        f"A narrative retrospective and `{LEARNINGS_PENDING_FILENAME}` are optional. "
+        "Write a lesson only when one generalizes beyond this feature.\n"
+    )
 
 
 def _kill_session_tree(proc: "subprocess.Popen") -> None:
@@ -11047,6 +11100,9 @@ def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     worklist_section = format_reverification_worklist(wu, feature_dir)
     if worklist_section:
         wu.body = wu.body + "\n\n" + worklist_section
+    profile_section = format_close_profile_section(wu, feature_dir)
+    if profile_section:
+        wu.body = wu.body + "\n\n" + profile_section
     return prerun_outcome
 
 
