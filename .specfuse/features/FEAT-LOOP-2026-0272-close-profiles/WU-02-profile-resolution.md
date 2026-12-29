@@ -1,14 +1,22 @@
 ---
 id: FEAT-LOOP-2026-0272/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 effort: high
 produces:
   - specfuse/loop/close_profile.py
   - specfuse/loop/lint_plan.py
   - tests/test_close_profile_resolution.py
+model: sonnet
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T03:27:57.596707+00:00
+duration_seconds: 77.536
+cost_usd: 0.329085
+input_tokens: 26
+output_tokens: 9424
 ---
 
 # T02 — the declared key, its lint, and the one-line display

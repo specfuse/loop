@@ -1,2 +1,3 @@
 - **FEAT-LOOP-2026-0272/T01**: Added close_profile.effective_close_profile, Requirement.profiles, requirements_for(wu_type, profile), and profile-aware lint --closing and assert_closing_deliverables; oracle test now green.
   - note: requirement_profiles(wu_type, enforced_by) is the guard-side filter; declared_close_profile(plan_fm) already handles the explicit key (invalid value falls to full) so T02 only needs lint_plan validation and the CLI.
+- **FEAT-LOOP-2026-0272/T02**: attempt 1 outcome=passed
