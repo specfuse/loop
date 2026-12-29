@@ -55,6 +55,34 @@ only on its schedule. It requests exactly `permissions: {issues: write,
 contents: read}` — least privilege for filing issues, nothing more — rather
 than inheriting the default write-all token.
 
+## Scanner and SBOM for the `vulnerability` check
+
+Whichever surface runs the cycle needs three things for a `vulnerability` check:
+the scanner installed, the per-version SBOM available at the path the command
+names, and network egress to `www.cisa.gov` for the KEV catalog unless the
+check sets `kev_file`. Cache the scanner's vulnerability database between runs;
+the scanner runs once per live version on every cycle.
+
+Generate the SBOM at release time and name it by the exact string the app
+reports as `AppVersion`:
+
+```sh
+syft <target> -o cyclonedx-json=sboms/<version>.cdx.json
+trivy fs --format cyclonedx --output sboms/<version>.cdx.json .
+```
+
+Then the `report_command` reads it, with Grype or with Trivy:
+
+```sh
+grype sbom:sboms/{version}.cdx.json -o cyclonedx-json
+trivy sbom sboms/{version}.cdx.json --scanners vuln --format cyclonedx
+```
+
+Keep `--scanners vuln` on the Trivy command: with `--format cyclonedx` Trivy
+disables vulnerability scanning unless it is given, and the output is a
+clean-looking document with no findings. On GitHub Actions, the template has a
+commented Grype setup step to enable.
+
 ## The dial routes, and skips are reported, not silent
 
 `specfuse monitor run` takes a `--runner` flag naming which surface this

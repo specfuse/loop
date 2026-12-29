@@ -39,6 +39,15 @@ from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.artifact import FailureArtifact
 from specfuse.monitor.durations import parse_duration_seconds
 from specfuse.monitor.redaction import redact_artifact, redact_text
+from specfuse.monitor.kev import DEFAULT_MAX_AGE as KEV_DEFAULT_MAX_AGE
+from specfuse.monitor.kev import KevStale, KevUnavailable, load_catalog
+from specfuse.monitor.vulnerability import (
+    check_min_severity,
+    merge_records,
+    operational_artifact,
+    records_to_artifacts,
+    scan_version,
+)
 
 # Credential construction is shared with the other Azure provider and looked up
 # reflectively by the core as `build_credential` (#302).
@@ -2422,6 +2431,122 @@ class MemoryRegressionAdapter:
             context=context,
         )
         return redact_artifact(artifact)
+
+
+# The `vulnerability` check (FEAT-LOOP-2026-0270): the versions a component
+# actually runs, from its own telemetry, scanned once each by the project's
+# `report_command`. The command, the CycloneDX parse and the findings are the
+# neutral module's; only the live-version lookup is here.
+VULNERABILITY_DEFAULT_VERSION_WINDOW = "24h"
+VULNERABILITY_DEFAULT_REPORT_TIMEOUT = "10m"
+
+
+def _vulnerability_versions_query(component: str, window_seconds: int) -> str:
+    """One query, built only from operator configuration (the component and
+    ``version_window``): the distinct ``AppVersion`` values the component
+    reported in the window."""
+    literal = _kql_literal(component)
+
+    def scope(table: str) -> str:
+        return (
+            f"{table} | where AppRoleName == '{literal}' "
+            f"and TimeGenerated > ago({int(window_seconds)}s) "
+            "and isnotempty(AppVersion) | project AppVersion"
+        )
+
+    return (
+        scope(_MEMORY_TABLES[0])
+        + "".join(f" | union ({scope(table)})" for table in _MEMORY_TABLES[1:])
+        + " | summarize by AppVersion | sort by AppVersion asc"
+    )
+
+
+class VulnerabilityAdapter:
+    """``TelemetryAdapter`` for the ``vulnerability`` check type."""
+
+    def __init__(
+        self,
+        *,
+        component: str,
+        environment: Mapping[str, object],
+        transport: AppInsightsTransport,
+        report_command: object = None,
+        version_window: object = None,
+        report_timeout: object = None,
+        min_severity: object = None,
+        include_unfixed: object = None,
+        kev_file: object = None,
+        kev_max_age: object = None,
+        kev_fetcher: Optional[object] = None,
+        reference_time: Optional[datetime] = None,
+    ) -> None:
+        self._component = component
+        self._kev_file = kev_file
+        self._kev_max_age = KEV_DEFAULT_MAX_AGE if kev_max_age is None else kev_max_age
+        self._kev_fetcher = kev_fetcher
+        self._min_severity = min_severity
+        self._include_unfixed = include_unfixed is True
+        self._telemetry = resolve_telemetry(component, environment)
+        self._transport = transport
+        self._report_command = report_command
+        self._version_window = (
+            VULNERABILITY_DEFAULT_VERSION_WINDOW if version_window is None else version_window
+        )
+        self._report_timeout = (
+            VULNERABILITY_DEFAULT_REPORT_TIMEOUT if report_timeout is None else report_timeout
+        )
+        self._reference_time = reference_time
+        self.skipped_targets: list = []
+
+    def fetch_failures(self) -> Iterator[FailureArtifact]:
+        if not isinstance(self._report_command, str) or not self._report_command.strip():
+            raise ValueError("vulnerability check needs a non-empty 'report_command'")
+        window = parse_duration_seconds(self._version_window, "version_window")  # type: ignore[arg-type]
+        timeout = parse_duration_seconds(self._report_timeout, "report_timeout")  # type: ignore[arg-type]
+        rows = self._transport.run_query(_vulnerability_versions_query(self._component, window))
+        versions = sorted({str(r.get("AppVersion")) for r in rows if r.get("AppVersion")})
+        if not versions:
+            yield operational_artifact(
+                self._component, "version-unresolved", version_window=str(self._version_window),
+                command=self._report_command,
+            )
+            return
+        check_min_severity(self._min_severity)
+        records: dict = {}
+        operational_findings: list = []
+        for version in versions:
+            operational, found = scan_version(
+                self._component, self._report_command, version, timeout
+            )
+            operational_findings.extend(operational)
+            merge_records(records, found)
+        kev_ids = None
+        kev_finding = None
+        if records:
+            try:
+                kev_ids = load_catalog(
+                    self._kev_file if isinstance(self._kev_file, str) else None,
+                    fetcher=self._kev_fetcher, now=self._reference_time,
+                    max_age=str(self._kev_max_age),
+                ).cve_ids
+            except KevStale as exc:
+                kev_finding = operational_artifact(
+                    self._component, "kev-stale", detail=str(exc),
+                )
+            except KevUnavailable as exc:
+                kev_finding = operational_artifact(
+                    self._component, "kev-unavailable", detail=str(exc),
+                )
+        listed, others = records_to_artifacts(
+            self._component, records,
+            min_severity=self._min_severity, include_unfixed=self._include_unfixed,
+            kev_ids=kev_ids,
+        )
+        yield from listed
+        yield from operational_findings
+        if kev_finding is not None:
+            yield kev_finding
+        yield from others
 
 
 def build_app_insights_transport(

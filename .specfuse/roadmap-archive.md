@@ -43,6 +43,40 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0270"></a>
+## FEAT-LOOP-2026-0270 — Monitoring: vulnerability check type (the deployed version against advisories published after it shipped)
+
+**Why.** Every current check watches how a deployed component behaves; none can say that the version running in production has become vulnerable since it shipped. A release gate only sees what was known on release day. Dependency bots compare the default branch, not what is deployed, and a broken or stale CI scan is easy to miss. `invariant` can express it only if each project builds its own scanner and emits the results as telemetry. Tracks #3919.
+
+**Goal.** A provider-neutral `vulnerability` check type. The deployed version is read from evidence, never from a repository value that can go stale; an unresolvable version is a failure, not "no findings". Known vulnerabilities come from a scanner report or a software bill of materials the project already produces; no scanner is bundled. One finding per component, advisory and package, with the deployed version as context so a release that does not fix it creates no duplicate. Options: minimum severity, and whether to report advisories with no fix available. Known-exploited vulnerabilities are marked. A report older than a set age raises its own finding. Checks of this type are security-sensitive by default (FEAT-LOOP-2026-0269). Settle in drafting which report formats are accepted and where the deployed version is read from.
+
+**Benefits.** An advisory published after a release reaches the team as a finding against the version actually running, through the same find-or-create lifecycle as every other check, without each project rebuilding the scanner plumbing.
+
+**Depends on.** FEAT-LOOP-2026-0269, drafted and shipped first (the finding must not expose the weakness it reports).
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- On a private consumer repository with a per-version SBOM, a monitor run with a `vulnerability`
+  check over one App Insights component files one `security`-labelled minimal issue per advisory and
+  package, and a second run after a release that does not fix it updates the same issues.
+- On the same consumer, breaking the SBOM path files a `command-failed` finding, and a component
+  with no telemetry in the window files `version-unresolved`.
+- On a public repository, the same check without `allow_public_repo` prints the 0269 refusal line
+  and files nothing.
+- **`real-scanner-output`** (gate 2, decisions 14, 19, 20): run real Grype and real Trivy CycloneDX
+  output for one SBOM (Trivy with `--scanners vuln`, without which its CycloneDX has no
+  `vulnerabilities`) through `parse_cyclonedx` and `advisory_records`, and compare the advisories,
+  severities and the "fix available" rule against each scanner's own table output; then run the
+  version query with `| take 0` through `TestBuiltInQueriesRunAgainstLiveWorkspace`.
+- **`real-kev-fetch`**: one monitor run with no `kev_file` against the live CISA feed marks a CVE
+  that is listed there, and files no `kev-unavailable`; the same run with `kev_file` pointing at a
+  month-old copy files `kev-stale`.
+- **`windows-kill-test`**: add a vulnerability timeout test to the `windows-smoke` job's module list in
+  `.github/workflows/ci.yml` (a judge path, so a separate human-acknowledged edit) and confirm the
+  process tree dies on a Windows runner; until then GATE-01 clause 2 is POSIX-verified only.
+
 <a id="feat-loop-2026-0269"></a>
 ## FEAT-LOOP-2026-0269 — Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically
 

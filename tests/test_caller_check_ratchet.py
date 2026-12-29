@@ -39,6 +39,10 @@ BASELINE = {
     "code_gate_names",
     "collect_reports",
     "diff_edits_driver",
+    # Reached as `kev.read_catalog`'s default (`fetch = fetcher or
+    # default_fetcher`), a reference the `name(` scan does not count
+    # (FEAT-LOOP-2026-0270).
+    "default_fetcher",
     "doctor",
     "list_promoted",
     "migrate_legacy",

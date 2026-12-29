@@ -99,6 +99,7 @@ provider-agnostic by construction: a check type names a concept
 | `http-status-regression` | `deploy_signal`, `window_after_deploy` | Alerts when a deployment raises the rate of server-fault 4xx responses compared with the window before it. For HTTP-serving components that stamp a version on every deployment. `deploy_signal` is a mapping with a required `kind`; the only accepted `kind` is `app-version`. `window_after_deploy` is a duration (`<integer><unit>`, e.g. `30m`). `codes` is optional: a non-empty list of unique integers in 400–499, defaulting to `[403, 405, 415]`. Other codes are opt-in: `401` because a 401 wave is as often expired client tokens as a broken deployment, and `410`, `412`, `428` because few services return them. A code fires when its **share of the component's requests** in the window after the deployment is at least 3× its share in the equal window before, and it occurs at least 10 times after; both thresholds are fixed constants, not fields, and comparing shares keeps a traffic ramp from reading as a regression. One finding per code, whatever the release: a code that regresses on every release stays one issue, updated once per regressing release and naming the newest one, and each deployment is evaluated once, in the cycle its after-window ends (#3692). Each finding states both shares and counts, the deployment's first-seen time, the code's top five operations by after-window count, up to three sample operation ids, and a Log Analytics query covering both windows. |
 | `dependency-regression` | `deploy_signal`, `window_after_deploy` | Alerts when a deployment makes the component's calls to one of its dependencies — its own database first — start failing. For components that stamp a version on every deployment and call a data store or another dependency the telemetry records. `deploy_signal` and `window_after_deploy` are the same block `http-status-regression` takes, validated by the same rules. `dependency_types` is optional: a non-empty list of unique dependency type names as the telemetry records them (e.g. `[SQL]`, matched case-insensitively), defaulting to every type the component records. `min_failures` is optional: an integer of at least 1, defaulting to `5`, so one transient failure is not a regression. A (dependency type, target) pair fires when, in the window after the deployment, it has at least `min_failures` failed calls **and** its failure rate (failed calls ÷ all calls to that pair) is at least 3× its rate in the equal window before — the same fixed factor as `http-status-regression`. A pair with no calls or no failures before the deployment has a before-rate of 0, so a new query that fails, or a target that never failed before, fires on the floor alone; comparing rates keeps a traffic ramp from reading as a regression. One finding per (type, target), whatever the release; its signature is the type, target and the top failing result code, so a pair that regresses on every release stays one issue, updated once per regressing release and naming the newest one, and each deployment is evaluated once, in the cycle its after-window ends (#3692). Each finding states both rates and counts, the deployment's first-seen time, the failing result codes, up to three sample operation ids, and a Log Analytics query covering both windows. **Failures only, by decision (#3577):** a failed call is discrete, while latency is a distribution comparison closer to metrics; a latency regression surfaces here once it becomes a timeout, which is a failed call. An opt-in `latency_ratio` remains a possible later decision, to be made explicitly rather than by precedent. |
 | `memory-regression` | `deploy_signal`, `window_after_deploy` | Alerts when a release makes the component's pods use more memory than the release before it, compared **at equal age**: a pod's working set is read in the 15 minutes starting `at_age` after the pod was created, so a new version whose pods merely start higher than the previous version's (start-up and cache warm-up) but match them at that age files nothing. A pod's version comes from the role instance in the component's App Insights telemetry (the Kubernetes default for the SDKs): the role instances and versions in `AppRequests`, `AppDependencies` and `AppTraces` are matched to `KubePodInventory` pods by name, and to their `Perf` working-set samples by pod UID. When the component has versions but no pod matches any of its role instances (the SDK reports a role instance that is not the pod name), the run summary carries a skip line naming that cause, and no finding is filed. A pod whose telemetry reports two versions is left out. `deploy_signal` and `window_after_deploy` are the same block `http-status-regression` takes, validated by the same rules; the new version is evaluated once, in the first run after `window_after_deploy` has elapsed since its first sighting, against the latest earlier version that has a measured pod. Versions are read from the last 7 days of telemetry; working-set samples from the last 30 days (Log Analytics' default retention), so a previous release deployed up to about 30 days earlier is still measured, and one whose pods' at-age slice is older than the workspace keeps is not. Optional keys: `at_age` (duration, default `2h`, not longer than `window_after_deploy`); `ratio` (a number greater than 1, default `1.3`); `min_delta` (a non-negative integer of bytes or a `<integer>Ki|Mi|Gi` quantity, default `64Mi`); `container` (a non-empty string; default: the working sets of all a pod's containers summed). A pod's value is the median of its samples in the slice, a version's value the median of its pods' values. **Firing rule:** the new median is at least `ratio` × the previous median **and** at least `min_delta` more; both boundaries are inclusive. One finding per component, naming the newest regressing release; its signature carries no version, so successive regressing releases of one component update one issue. The finding states both versions, the new one's first sighting, `at_age`, each version's median in MiB and pod count, the ratio and delta against their thresholds, up to five new-version pods with their values, and a Log Analytics query; no severity is set. **Data sources:** the component's existing Log Analytics workspace (Container Insights and App Insights tables); no new credential. **Out of scope:** leak detection over a pod's life (a slope), OOM kills and restarts (see `resource-pressure`), limits and requests, CPU, and comparison across more than two versions. |
+| `vulnerability` | `report_command` | Alerts when a version the component currently runs has an advisory. The live versions are the distinct `AppVersion` values the component reported in `AppRequests`, `AppDependencies` and `AppTraces` within `version_window` (default `24h`); `report_command` (containing `{version}`, replaced by the shell-quoted version) is run once per version and must print CycloneDX JSON. One finding per component, advisory id and package; the fingerprint carries no version. A `vulnerability` check is security-sensitive unless it says otherwise: its issue is the minimal, `security`-labelled issue. |
 | `heartbeat` | none | Alerts when the component stops reporting in at all. |
 | `resource-pressure` | `targets` | Alerts when a workload is short of memory or crash-looping. Three failure classes: `oom-killed` (a container last terminated with OOMKilled), `memory-near-limit` (working set stayed at or above `memory_ratio` of its memory limit for the whole `sustain` period) and `restart-loop` (restarts rose by `max_restarts` within `window`, or the container is in a crash-loop state). The data is Container Insights in the component's own workspace, so no new credential is needed. CPU and node pressure are out of scope. Four optional keys, set on the check and overridable per target: `window` (default `1h`) and `sustain` (default `30m`) are durations (`<integer><unit>`, unit `s`/`m`/`h`/`d`); `memory_ratio` (default `0.85`) is a number above 0 and at most 1; `max_restarts` (default `3`) is an integer of at least 1. |
 | `invariant` | `query`, `fingerprint_by` | Runs an operator-supplied query (opaque to this schema — not parsed or executed here) and alerts on unexpected rows. `fingerprint_by` names the field used to dedupe repeat findings into one issue. |
@@ -121,17 +122,72 @@ as before, and any check type may carry them.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `sensitivity` | `security` (the only value) | absent | Marks the check's findings as security-sensitive: the issue omits the observed rows, failure class, signature and instances; it gets the `security` label; it is never filed into a public repository (unless `allow_public_repo`); and autofix, automatic merge and automatic diagnosis are off (unless `allow_diagnosis`). |
+| `sensitivity` | `security`, or `none` (see [the `vulnerability` check](#the-vulnerability-check)) | absent | Marks the check's findings as security-sensitive: the issue omits the observed rows, failure class, signature and instances; it gets the `security` label; it is never filed into a public repository (unless `allow_public_repo`); and autofix, automatic merge and automatic diagnosis are off (unless `allow_diagnosis`). |
 | `report_fields` | list of non-empty strings | none | Names of finding context fields the issue may still show, in that order. A name the finding lacks is left out. Values are redacted like every other field. With none, the issue names only the component, check, fingerprint and target. |
 | `allow_diagnosis` | `true` or `false` (a YAML boolean) | `false` | `true` lets the `diagnose` dial diagnose this check's findings automatically. |
 | `allow_public_repo` | `true` or `false` (a YAML boolean) | `false` | `true` lets the finding be filed into a public repository. |
 
-The validator reports a finding when `sensitivity` is anything but `security`,
+The validator reports a finding when `sensitivity` is anything but `security` or `none`,
 when `report_fields` is not a list of non-empty strings, when `allow_diagnosis`
 or `allow_public_repo` is not a boolean, and when any of the three companion
 keys appears on a check without `sensitivity: security`. What each key does to
 the issue and to the fix path is in
 [`monitoring-to-fix.md`](monitoring-to-fix.md).
+
+## The `vulnerability` check
+
+A `vulnerability` check runs your own scanner against the SBOM of each version
+the component currently runs, and files one finding per advisory and package.
+The loop bundles no scanner and no advisory matching.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `report_command` | required | Your scanner command. Must contain `{version}`, replaced by the shell-quoted version; other braces are literal. Its stdout must be CycloneDX JSON. |
+| `version_window` | `24h` | The component's live versions are the distinct `AppVersion` values it reported in `AppRequests`, `AppDependencies` and `AppTraces` within this window. |
+| `report_timeout` | `10m` | The command is killed, with its whole process group, after this long. |
+| `min_severity` | `high` | One of `critical`, `high`, `medium`, `low`, `info`, `none`. An advisory with no rating is reported whatever this says. |
+| `include_unfixed` | `false` | `true` also reports advisories with no fixed version. |
+| `kev_file` | none | Path to a local copy of the CISA Known Exploited Vulnerabilities catalog. Without it the loop fetches the catalog over HTTPS from `www.cisa.gov`. |
+| `kev_max_age` | `30d` | Only with `kev_file`: the file's `dateReleased` older than this is `kev-stale`. A live fetch is never aged. |
+
+**Identity.** One finding per component, advisory id and package. The identity
+carries no version: a release that does not fix the advisory files no duplicate,
+and the deployed versions are context.
+
+**Silence is a failure.** Each cause below is its own finding with its own
+fingerprint, never "no findings":
+
+| Cause | Meaning |
+|---|---|
+| `version-unresolved` | No version reported within `version_window`. |
+| `version-rejected` | A version does not match `^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$` and is never run. |
+| `command-failed` | `report_command` exited non-zero or could not be started. |
+| `command-timed-out` | It ran past `report_timeout`. |
+| `report-invalid` | Its output is not CycloneDX JSON. A document with no `vulnerabilities` key is a valid clean scan. |
+| `kev-unavailable` | The KEV catalog could not be read; advisories still file, unmarked. |
+| `kev-stale` | `kev_file` is older than `kev_max_age`; advisories still file, unmarked. |
+
+**Known exploited.** An advisory listed in the CISA catalog is filed first,
+carries the `known-exploited` label and a `Known exploited` entry (`yes (CISA
+KEV)`), and bypasses `min_severity` and `include_unfixed`. The label can lag a
+listing by the finding throttle: it is added on create and on the next body edit.
+
+**Sensitive by default.** A `vulnerability` check is security-sensitive unless
+it says `sensitivity: none`: its issue is minimal and `security`-labelled, with
+every 0269 guarantee. With no `report_fields` the issue shows two fields,
+`Cause` and `Known exploited`; an explicit list, `[]` included, replaces that.
+On a private tracker, to see the finding itself, set
+`report_fields: [Advisory, Package, Severity, Fixed in, Deployed versions]`.
+`sensitivity: none` files a full issue with no `security` label and rejects the
+companion keys; any other value is treated as sensitive. Flipping an existing
+check to `none` leaves an existing `security` label on its issues: remove it by
+hand. On any other check type `none` equals no key.
+
+**Running it.** The command runs through the shell with the monitor's working
+directory, stdin closed. On Windows it runs under `cmd.exe`, so a POSIX-shell
+command needs Git-Bash. The scanner runs once per live version per run: cache
+its database and keep `version_window` short. Setup of the scanner and the
+per-version SBOM is in [`monitoring-runners.md`](monitoring-runners.md#scanner-and-sbom-for-the-vulnerability-check).
 
 ## Scope: a component's data store is monitored through the component, never directly
 
@@ -217,6 +273,7 @@ triggers as `targets[]` is what keeps that property satisfiable.
 | `http-status-regression` | **forbidden** | — | Per-component, like `http-5xx`: the deployment it compares across is a component-wide event. |
 | `dependency-regression` | **forbidden** | — | Same reason as `http-status-regression`; the (dependency type, target) pair a finding names comes from the telemetry, not from configuration. |
 | `memory-regression` | **forbidden** | — | Per-component, like `http-status-regression`: the release it compares across is a component-wide event, and the pods come from the telemetry, not from configuration. |
+| `vulnerability` | **forbidden** | — | Per-component: the live versions come from the telemetry, not from configuration. |
 
 Where `targets` is present it must be a non-empty list of mappings, and every
 entry must carry that check type's required coordinates. An empty list is a
