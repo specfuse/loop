@@ -35,11 +35,18 @@ jobs:
       - name: Install specfuse
         run: pip install specfuse
       # Optional: a `vulnerability` check runs your scanner (see
-      # docs/concepts/monitoring-runners.md). Uncomment to install Grype; the
-      # install line is from Grype's README. The per-version SBOM
+      # docs/concepts/monitoring-runners.md). Uncomment to install Grype with
+      # Anchore's own action, pinned to a commit (scan-action v7.4.3) and to a
+      # Grype release, then put it on PATH for `report_command`. No script is
+      # piped to a shell and nothing runs as root. The per-version SBOM
       # (sboms/<AppVersion>.cdx.json) must be in the checkout.
       # - name: Install Grype
-      #   run: curl -sSfL https://get.anchore.io/grype | sudo sh -s -- -b /usr/local/bin
+      #   id: grype
+      #   uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6  # v7.4.3
+      #   with:
+      #     grype-version: v0.124.0
+      # - name: Put Grype on PATH
+      #   run: dirname "${{ steps.grype.outputs.cmd }}" >> "$GITHUB_PATH"
       - name: Run monitoring cycle
         run: specfuse monitor run --runner gh-actions
         env:
