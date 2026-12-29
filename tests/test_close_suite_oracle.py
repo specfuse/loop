@@ -188,6 +188,44 @@ class ReCloseTest(_CwdRestoringTestCase):
             self.assertEqual(fm.get("status"), "open")
 
 
+class ChangelogOnlyReCloseTest(_CwdRestoringTestCase):
+
+    def test_changelog_commit_leaves_the_counter_unchanged(self):
+        from unittest import mock
+
+        from specfuse.loop import changelog_fragments
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        counter = Path(tmp.name) / "counter.txt"
+        with integration_workspace() as root, \
+                mock.patch.object(loop, "REPO_ROOT", root):
+            os.chdir(root)
+            (root / ".specfuse/verification.yml").write_text(
+                _verification(counter))
+            fdir = scaffold_feature(
+                root, "FEAT-2026-8503", "changelog-re-close", "feat/cl-re-close")
+            cfg = loop._miniyaml.parse(
+                (root / ".specfuse/verification.yml").read_text())
+            wu, gate = _close_unit_and_gate(fdir)
+            events_path = fdir / "events.jsonl"
+
+            def call():
+                return loop.pre_close_verification(
+                    wu, gate, fdir, "FEAT-2026-8503", events_path, None, cfg)
+
+            self.assertIsNone(call())
+            self.assertEqual(_count(counter), 1)
+
+            changelog_fragments.add(
+                root, entry_class="added", trace="FEAT-2026-8503",
+                summary="the close's own entry")
+            _git(root, "add", "-A")
+            _git(root, "commit", "-q", "-m", "changelog")
+            self.assertIsNone(call())
+            self.assertEqual(_count(counter), 1)
+
+
 def _close_unit_and_gate(fdir):
     """The fixture's close unit and its gate, via the driver's own loaders."""
     _fm, gates = loop.load_graph(fdir)

@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0266/T02
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 3.50
 effort: high
 produces_driver_helper:
@@ -22,6 +22,13 @@ runs_tests:
   - tests/test_caller_check_ratchet.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T13:23:14.248861+00:00
+attempts: 1
+duration_seconds: 197.779
+cost_usd: 0.510161
+input_tokens: 36
+output_tokens: 14333
 ---
 
 # T02 — the reuse key ignores the close's changelog and moves with the gate set

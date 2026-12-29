@@ -222,8 +222,8 @@ class TestBaselineAndBroadPhases(unittest.TestCase):
         gate_file = self.root / "GATE-01.md"
         gate_file.write_text("---\ngate: 1\nstatus: open\n---\n\n# Gate 1\n")
         green = {"code": [{"name": "ok-gate", "command": "exit 0"}]}
-        orig = loop._current_tree_hash
-        loop._current_tree_hash = lambda: "tree-abc"
+        orig = loop._reuse_tree_key
+        loop._reuse_tree_key = lambda: "tree-abc"
         try:
             _, _, ran = loop.gate_broad_run_check(gate_file, self.root, green)
             self.assertTrue(ran)
@@ -232,7 +232,7 @@ class TestBaselineAndBroadPhases(unittest.TestCase):
             self.assertFalse(ran)
             self.assertEqual(loop.build_phase_gate_events("broad", "F"), [])
         finally:
-            loop._current_tree_hash = orig
+            loop._reuse_tree_key = orig
 
 
 class TestStatsReport(unittest.TestCase):

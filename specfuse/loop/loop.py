@@ -8781,11 +8781,18 @@ def read_gate_broad_run(gate_file: Path) -> "dict | None":
         failing = []
     if not isinstance(failing, list):
         return None
-    return {"tree": tree, "ran_at": block.get("ran_at"), "ok": ok, "failing": failing}
+    gate_set = block.get("gate_set")
+    return {
+        "tree": tree, "ran_at": block.get("ran_at"), "ok": ok,
+        "failing": failing,
+        "gate_set": gate_set if isinstance(gate_set, str) and gate_set else None,
+        "duration_seconds": block.get("duration_seconds"),
+    }
 
 
 def write_gate_broad_run(
     gate_file: Path, tree: str, ran_at: str, ok: bool, failing: list[dict],
+    gate_set: str = "", duration_seconds: float = 0,
 ) -> None:
     """Persist a once-per-gate broad-run result into the gate file's
     `broad_run:` frontmatter block (FEAT-2026-0109/T06), via
@@ -8796,6 +8803,7 @@ def write_gate_broad_run(
     lines = [
         "broad_run:", f"  tree: {tree}", f"  ran_at: {ran_at}",
         f"  ok: {'true' if ok else 'false'}",
+        f"  gate_set: {_yaml_double_quote(gate_set)}",
     ]
     if not failing:
         lines.append("  failing: []")
@@ -8808,6 +8816,7 @@ def write_gate_broad_run(
                 f"      failure_signature: "
                 f"{_yaml_double_quote(str(entry['failure_signature']))}"
             )
+    lines.append(f"  duration_seconds: {duration_seconds}")
     write_frontmatter_block(gate_file, "broad_run", lines)
 
 
@@ -8827,7 +8836,8 @@ def gate_broad_run_check(
     Returns `(ok, failing, ran)` — `ran` is False on a skip (nothing new to
     commit) and True when this call actually executed the gate set.
     """
-    tree = _current_tree_hash()
+    tree = _reuse_tree_key()
+    gate_set = _reuse_gate_set_digest(cfg, "broad")
     existing = read_gate_broad_run(gate_file)
     # Reuse only a GREEN record — T10's rule, which applies to any cached
     # verdict and not just the baseline's. `_current_tree_hash` excludes
@@ -8839,12 +8849,19 @@ def gate_broad_run_check(
     # replays a failure that no longer exists. That livelocked this gate twice:
     # once through the baseline record (fixed by T10) and once through this
     # one, which T10 did not cover.
+    # FEAT-LOOP-2026-0266/T02: the key is `_reuse_tree_key()` (also dropping the
+    # changelog path) and the record must carry the digest of the gate set that
+    # would run now; a record without `gate_set` is never reused.
     if (existing is not None and tree is not None
-            and existing["tree"] == tree and existing["ok"]):
+            and existing["tree"] == tree and existing["ok"]
+            and existing.get("gate_set") == gate_set):
         return existing["ok"], existing["failing"], False
+    t0 = time.monotonic()
     ok, failing = run_gate_broad_set(feature_dir, cfg)
+    duration = round(time.monotonic() - t0, 3)
     ran_at = dt.datetime.now(dt.timezone.utc).isoformat()
-    write_gate_broad_run(gate_file, tree or "", ran_at, ok, failing)
+    write_gate_broad_run(
+        gate_file, tree or "", ran_at, ok, failing, gate_set, duration)
     return ok, failing, True
 
 
@@ -8914,15 +8931,17 @@ def read_gate_close_suite(gate_file: Path) -> "dict | None":
         failing = []
     if not isinstance(failing, list):
         return None
+    gate_set = block.get("gate_set")
     return {
         "tree": tree, "ran_at": block.get("ran_at"), "ok": ok,
         "failing": failing, "duration_seconds": block.get("duration_seconds"),
+        "gate_set": gate_set if isinstance(gate_set, str) and gate_set else None,
     }
 
 
 def write_gate_close_suite(
     gate_file: Path, tree: str, ran_at: str, ok: bool, failing: list[dict],
-    duration_seconds: float = 0,
+    duration_seconds: float = 0, gate_set: str = "",
 ) -> None:
     """Persist a close-suite result into the gate file's `close_suite:` block
     via `write_frontmatter_block`, so other frontmatter lines survive
@@ -8930,6 +8949,7 @@ def write_gate_close_suite(
     lines = [
         "close_suite:", f"  tree: {tree}", f"  ran_at: {ran_at}",
         f"  ok: {'true' if ok else 'false'}",
+        f"  gate_set: {_yaml_double_quote(gate_set)}",
     ]
     if not failing:
         lines.append("  failing: []")
@@ -8952,17 +8972,21 @@ def gate_close_suite_check(
     """Run the `tier: close` set unless a GREEN record already covers this
     tree (FEAT-LOOP-2026-0266/T01), as `gate_broad_run_check` does for the
     broad set. Returns `(ok, failing, ran)`."""
-    tree = _current_tree_hash()
+    tree = _reuse_tree_key()
+    gate_set = _reuse_gate_set_digest(cfg, "close")
     existing = read_gate_close_suite(gate_file)
-    # Green-only reuse, for the reason `gate_broad_run_check` documents.
+    # Green-only reuse, for the reason `gate_broad_run_check` documents; the
+    # record's `gate_set` must match too (FEAT-LOOP-2026-0266/T02).
     if (existing is not None and tree is not None
-            and existing["tree"] == tree and existing["ok"]):
+            and existing["tree"] == tree and existing["ok"]
+            and existing.get("gate_set") == gate_set):
         return existing["ok"], existing["failing"], False
     t0 = time.monotonic()
     ok, failing = run_gate_close_set(feature_dir, cfg)
     duration = round(time.monotonic() - t0, 3)
     ran_at = dt.datetime.now(dt.timezone.utc).isoformat()
-    write_gate_close_suite(gate_file, tree or "", ran_at, ok, failing, duration)
+    write_gate_close_suite(
+        gate_file, tree or "", ran_at, ok, failing, duration, gate_set)
     return ok, failing, True
 
 
@@ -10445,6 +10469,27 @@ def read_gate_baseline(gate_file: Path) -> dict | None:
     }
 
 
+def _tree_key_for(rev: str, drop: "tuple[str, ...]") -> "str | None":
+    """Key for *rev*'s root tree: its top-level object IDs, minus the entries
+    named in *drop*, sorted and joined (FEAT-LOOP-2026-0266/T02). None when
+    *rev* does not resolve or nothing is left to key."""
+    result = subprocess.run(
+        ["git", "ls-tree", rev], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return None
+    object_ids = []
+    for line in result.stdout.splitlines():
+        meta, _, name = line.partition("\t")
+        if name in drop:
+            continue
+        parts = meta.split()
+        if len(parts) == 3:
+            object_ids.append(parts[2])
+    if not object_ids:
+        return None
+    return ":".join(sorted(object_ids))
+
+
 def _working_tree_key() -> "str | None":
     """Key for HEAD's tree plus uncommitted tracked changes, excluding
     `.specfuse/` (FEAT-LOOP-2026-0261/T02).
@@ -10461,21 +10506,7 @@ def _working_tree_key() -> "str | None":
         return None
     if stash.stdout.strip():
         rev = stash.stdout.strip()
-    result = subprocess.run(
-        ["git", "ls-tree", rev], capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        return None
-    object_ids = []
-    for line in result.stdout.splitlines():
-        meta, _, name = line.partition("\t")
-        if name == ".specfuse":
-            continue
-        parts = meta.split()
-        if len(parts) == 3:
-            object_ids.append(parts[2])
-    if not object_ids:
-        return None
-    return ":".join(sorted(object_ids))
+    return _tree_key_for(rev, (".specfuse",))
 
 
 def _current_tree_hash() -> "str | None":
@@ -10496,22 +10527,47 @@ def _current_tree_hash() -> "str | None":
     resolvable (e.g. no commits yet) so callers degrade to the sha-only
     comparison rather than raising.
     """
-    result = subprocess.run(
-        ["git", "ls-tree", "HEAD"], capture_output=True, text=True, check=False,
-    )
-    if result.returncode != 0:
-        return None
-    object_ids = []
-    for line in result.stdout.splitlines():
-        meta, _, name = line.partition("\t")
-        if name == ".specfuse":
-            continue
-        parts = meta.split()
-        if len(parts) == 3:
-            object_ids.append(parts[2])
-    if not object_ids:
-        return None
-    return ":".join(sorted(object_ids))
+    return _tree_key_for("HEAD", (".specfuse",))
+
+
+def _reuse_tree_key() -> "str | None":
+    """Key a broad-run or close-suite record is reused against
+    (FEAT-LOOP-2026-0266/T02): `_current_tree_hash`'s key with the changelog
+    path the project's mode writes dropped as well, so the close's own
+    changelog entry does not invalidate the run it follows. The baseline
+    record and the changed-file map keep `_current_tree_hash`."""
+    from specfuse.loop import changelog_fragments
+    drop = (".specfuse", *changelog_fragments.written_paths(REPO_ROOT))
+    return _tree_key_for("HEAD", drop)
+
+
+def _reuse_gate_set_digest(cfg: "dict | None", tier: str) -> str:
+    """`_gate_set_digest` of the gates the *tier* run would execute now, in
+    run order. A set `order_gate_set` rejects is digested in declared order:
+    the run reports the configuration error, and nothing green matches it."""
+    gates = (cfg or {}).get("code") or []
+    if tier == "broad":
+        try:
+            gates = order_gate_set(gates, cfg)
+        except ValueError:
+            pass
+        gates = resolve_gate_tiers(gates, "broad")
+    else:
+        gates = resolve_gate_tiers(gates, tier)
+        try:
+            gates = order_gate_set(gates, cfg)
+        except ValueError:
+            pass
+    return _gate_set_digest(gates)
+
+
+def _gate_set_digest(gate_set: list[dict]) -> str:
+    """SHA-256 over the run-order `(name, command)` pairs of *gate_set*
+    (FEAT-LOOP-2026-0266/T02): a record is reused only while the gates that
+    produced it are the gates that would run now."""
+    pairs = [[str(g.get("name")), str(g.get("command"))] for g in gate_set]
+    return hashlib.sha256(
+        json.dumps(pairs, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def read_gate_feature_oracle(gate_file: Path) -> "str | None":
@@ -16026,7 +16082,7 @@ def pre_close_verification(
         _broad_ok, _broad_failing, _broad_ran = gate_broad_run_check(
             gate.file, feature_dir, cfg)
     _broad_duration = round(time.monotonic() - _broad_t0, 3)
-    _broad_tree = _current_tree_hash() or "unresolvable"
+    _broad_tree = _reuse_tree_key() or "unresolvable"
     _broad_events = []
     if _broad_ran:
         # Emitted once per actual run (never on a dedup skip)
@@ -16115,7 +16171,7 @@ def pre_close_verification(
         _cs_ok, _cs_failing, _cs_ran = gate_close_suite_check(
             gate.file, feature_dir, cfg)
     _cs_duration = round(time.monotonic() - _cs_t0, 3)
-    _cs_tree = _current_tree_hash() or "unresolvable"
+    _cs_tree = _reuse_tree_key() or "unresolvable"
     _cs_events = []
     if _cs_ran:
         _cs_events.append(build_event(

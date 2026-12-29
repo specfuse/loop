@@ -35,6 +35,18 @@ CHANGELOG_FILE = "CHANGELOG.md"
 _SLUG_MAX = 40
 
 
+def written_paths(repo_root) -> tuple[str, ...]:
+    """Top-level paths `add` writes for the project's `changelog.mode`
+    (FEAT-LOOP-2026-0266/T02): `changelog.d` in `fragments`, else `CHANGELOG.md`.
+
+    The driver's reuse key drops exactly these entries, so a close that only
+    records its changelog entry does not invalidate a prior broad run.
+    """
+    if layout.load(repo_root).changelog.mode == "fragments":
+        return (FRAGMENT_DIR,)
+    return (CHANGELOG_FILE,)
+
+
 def normalize_trace(trace: str) -> str:
     """`#3563` -> `3563`, `FEAT-X/T01` -> `FEAT-X-T01`."""
     return trace.lstrip("#").replace("/", "-")
