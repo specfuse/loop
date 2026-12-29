@@ -176,6 +176,9 @@ class ReCloseTest(_CwdRestoringTestCase):
             _git(root, "commit", "-q", "-m", "specfuse only")
             self.assertIsNone(call())
             self.assertEqual(_count(counter), 1)
+            reused = [e for e in _read_events(events_path)
+                      if e["event_type"] == "close_suite_reused"]
+            self.assertEqual(len(reused), 1)
 
             # A commit adding code moves it.
             (root / "src").mkdir(exist_ok=True)

@@ -82,7 +82,10 @@ PHASE_GATE = "gate"
 PHASE_BETWEEN = "between"
 PHASE_STOPPED = "stopped"
 
-ACTIVITIES = ("attempt", "broad_run", "judge", "close", "batch_wait", "between")
+ACTIVITIES = (
+    "attempt", "broad_run", "close_suite", "judge", "close", "batch_wait",
+    "between",
+)
 
 # `work/` is gitignored by the scaffold. This keeps the status file out of git
 # in a project whose ignore rules do not cover it, and ignores nothing else.

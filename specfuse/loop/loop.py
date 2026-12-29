@@ -10427,6 +10427,69 @@ def format_broad_run_failure(
     return "\n".join(lines)
 
 
+def format_close_suite_failure(
+    gate_number: int, failing_gates: list[dict], tree: str,
+) -> str:
+    """Render the halt for a red `tier: close` suite (FEAT-LOOP-2026-0266/T03)
+    in `.specfuse/rules/operator-escalation.md`'s six parts, under
+    `escalation._PART_HEADINGS` (imported as `ESCALATION_PART_HEADINGS`, as
+    `format_human_unit_brief` does) so this brief and the escalation-issue body
+    cannot disagree about what the parts are called.
+
+    The suite runs once the broad run is green and before the terminal close
+    is auto-closed or dispatched, so no work unit is at fault and none was
+    charged.
+    """
+    failing = "\n".join(
+        f"  - {g['gate']}: {g['failure_class']} "
+        f"(signature: {g['failure_signature']})"
+        for g in failing_gates) or "  (none named)"
+    names = ", ".join(g["gate"] for g in failing_gates) or "(none named)"
+    lines = [
+        f"## {ESCALATION_PART_HEADINGS[0]}",
+        f"Gate {gate_number}'s work units are done and its once-per-gate "
+        f"broad run was clean. The `tier: close` suite then ran at tree "
+        f"{tree} and failed. The close has not been dispatched or "
+        f"auto-closed, and no work unit was charged for this.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[1]}",
+        f"Gate {gate_number} is blocked: the `tier: close` gate(s) {names} "
+        f"failed. That suite runs once per tree, immediately before a "
+        f"terminal close, for the checks too slow to run on every attempt.",
+        "",
+        "Failing check(s):",
+        failing,
+        "",
+        f"## {ESCALATION_PART_HEADINGS[2]}",
+        "Whether the failure is a real defect in this feature's work, which "
+        "needs a fix on this branch, or an environment problem that a re-run "
+        "will clear. The close cannot record a verdict over a red suite.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[3]}",
+        "A red `tier: close` gate stops the gate before the close, as a red "
+        "broad run does. Nothing in the driver can tell a real defect from a "
+        "flake, so it leaves that call to a person.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[4]}",
+        "1. **Fix it on this branch, then re-run** — reproduce the failing "
+        "check(s), fix them and re-run the driver. Pros: the close then "
+        "records a suite that passed. Cons: it costs a fix before the gate "
+        "can finish.",
+        "2. **Re-run unchanged** — if the failure was the environment, "
+        "re-run the driver; a red record is never reused, so the suite runs "
+        "again. Pros: no edit. Cons: wasted if the failure is real.",
+        "3. **Remove or retier the gate** — edit `.specfuse/verification.yml`. "
+        "Pros: unblocks the close. Cons: the feature then closes without "
+        "that check.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[5]}",
+        "Option 1 when the failing signature points at this feature's code; "
+        "option 2 only when it names the environment. Option 3 removes the "
+        "check that found the problem.",
+    ]
+    return "\n".join(lines)
+
+
 def read_gate_baseline(gate_file: Path) -> dict | None:
     """Return the gate's persisted probe record, or None if absent or malformed
     (FEAT-2026-0051/T02).
@@ -16053,6 +16116,35 @@ def progress_outlook_inputs(feature_dir: Path) -> dict:
     return inputs
 
 
+def _latest_green_result_ref(
+    events_path: Path, event_type: str, gate_number: int, tree: str,
+    gate_set: str,
+) -> "dict | None":
+    """`{event_type, timestamp}` of the latest *event_type* event in this
+    feature's log for the same gate, tree and gate set with `ok: true`, else
+    None (FEAT-LOOP-2026-0266/T03). A reuse event names this so a reader can
+    follow a skipped run back to the run it stands for."""
+    try:
+        lines = events_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            evt = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(evt, dict) or evt.get("event_type") != event_type:
+            continue
+        payload = evt.get("payload")
+        if (isinstance(payload, dict) and payload.get("ok") is True
+                and payload.get("gate") == gate_number
+                and payload.get("tree") == tree
+                and payload.get("gate_set") == gate_set):
+            return {"event_type": event_type,
+                    "timestamp": evt.get("timestamp")}
+    return None
+
+
 def pre_close_verification(
     wu, gate, feature_dir: Path, feature_id: str, events_path: Path,
     backend, cfg: dict, print_batch_summary=None,
@@ -16083,7 +16175,21 @@ def pre_close_verification(
             gate.file, feature_dir, cfg)
     _broad_duration = round(time.monotonic() - _broad_t0, 3)
     _broad_tree = _reuse_tree_key() or "unresolvable"
+    _broad_set = _reuse_gate_set_digest(cfg, "broad")
     _broad_events = []
+    if not _broad_ran:
+        # A skip says which run it stands for (FEAT-LOOP-2026-0266/T03).
+        _broad_rec = read_gate_broad_run(gate.file) or {}
+        _broad_events.append(build_event(
+            "broad_run_reused", feature_id, {
+                "gate": gate.number,
+                "tree": _broad_tree,
+                "gate_set": _broad_set,
+                "ran_at": _broad_rec.get("ran_at"),
+                "reused_event": _latest_green_result_ref(
+                    events_path, "broad_run_result", gate.number,
+                    _broad_tree, _broad_set),
+            }))
     if _broad_ran:
         # Emitted once per actual run (never on a dedup skip)
         # regardless of outcome — the per-probe record,
@@ -16093,6 +16199,7 @@ def pre_close_verification(
             "broad_run_result", feature_id, {
                 "gate": gate.number,
                 "tree": _broad_tree,
+                "gate_set": _broad_set,
                 "ok": _broad_ok,
                 "failing": [
                     {k: v for k, v in g.items()
@@ -16157,6 +16264,13 @@ def pre_close_verification(
             f"chore(loop): gate {gate.number} broad run "
             f"clean\n\nFeature: {feature_id}",
         )
+    elif _broad_events:
+        flush_events(events_path, _broad_events)
+        commit_bookkeeping(
+            _broad_bookkeeping,
+            f"chore(loop): gate {gate.number} broad run "
+            f"reused\n\nFeature: {feature_id}",
+        )
 
     if wu.type != "close":
         return None
@@ -16167,17 +16281,31 @@ def pre_close_verification(
         return None
     _cs_bookkeeping = [gate.file, events_path]
     _cs_t0 = time.monotonic()
-    with set_run_activity("broad_run"):
+    with set_run_activity("close_suite"):
         _cs_ok, _cs_failing, _cs_ran = gate_close_suite_check(
             gate.file, feature_dir, cfg)
     _cs_duration = round(time.monotonic() - _cs_t0, 3)
     _cs_tree = _reuse_tree_key() or "unresolvable"
+    _cs_set = _reuse_gate_set_digest(cfg, "close")
     _cs_events = []
+    if not _cs_ran:
+        _cs_rec = read_gate_close_suite(gate.file) or {}
+        _cs_events.append(build_event(
+            "close_suite_reused", feature_id, {
+                "gate": gate.number,
+                "tree": _cs_tree,
+                "gate_set": _cs_set,
+                "ran_at": _cs_rec.get("ran_at"),
+                "reused_event": _latest_green_result_ref(
+                    events_path, "close_suite_result", gate.number,
+                    _cs_tree, _cs_set),
+            }))
     if _cs_ran:
         _cs_events.append(build_event(
             "close_suite_result", feature_id, {
                 "gate": gate.number,
                 "tree": _cs_tree,
+                "gate_set": _cs_set,
                 "ok": _cs_ok,
                 "failing": [
                     {k: v for k, v in g.items() if k != "could_not_run"}
@@ -16187,21 +16315,40 @@ def pre_close_verification(
         _cs_events.extend(build_phase_gate_events("close", feature_id))
     if not _cs_ok:
         backend.set_gate(gate, "awaiting_review")
-        _cs_message = (
-            f"Gate {gate.number}: the `tier: close` suite failed at tree "
-            f"{_cs_tree}: "
-            + ", ".join(g["gate"] for g in _cs_failing)
-            + f". Fix it and re-run: {resume_command_for(feature_id)}")
-        _cs_events.append(build_event(
-            "human_escalation", feature_id, {
-                "reason": "close_suite_gate_failure",
-                "gate": gate.number,
-                "failing_gates": [
-                    {k: v for k, v in g.items() if k != "could_not_run"}
-                    for g in _cs_failing],
-                "message": _cs_message,
-                "tree": _cs_tree,
-            }))
+        _cs_cnr = next(
+            (g["could_not_run"] for g in _cs_failing
+             if g.get("could_not_run")), None)
+        _cs_plain = [
+            {k: v for k, v in g.items() if k != "could_not_run"}
+            for g in _cs_failing]
+        if _cs_cnr is not None:
+            # The environment refused a gate: say so, not "the gate is red".
+            _cs_message = format_could_not_run_brief(
+                wu, _cs_cnr, resume_command_for(feature_id))
+            _cs_events.append(build_event(
+                "human_escalation", feature_id, {
+                    "reason": "could_not_run",
+                    "gate": gate.number,
+                    "failing_gate": _cs_cnr["gate"],
+                    "marker": _cs_cnr["marker"],
+                    "failure_class": _cs_cnr["failure_class"],
+                    "failing_gates": _cs_plain,
+                    "message": _cs_message,
+                    "tree": _cs_tree,
+                }))
+        else:
+            _cs_message = format_close_suite_failure(
+                gate.number, _cs_failing, _cs_tree)
+            _cs_events.append(build_event(
+                "human_escalation", feature_id, {
+                    "reason": "close_suite_gate_failure",
+                    "gate": gate.number,
+                    "failing_gates": _cs_plain,
+                    "message": _cs_message,
+                    "tree": _cs_tree,
+                }))
+        _cs_events.append(build_arm_predicate_event(
+            feature_dir, feature_id, gate.number))
         flush_events(events_path, _cs_events)
         commit_bookkeeping(
             _cs_bookkeeping,
@@ -16211,12 +16358,12 @@ def pre_close_verification(
         print(f"\n{_cs_message}")
         print_batch_summary()
         return 1
-    if _cs_ran:
+    if _cs_events:
         flush_events(events_path, _cs_events)
         commit_bookkeeping(
             _cs_bookkeeping,
             f"chore(loop): gate {gate.number} close suite "
-            f"clean\n\nFeature: {feature_id}",
+            f"{'clean' if _cs_ran else 'reused'}\n\nFeature: {feature_id}",
         )
     return None
 

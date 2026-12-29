@@ -1,2 +1,4 @@
 - **FEAT-LOOP-2026-0266/T01**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0266/T02**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0266/T03**: Skips of the broad run and the close suite now emit `broad_run_reused` and `close_suite_reused`, each naming the result event it reuses. A red close suite halts the gate through the new `format_close_suite_failure` brief.
+  - note: `broad_run_result` and `close_suite_result` now carry `gate_set`, which the reuse scan matches on. A log written before this unit has no such event, so its reuse event reports `reused_event: null`.

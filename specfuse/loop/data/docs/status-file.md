@@ -29,7 +29,7 @@ Rules for a reader:
 | `attempt` | integer or null | Current attempt of `wu_id`. | Every write |
 | `max_attempts` | integer or null | Attempt limit of `wu_id`. | Every write |
 | `phase` | string | `agent`, `gate`, `between` or `stopped`. | Every write |
-| `activity` | string | What the run is doing: `attempt`, `broad_run`, `judge`, `close`, `batch_wait` or `between`. `close` is an attempt of a `close` or `close-intermediate` unit; `phase` keeps its own values. | Every write |
+| `activity` | string | What the run is doing: `attempt`, `broad_run`, `close_suite`, `judge`, `close`, `batch_wait` or `between`. `close_suite` is the once-per-tree `tier: close` suite that runs before a terminal close. `close` is an attempt of a `close` or `close-intermediate` unit; `phase` keeps its own values. | Every write |
 | `gate` | string or null | Name of the gate command running, when one does. | Every write |
 | `gates_running` | array of strings | Names of the gate commands running, in start order. | Every write |
 | `started_at` | string | ISO 8601 UTC time the current unit (or the run, between units) started. | Every write |

@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0266/T03
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 4.00
 effort: high
 produces_driver_helper:
@@ -23,6 +23,13 @@ runs_tests:
   - tests/test_caller_check_ratchet.py
 model: sonnet
 gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T13:26:32.347271+00:00
+attempts: 1
+duration_seconds: 385.432
+cost_usd: 0.654724
+input_tokens: 54
+output_tokens: 17480
 ---
 
 # T03 — a reuse says what it reused, and a red close suite halts the gate
