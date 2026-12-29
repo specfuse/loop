@@ -142,7 +142,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0261) |
 | FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0262) |
 | FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | done | `.specfuse/features/FEAT-LOOP-2026-0263-unit-waits/` | [→ archive](roadmap-archive.md#feat-loop-2026-0263) |
-| FEAT-LOOP-2026-0264 | `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it | planned | — | [→ detail](#feat-loop-2026-0264) |
+| FEAT-LOOP-2026-0264 | `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it | done | `.specfuse/features/FEAT-LOOP-2026-0264-specfuse-rearm/` | [→ archive](roadmap-archive.md#feat-loop-2026-0264) |
 | FEAT-LOOP-2026-0265 | Arming warns when a gate's `feature_oracle` cannot pass after its first unit | planned | — | [→ detail](#feat-loop-2026-0265) |
 | FEAT-LOOP-2026-0266 | A re-close at an unchanged code tree reuses the broad run and the full-suite result | planned | — | [→ detail](#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
@@ -932,17 +932,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Goal.** Add a `consumer_visible: none` PLAN field that lets a feature with no consumer-visible change auto-close its terminal gate again; make close-k fail when the consumer-visible section is absent rather than pass; and add a release-time backstop that refuses to stamp a release when a FEAT merged since the previous tag has no trace in the new section, unless it declared `consumer_visible: none`.
 
 **Benefits.** No feature ships without a changelog trace, whatever path it closed through; features with nothing to announce keep a cheap auto-close; a wrong `n/a` or a manual close is caught before release, not by a downstream consumer.
-
-**Status: planned.**
-
-<a id="feat-loop-2026-0264"></a>
-## FEAT-LOOP-2026-0264 — `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it
-
-**Why.** Re-arming a work unit is a hand edit of frontmatter guided by `/unblock-wu`'s prose: `status`, `attempts: 0`, `re_arm_count`, a six-field `re_arm_history` entry, the gate's `awaiting_review` back to `open`, and for a close, clearing `verdict:`. Each step is a chance to get it wrong, and the skill itself missed the last one (#3826, fixed in the driver's re-arm fold). Observed 2026-12-25 on a consumer: a hand re-arm kept a judge-lowered verdict and cost an hour and a third close; a second hand edit matched `status: done` inside `re_arm_history` (`prior_status: done`) and only an assertion stopped it corrupting the history. The v0.38.0 dogfood re-armed by hand about eight times. Tracks #3837.
-
-**Goal.** `specfuse rearm <WU-ID> --reason "<operator's words>"` refuses an empty reason, a `type: human` unit, and a spinning-escalated unit without `--reproduced`/`--override` (the rules the skill already states); writes status, attempts, `re_arm_count` and the history entry in one frontmatter write; clears `verdict:` on close units; reopens the gate if it is `awaiting_review`; lints the feature and prints the resume command. `/unblock-wu` calls it instead of describing the edit. Settle in drafting whether the `--unsandboxed --rationale` path and the `type: human` `--done --evidence` path belong in the same command.
-
-**Benefits.** The re-arm rules live in tested code, not in prose an agent re-implements each time. A re-arm can no longer leave a stale verdict, a malformed history entry or a gate stuck in `awaiting_review`. The operator's reason is still the operator's: the command records it and never drafts it.
 
 **Status: planned.**
 

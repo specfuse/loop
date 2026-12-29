@@ -101,9 +101,9 @@ the verdict to `met` or `not_met`, then re-fire.
   diagnosis: what's blocked, likely root cause, options, recommended action. Run
   this first when the driver stops unexpectedly.
 - **`/unblock-wu`** — re-arm one or more `blocked_human` WUs after you fix the
-  underlying cause (credentials, spec ambiguity, missing dep). Flips
-  `blocked_human → pending`, resets attempts, re-opens the gate if needed, prints
-  the resume command.
+  underlying cause (credentials, spec ambiguity, missing dep). Runs
+  `python3 -m specfuse.loop.rearm`, which flips `blocked_human → pending`, resets
+  attempts, re-opens the gate if needed and prints the resume command.
 - **`/answer-escalation`** — work the `needs-human` GitHub queue one issue at a
   time. Reads one parked escalation, explains in plain English what stopped the
   agent, and records one of four dispositions: **hand off** to the skill that
