@@ -166,3 +166,19 @@ class JudgeBundleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MissingGateFileTest(unittest.TestCase):
+    """A prompt or judge bundle built where the gate file does not exist (the
+    judge's own tests build one from a bare feature folder) reports no record;
+    it does not raise FileNotFoundError."""
+
+    def test_missing_gate_file_reports_no_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            with mock.patch.object(loop, "_reuse_tree_key", return_value=TREE):
+                lines = loop._verification_record_lines(fdir, 1, CFG)
+        self.assertEqual(lines, [
+            "- Broad run (`tests`): no record at this gate.",
+            "- Close suite (`functional`): no record at this gate.",
+        ])

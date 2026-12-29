@@ -7217,7 +7217,9 @@ def _verification_record_lines(
             lines.append(f"- {label}: none declared.")
             continue
         gates = ", ".join(f"`{n}`" for n in names) or "no gates"
-        record = reader(gate_file)
+        # A gate file that does not exist (a judge or prompt built outside a
+        # gate, as the judge's own tests do) has no record, not an error.
+        record = reader(gate_file) if gate_file.is_file() else None
         if record is None:
             lines.append(f"- {label} ({gates}): no record at this gate.")
             continue
