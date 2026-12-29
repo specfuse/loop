@@ -5,7 +5,7 @@ slug: specfuse-rearm
 branch: feat/FEAT-LOOP-2026-0264-specfuse-rearm
 roadmap_goal: Re-arming a work unit is one command that refuses what the re-arm rules refuse and writes status, attempts, the re-arm count and history, a close's verdict and the gate's status correctly every time, with the operator's reason recorded verbatim, and `/unblock-wu` calls it instead of describing a hand edit.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3837
 planned_cost_usd: 20.00
 ---

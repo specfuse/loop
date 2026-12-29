@@ -43,6 +43,26 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0264"></a>
+## FEAT-LOOP-2026-0264 — `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it
+
+**Why.** Re-arming a work unit is a hand edit of frontmatter guided by `/unblock-wu`'s prose: `status`, `attempts: 0`, `re_arm_count`, a six-field `re_arm_history` entry, the gate's `awaiting_review` back to `open`, and for a close, clearing `verdict:`. Each step is a chance to get it wrong, and the skill itself missed the last one (#3826, fixed in the driver's re-arm fold). Observed 2026-12-25 on a consumer: a hand re-arm kept a judge-lowered verdict and cost an hour and a third close; a second hand edit matched `status: done` inside `re_arm_history` (`prior_status: done`) and only an assertion stopped it corrupting the history. The v0.38.0 dogfood re-armed by hand about eight times. Tracks #3837.
+
+**Goal.** `specfuse rearm <WU-ID> --reason "<operator's words>"` refuses an empty reason, a `type: human` unit, and a spinning-escalated unit without `--reproduced`/`--override` (the rules the skill already states); writes status, attempts, `re_arm_count` and the history entry in one frontmatter write; clears `verdict:` on close units; reopens the gate if it is `awaiting_review`; lints the feature and prints the resume command. `/unblock-wu` calls it instead of describing the edit. Settle in drafting whether the `--unsandboxed --rationale` path and the `type: human` `--done --evidence` path belong in the same command.
+
+**Benefits.** The re-arm rules live in tested code, not in prose an agent re-implements each time. A re-arm can no longer leave a stale verdict, a malformed history entry or a gate stuck in `awaiting_review`. The operator's reason is still the operator's: the command records it and never drafts it.
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- In the `specfuse` umbrella repo, add `"rearm": ("specfuse.loop.rearm:main", None, "re-arm a
+  blocked work unit")` to `DELEGATED_COMMANDS` after the loop release carrying this module, so
+  `specfuse rearm` works (Assumption A1).
+- The next real halt in this repo or a consumer is re-armed with `/unblock-wu` through the command,
+  and the following `specfuse run` dispatches it with a `re_arm_dispatched` event carrying the
+  operator's reason.
+
 <a id="feat-loop-2026-0081"></a>
 ## FEAT-LOOP-2026-0081 — Feature-ID collision prevention
 
