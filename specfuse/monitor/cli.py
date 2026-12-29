@@ -52,7 +52,9 @@ from specfuse.loop.escalation import _default_runner
 from specfuse.loop.lint_monitoring import CHECK_TYPES, RUNNER_VALUES, validate_monitoring
 from specfuse.monitor.adapters import resolve_telemetry
 from specfuse.monitor.fingerprint import fingerprint_artifact
-from specfuse.monitor.sensitivity import SECURITY, check_is_sensitive
+from specfuse.monitor.sensitivity import (
+    DEFAULT_VULNERABILITY_REPORT_FIELDS, SECURITY, check_is_sensitive,
+)
 from specfuse.monitor import issues as _issues
 from specfuse.monitor.issues import (
     SeenThisRun, _render_title, find_rollup_issue, record_finding, record_rollup,
@@ -767,6 +769,8 @@ def run_cycle(
                         tuple(f for f in fields if isinstance(f, str) and f)
                         if isinstance(fields, list) else None
                     )
+                    if "report_fields" not in check and check.get("type") == "vulnerability":
+                        report_fields = DEFAULT_VULNERABILITY_REPORT_FIELDS
                     artifacts = [
                         replace(
                             a, sensitivity=SECURITY, check_index=check_index,
