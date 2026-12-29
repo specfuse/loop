@@ -5,3 +5,5 @@
 - **FEAT-LOOP-2026-0264/T03**: attempt 2 outcome=passed
 - **FEAT-LOOP-2026-0264/T04**: rearm.py gains --unsandboxed/--rationale, multi-line reasons as |-/|+ blocks, --answer-ref validation, and failure_evidence copied from a could_not_run last attempt; tests/test_rearm_unsandboxed.py added.
 - **FEAT-LOOP-2026-0264/T05**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0264/G1-CLOSE**: Closed FEAT-LOOP-2026-0264 with RETROSPECTIVE.md, FOLLOW-UPS.md, a changelog fragment, per-criterion state and LEARNINGS-pending.md; all six clauses held and 21 of 23 mutation probes were caught.
+  - note: Add `specfuse rearm` to the umbrella's DELEGATED_COMMANDS after the loop release carries rearm.py (PLAN.md A1), then re-arm the next real halt through /unblock-wu to exercise the driver path.

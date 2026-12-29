@@ -1,8 +1,9 @@
 ---
 id: FEAT-LOOP-2026-0264/G1-CLOSE
 type: close
-status: pending
-attempts: 0
+status: done
+attempts: 1
+verdict: met
 planned_cost_usd: 5.00
 auto_close_disabled: true
 judge_edit_acknowledged:
@@ -10,6 +11,15 @@ judge_edit_acknowledged:
     - specfuse/loop/arm_eval.py
     - specfuse/loop/rearm.py
   reason: "nothing loosens what grades a feature"
+model: sonnet
+effort: high
+gate_set: plannext
+driver_version: 0.38.0
+started_at: 2026-12-29T03:18:03.706160+00:00
+duration_seconds: 336.186
+cost_usd: 1.256503
+input_tokens: 76
+output_tokens: 31934
 ---
 
 # G1-CLOSE — terminal close
