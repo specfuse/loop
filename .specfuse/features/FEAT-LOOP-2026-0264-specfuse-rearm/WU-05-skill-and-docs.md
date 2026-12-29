@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0264/T05
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 2.00
 produces:
   - plugins/specfuse/skills/unblock-wu/SKILL.md
@@ -12,6 +12,15 @@ produces:
   - docs/skills.md
   - specfuse/loop/data/docs/skills.md
   - tests/test_rearm_skill_docs.py
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T02:31:03.107525+00:00
+duration_seconds: 48.743
+cost_usd: 0.262576
+input_tokens: 18
+output_tokens: 6731
 ---
 
 # T05 — `/unblock-wu` calls the command; the docs name it

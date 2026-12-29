@@ -684,8 +684,10 @@ cumulative audit fields track cross-attempt state:
 `cumulative_output_tokens`. For the field-level spec (initialization
 values, write ownership, append semantics) see
 `.specfuse/templates/WU.template.md` frontmatter notes. The driver
-maintains the cumulative fields; `/unblock-wu` writes `re_arm_history`
-entries; `/gate-status` surfaces `re_arm_count` prominently on any WU
+maintains the cumulative fields; `/unblock-wu` runs
+`python3 -m specfuse.loop.rearm` (`specfuse rearm`), which writes the
+`re_arm_history` entry in one frontmatter write, reopens the gate and prints
+the resume command; `/gate-status` surfaces `re_arm_count` prominently on any WU
 where it is > 0.
 
 ## 4. The five-section work-unit contract
