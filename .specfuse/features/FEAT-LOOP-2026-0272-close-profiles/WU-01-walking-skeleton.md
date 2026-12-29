@@ -1,8 +1,8 @@
 ---
 id: FEAT-LOOP-2026-0272/T01
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 5.50
 effort: high
 produces:
@@ -12,6 +12,14 @@ produces:
   - specfuse/loop/loop.py
   - specfuse/loop/arm_eval.py
   - tests/test_close_profile_oracle.py
+model: sonnet
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T03:25:13.131068+00:00
+duration_seconds: 163.815
+cost_usd: 0.708854
+input_tokens: 50
+output_tokens: 14916
 ---
 
 # T01 — walking skeleton: an adopted on-plan close passes without a lesson

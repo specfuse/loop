@@ -276,6 +276,13 @@ def changelog_has_entry_for_feature(repo_root, feature_id: str) -> bool:
 # --------------------------------------------------------------------------- #
 
 
+#: Every close profile; a requirement that names none applies under both.
+#: Spelled here, not imported from ``close_profile``, which imports ``loop``.
+ALL_PROFILES = frozenset({"full", "light"})
+FULL_ONLY = frozenset({"full"})
+FULL_PROFILE = "full"
+
+
 @dataclass(frozen=True)
 class Requirement:
     """One closing-artifact requirement, as data.
@@ -301,6 +308,11 @@ class Requirement:
     heading_level: Optional[int] = None
     frontmatter_field: Optional[str] = None
     allowed_values: Optional[frozenset] = field(default=None)
+    #: The close profiles (``close_profile.CLOSE_PROFILES``) this requirement
+    #: applies under. Default: both. close-b / close-intermediate-b carry
+    #: ``{"full"}`` — a ``light`` close does not owe a lesson
+    #: (FEAT-LOOP-2026-0272 decisions 4, 17).
+    profiles: frozenset = field(default=ALL_PROFILES)
 
 
 CLOSING_REQUIREMENTS: dict[str, list[Requirement]] = {
@@ -321,6 +333,7 @@ CLOSING_REQUIREMENTS: dict[str, list[Requirement]] = {
             ),
             file=LEARNINGS_PATH,
             enforced_by="assert_learnings_appended_or_noop",
+            profiles=FULL_ONLY,
         ),
         Requirement(
             id="close-c", wu_type="close", phase="pre-squash",
@@ -467,6 +480,7 @@ CLOSING_REQUIREMENTS: dict[str, list[Requirement]] = {
             ),
             file=LEARNINGS_PATH,
             enforced_by="assert_learnings_appended_or_noop",
+            profiles=FULL_ONLY,
         ),
         Requirement(
             id="close-intermediate-c", wu_type="close-intermediate", phase="pre-squash",
@@ -538,5 +552,30 @@ def all_requirements() -> list[Requirement]:
     return out
 
 
-def requirements_for(wu_type: str) -> list[Requirement]:
-    return CLOSING_REQUIREMENTS.get(wu_type, [])
+def requirements_for(wu_type: str, profile: str = FULL_PROFILE) -> list[Requirement]:
+    """The requirements a *wu_type* is held to under close *profile*.
+
+    ``full`` (the default) returns every requirement, in registry order.
+    """
+    return [
+        req for req in CLOSING_REQUIREMENTS.get(wu_type, [])
+        if profile in req.profiles
+    ]
+
+
+def requirement_profiles(wu_type: str, enforced_by: str) -> frozenset:
+    """Profiles under which *wu_type*'s guard named *enforced_by* is required.
+
+    The union over the registry entries of that type naming the guard. A guard
+    the registry does not name for the type is required under every profile.
+    """
+    entries = [
+        req for req in CLOSING_REQUIREMENTS.get(wu_type, [])
+        if req.enforced_by == enforced_by
+    ]
+    if not entries:
+        return ALL_PROFILES
+    out: frozenset = frozenset()
+    for req in entries:
+        out = out | req.profiles
+    return out

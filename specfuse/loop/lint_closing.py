@@ -34,6 +34,7 @@ from .loop import (
     reflection_required,
     summarize_attempt_failure_classes,
 )
+from .close_profile import effective_close_profile
 from .lint_plan import _find_task_graph_block, read_frontmatter
 
 _CLOSING_TYPES = frozenset({"close", "close-intermediate", "plan-next"})
@@ -55,6 +56,7 @@ class ClosingContext:
     _diff_paths: list[str] | None = field(default=None, repr=False)
     _failures_present: bool | None = field(default=None, repr=False)
     _off_plan: bool | None = field(default=None, repr=False)
+    profile: str = creq.FULL_PROFILE
 
     def changed_paths(self) -> list[str]:
         if self._diff_paths is None:
@@ -537,7 +539,11 @@ def lint_closing(feature_dir: Path) -> tuple[list[str], list[str]]:
     findings: list[str] = []
     notes: list[str] = []
 
-    for req in creq.requirements_for(ctx.wu_type):
+    # One resolver for every reader (FEAT-LOOP-2026-0272 decision 6): the
+    # driver's guards ask the same function, so lint and guards cannot differ.
+    ctx.profile = effective_close_profile(feature_dir, ctx.gate_num).profile
+
+    for req in creq.requirements_for(ctx.wu_type, ctx.profile):
         if req.phase == "post-pass":
             notes.append(
                 f"NOTE: {req.id} ({req.enforced_by}) is checked post-pass, "

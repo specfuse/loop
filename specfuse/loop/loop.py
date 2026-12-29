@@ -13959,8 +13959,21 @@ def assert_closing_deliverables(
     # sections spins to a block (and can oscillate — fix A, drop B, regress A).
     # Run every assertion each attempt and return the complete unmet list so a
     # single attempt can satisfy them all and a re-fix re-checks everything.
+    #
+    # A guard whose registry entry excludes the effective close profile is
+    # skipped (FEAT-LOOP-2026-0272 decision 17). Matched on `enforced_by`, the
+    # same key `lint --closing` dispatches on, so lint and guards cannot
+    # disagree. The profile is read here, at use, never stored (decision 22).
+    from .close_profile import effective_close_profile
+    from .closing_requirements import requirement_profiles
+
+    profile = effective_close_profile(
+        feature_dir, _gate_number_from_wu_id(wu.wu_id),
+    ).profile
     failures = []
     for fn in assertions:
+        if profile not in requirement_profiles(wu.type, fn.__name__):
+            continue
         ok, reason = fn(wu, feature_dir, repo_root, head_before)
         if not ok:
             failures.append(reason)
