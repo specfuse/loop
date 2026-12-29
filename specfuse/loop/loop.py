@@ -13530,11 +13530,28 @@ def run_judge_session(
     # take their pinned branch and lowered a correct `met` to `not_met` on
     # evidence that was an artifact of its environment. See
     # `child_env_without_pin_marker`.
-    proc = subprocess.run(
-        build_judge_cmd(), input=prompt, capture_output=True, text=True,
-        check=False, timeout=timeout, env=child_env_without_pin_marker(),
+    #
+    # The session runs in its own process group (#3851). A judge reproduces
+    # measurements by running the project's commands; `subprocess.run`'s
+    # timeout killed `claude` alone, and a full suite the judge had started
+    # kept the project's test pool and CPU busy after the session was gone.
+    # On timeout the whole group is killed before `TimeoutExpired` reaches
+    # `judge_close`, which still owns what a timeout means.
+    spawn = ({"creationflags": getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+             if sys.platform == "win32" else {"start_new_session": True})
+    proc = subprocess.Popen(  # nosec B603 - argv from build_judge_cmd
+        build_judge_cmd(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, env=child_env_without_pin_marker(),
+        **spawn,
     )
-    return parse_claude_json_output(proc.stdout or "")
+    try:
+        stdout, _ = proc.communicate(input=prompt, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_session_tree(proc)
+        proc.communicate()
+        raise
+    return parse_claude_json_output(stdout or "")
 
 
 def _feature_integration_merge_base(

@@ -44,6 +44,10 @@ BASELINE = {
     "migrate_legacy",
     "ratified_after_override",
     "released_section_drift",
+    # Reached as `judge_close`'s default `runner` (`run = runner or
+    # run_judge_session`), a reference the `name(` scan does not count; listed
+    # since its own test calls it directly (#3851).
+    "run_judge_session",
     "stamp_release",
     "sweep_arm_predicate",
     "triaged_bug_intake",
