@@ -28,7 +28,7 @@ __all__ = ("main", "rearm")
 
 
 def _resolve(wu_id: str, feature_arg: Optional[str]):
-    """(feature_dir, ref) for *wu_id*; exits 1 naming the id when unknown."""
+    """(feature_dir, ref, gate) for *wu_id*; exits 1 naming the id when unknown."""
     try:
         if feature_arg is None and "/" in wu_id:
             feature_dir = loop._resolve_feature_dir(
@@ -41,14 +41,14 @@ def _resolve(wu_id: str, feature_arg: Optional[str]):
             print(f"ERROR: cannot resolve {wu_id!r}: {exc.code}",
                   file=sys.stderr)
         raise SystemExit(1) from None
-    ref = next(
-        (ref for gate in gates for ref in gate.refs
+    found = next(
+        ((ref, gate) for gate in gates for ref in gate.refs
          if wu_id in (ref["id"], ref["id"].rsplit("/", 1)[-1])), None)
-    if ref is None:
+    if found is None:
         print(f"ERROR: no work unit {wu_id!r} in {feature_dir.name}'s PLAN.md "
               f"graph", file=sys.stderr)
         raise SystemExit(1)
-    return feature_dir, ref
+    return feature_dir, found[0], found[1]
 
 
 def _top_level(block: list[str], key: str) -> Optional[int]:
@@ -121,6 +121,18 @@ def refusal(fm: dict, wu_id: str, reason: str, reproduced: bool = False,
     return None
 
 
+def _gate_reopen(gate) -> Optional[Path]:
+    """The gate file when it reads `awaiting_review`, else None."""
+    if gate is None:
+        return None
+    try:
+        fm, _ = loop.read_frontmatter(gate.file)
+    except OSError:
+        return None
+    return gate.file if str(fm.get("status") or "") == "awaiting_review" \
+        else None
+
+
 def _plan(path: Path, reason: str, now: Optional[str], reproduced: bool,
           override: bool):
     """(new_text, change_lines) for re-arming *path*; writes nothing."""
@@ -146,6 +158,10 @@ def _plan(path: Path, reason: str, now: Optional[str], reproduced: bool,
             str(fm.get("escalation_failure_signature") or ""))
     if override:
         put("re_arm_override", "true")
+    if (str(fm.get("type") or "") in _CLOSE_TYPES
+            and _top_level(block, "verdict") is not None):
+        del block[_top_level(block, "verdict")]
+        changes.append("remove verdict")
 
     start = _top_level(block, "re_arm_history")
     if start is None:
@@ -197,7 +213,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="print the planned changes and write nothing")
     args = ap.parse_args(argv)
 
-    feature_dir, ref = _resolve(args.wu_id, args.feature)
+    feature_dir, ref, gate = _resolve(args.wu_id, args.feature)
     path = feature_dir / ref["file"]
     fm0, _ = loop.read_frontmatter(path)
     why = refusal(fm0, args.wu_id, args.reason, args.reproduced,
@@ -211,10 +227,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                args.override)
         print(f"dry run: would re-arm {args.wu_id}; nothing written")
         print("\n".join(changes))
+        gate_file = _gate_reopen(gate)
+        if gate_file is not None:
+            print(f"set gate {gate_file.name} status: open "
+                  f"(was awaiting_review)")
         return 0
     rearm(path, reason, reproduced=args.reproduced, override=args.override)
+    gate_file = _gate_reopen(gate)
+    if gate_file is not None:
+        loop.write_frontmatter_field(gate_file, "status", "open")
     fm, _graph = loop.load_graph(feature_dir)
     feature_id = fm.get("feature_id") or feature_dir.name
+    from . import lint_plan
+    findings = lint_plan.lint(feature_dir)
+    errs = [f for f in findings if not f.startswith("WARN")]
+    if findings:
+        print("\n".join(findings), file=sys.stderr)
+    if errs:
+        print(f"re-arm of {args.wu_id} was written, but the feature fails "
+              f"lint; resume command withheld until it is fixed",
+              file=sys.stderr)
+        return 1
     print(loop.resume_command_for(feature_id))
     return 0
 

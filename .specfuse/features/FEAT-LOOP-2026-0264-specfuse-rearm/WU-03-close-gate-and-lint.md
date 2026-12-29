@@ -1,18 +1,18 @@
 ---
 id: FEAT-LOOP-2026-0264/T03
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 2
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_close_gate.py
   - tests/test_rearm_oracle.py
   - tests/test_rearm_refusals.py
-duration_seconds: 0.0
-cost_usd: 0.0
-input_tokens: 0
-output_tokens: 0
+duration_seconds: 120.367
+cost_usd: 0.444525
+input_tokens: 36
+output_tokens: 9948
 re_arm_history:
   -
     timestamp: 2026-12-29T01:34:58+00:00
@@ -28,6 +28,11 @@ cumulative_input_tokens: 44
 cumulative_output_tokens: 15059
 cumulative_attempts: 2
 folded_through_re_arm: 1
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T02:27:17.022209+00:00
 ---
 
 # T03 — a re-armed close loses its verdict, the gate reopens, the feature is linted

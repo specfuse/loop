@@ -24,7 +24,16 @@ PLAN = (
     "      - id: {fid}/T01\n        file: WU-01.md\n        depends_on: []\n"
     "```\n"
 )
-BODY = "\n# T01 — thing\n\nBody text: keep me.\n\n- item\n"
+BODY = (
+    "\n# T01 — thing\n\nBody text: keep me.\n\n- item\n\n"
+    "**Context.** c\n\n**Acceptance criteria.**\n\n1. a\n\n"
+    "**Do not touch.** n\n\n**Verification.** v\n\n"
+    "**Escalation triggers.** e\n"
+)
+CLOSE_WU = (
+    "---\nid: {fid}/T02\ntype: close\nstatus: pending\nattempts: 0\n"
+    "depends_on: [{fid}/T01]\n---\n" + BODY.replace("T01", "T02")
+)
 BLOCKED = (
     "---\nid: {fid}/T01\ntype: implementation\nstatus: blocked_human\n"
     "attempts: 3\ncost_usd: 1.25\nduration_seconds: 42.5\n---\n" + BODY
@@ -49,8 +58,19 @@ class Base(unittest.TestCase):
         self.root = Path(tmp.name)
         feat = self.root / ".specfuse" / "features" / self.folder
         feat.mkdir(parents=True)
-        (feat / "PLAN.md").write_text(PLAN.format(fid=self.fid))
-        (feat / "GATE-01.md").write_text("---\ngate: 1\nstatus: open\n---\n\n# G\n")
+        plan = PLAN.format(fid=self.fid)
+        if "type: close\n" not in wu_text:
+            plan = plan.replace("```\n", (
+                f"      - id: {self.fid}/T02\n        file: WU-02.md\n"
+                f"        depends_on: [{self.fid}/T01]\n```\n"), 1) \
+                if plan.endswith("```\n") else plan
+            follow = CLOSE_WU
+            if "type: close-intermediate" in wu_text:
+                follow = CLOSE_WU.replace("type: close", "type: plan-next")
+            (feat / "WU-02.md").write_text(follow.format(fid=self.fid))
+        (feat / "PLAN.md").write_text(plan)
+        (feat / "GATE-01.md").write_text(
+            "---\ngate: 1\nstatus: open\nfeature_oracle: \"true\"\n---\n\n# G\n")
         (feat / "WU-01.md").write_text(wu_text.format(fid=self.fid))
         return feat / "WU-01.md"
 
