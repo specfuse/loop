@@ -1,2 +1,3 @@
 - **FEAT-LOOP-2026-0264/T01**: Added specfuse/loop/rearm.py (main/rearm, one-write re-arm of a blocked unit, prints resume command), classified it in JUDGE_MODULES, and added tests/test_rearm_oracle.py.
 - **FEAT-LOOP-2026-0264/T02**: rearm.py now refuses forbidden re-arms, records the spinning attestation (--reproduced/--override) and supports --dry-run; the new refusals suite passes (12 tests), but one T01 oracle test contradicts T02 criterion 2.
+- **FEAT-LOOP-2026-0264/T02**: attempt 1 outcome=passed

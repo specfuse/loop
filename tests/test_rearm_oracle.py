@@ -30,7 +30,7 @@ BLOCKED = (
     "attempts: 3\ncost_usd: 1.25\nduration_seconds: 42.5\n---\n" + BODY
 )
 REARMED_ONCE = (
-    "---\nid: {fid}/T01\ntype: implementation\nstatus: done\nattempts: 1\n"
+    "---\nid: {fid}/T01\ntype: close\nstatus: done\nattempts: 1\n"
     "re_arm_count: 1\nre_arm_history:\n  -\n"
     "    timestamp: 2026-12-02T10:00:00+00:00\n"
     "    prior_status: done\n    prior_attempts: 1\n"

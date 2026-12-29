@@ -87,8 +87,43 @@ def _history_entry(fm: dict, reason: str, now: str) -> list[str]:
     ]
 
 
-def rearm(path: Path, reason: str, now: Optional[str] = None) -> None:
-    """Re-arm the unit file *path* with a single write."""
+REARMABLE = ("blocked_human for every non-human type; done for "
+             "close and close-intermediate units")
+_CLOSE_TYPES = ("close", "close-intermediate")
+_SPINNING = "spinning_signature_repeat"
+
+
+def refusal(fm: dict, wu_id: str, reason: str, reproduced: bool = False,
+            override: bool = False) -> Optional[str]:
+    """One plain-English line naming why *fm* may not be re-armed, or None."""
+    if not reason.strip():
+        return "refused: --reason must be a non-empty rationale"
+    wu_type = str(fm.get("type") or "")
+    status = str(fm.get("status") or "")
+    if wu_type == loop.HUMAN_WU_TYPE:
+        return (f"refused: {wu_id} is a type: human unit and is never "
+                f"re-armed; run /unblock-wu {wu_id} --done --evidence "
+                f"\"<what you did>\" instead")
+    if not (status == "blocked_human"
+            or (status == "done" and wu_type in _CLOSE_TYPES)):
+        return (f"refused: {wu_id} has status {status or '<none>'!r} and "
+                f"type {wu_type or '<none>'!r}; re-armable: {REARMABLE}")
+    spinning = fm.get("escalation_reason") == _SPINNING
+    if (reproduced or override) and not spinning:
+        return (f"refused: --reproduced/--override apply only to a unit "
+                f"escalated with escalation_reason: {_SPINNING}; "
+                f"{wu_id} was not")
+    if spinning and not (reproduced or override):
+        sig = fm.get("escalation_failure_signature") or "<unrecorded>"
+        return (f"refused: {wu_id} escalated on {_SPINNING} "
+                f"(signature: {sig}); reproduce the failure and pass "
+                f"--reproduced, or pass --override to bypass explicitly")
+    return None
+
+
+def _plan(path: Path, reason: str, now: Optional[str], reproduced: bool,
+          override: bool):
+    """(new_text, change_lines) for re-arming *path*; writes nothing."""
     fm, _body = loop.read_frontmatter(path)
     lines = path.read_text().splitlines()
     j = 1
@@ -97,10 +132,20 @@ def rearm(path: Path, reason: str, now: Optional[str] = None) -> None:
     block = lines[1:j]
     now = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
     entry = _history_entry(fm, reason, now)
+    changes: list[str] = []
 
-    _set_scalar(block, "status", "pending")
-    _set_scalar(block, "attempts", 0)
-    _set_scalar(block, "re_arm_count", loop._int_or_zero(fm.get("re_arm_count")) + 1)
+    def put(key, value):
+        _set_scalar(block, key, value)
+        changes.append(f"set {key}: {loop._render_frontmatter_scalar(value)}")
+
+    put("status", "pending")
+    put("attempts", 0)
+    put("re_arm_count", loop._int_or_zero(fm.get("re_arm_count")) + 1)
+    if reproduced:
+        put("reproduced_signature",
+            str(fm.get("escalation_failure_signature") or ""))
+    if override:
+        put("re_arm_override", "true")
 
     start = _top_level(block, "re_arm_history")
     if start is None:
@@ -119,8 +164,17 @@ def rearm(path: Path, reason: str, now: Optional[str] = None) -> None:
             # inline form (`re_arm_history: []`): replace with a block list
             block[start] = "re_arm_history:"
         block[end:end] = entry
+    changes.append("add re_arm_history entry:")
+    changes.extend(f"  {line}" for line in entry)
     new = ["---", *block, "---", *lines[j + 1:]]
-    path.write_text("\n".join(new) + "\n")
+    return "\n".join(new) + "\n", changes
+
+
+def rearm(path: Path, reason: str, now: Optional[str] = None,
+          reproduced: bool = False, override: bool = False) -> None:
+    """Re-arm the unit file *path* with a single write."""
+    text, _changes = _plan(path, reason, now, reproduced, override)
+    path.write_text(text)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -132,11 +186,33 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="one-line re-arm rationale")
     ap.add_argument("--feature", default=None,
                     help="feature id or folder when WU_ID is a bare T-number")
+    flags = ap.add_mutually_exclusive_group()
+    flags.add_argument("--reproduced", action="store_true",
+                       help="attest the escalated spinning failure was "
+                            "reproduced (sets reproduced_signature)")
+    flags.add_argument("--override", action="store_true",
+                       help="explicit bypass of the reproduction gate "
+                            "(sets re_arm_override: true)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="print the planned changes and write nothing")
     args = ap.parse_args(argv)
 
     feature_dir, ref = _resolve(args.wu_id, args.feature)
     path = feature_dir / ref["file"]
-    rearm(path, args.reason.strip())
+    fm0, _ = loop.read_frontmatter(path)
+    why = refusal(fm0, args.wu_id, args.reason, args.reproduced,
+                  args.override)
+    if why:
+        print(f"ERROR: {why}", file=sys.stderr)
+        return 2
+    reason = args.reason.strip()
+    if args.dry_run:
+        _text, changes = _plan(path, reason, None, args.reproduced,
+                               args.override)
+        print(f"dry run: would re-arm {args.wu_id}; nothing written")
+        print("\n".join(changes))
+        return 0
+    rearm(path, reason, reproduced=args.reproduced, override=args.override)
     fm, _graph = loop.load_graph(feature_dir)
     feature_id = fm.get("feature_id") or feature_dir.name
     print(loop.resume_command_for(feature_id))

@@ -1,17 +1,17 @@
 ---
 id: FEAT-LOOP-2026-0264/T02
 type: implementation
-status: pending
-attempts: 0
+status: done
+attempts: 1
 planned_cost_usd: 3.00
 produces:
   - specfuse/loop/rearm.py
   - tests/test_rearm_refusals.py
   - tests/test_rearm_oracle.py
-duration_seconds: 0.0
-cost_usd: 0.0
-input_tokens: 0
-output_tokens: 0
+duration_seconds: 55.292
+cost_usd: 0.22993
+input_tokens: 14
+output_tokens: 6420
 re_arm_history:
   -
     timestamp: 2026-12-29T00:09:43+00:00
@@ -27,6 +27,11 @@ cumulative_input_tokens: 14
 cumulative_output_tokens: 7609
 cumulative_attempts: 1
 folded_through_re_arm: 1
+model: sonnet
+effort: medium
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-29T00:09:53.787115+00:00
 ---
 
 # T02 — refusals, spinning attestation and `--dry-run`
