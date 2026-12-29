@@ -1,10 +1,15 @@
 ---
 id: FEAT-LOOP-2026-0264/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 attempts: 0
 planned_cost_usd: 5.00
 auto_close_disabled: true
+judge_edit_acknowledged:
+  paths:
+    - specfuse/loop/arm_eval.py
+    - specfuse/loop/rearm.py
+  reason: "nothing loosens what grades a feature"
 ---
 
 # G1-CLOSE — terminal close
