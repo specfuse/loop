@@ -1,0 +1,9 @@
+- **FEAT-LOOP-2026-0264/T01**: Added specfuse/loop/rearm.py (main/rearm, one-write re-arm of a blocked unit, prints resume command), classified it in JUDGE_MODULES, and added tests/test_rearm_oracle.py.
+- **FEAT-LOOP-2026-0264/T02**: rearm.py now refuses forbidden re-arms, records the spinning attestation (--reproduced/--override) and supports --dry-run; the new refusals suite passes (12 tests), but one T01 oracle test contradicts T02 criterion 2.
+- **FEAT-LOOP-2026-0264/T02**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0264/T03**: Added verdict removal, gate reopen, lint-after-rearm and `--dry-run` output to `specfuse/loop/rearm.py`, plus new `tests/test_rearm_close_gate.py` (7 pass). The feature lint now rejects the fixtures in the frozen T01/T02 test modules, so the feature oracle fails.
+- **FEAT-LOOP-2026-0264/T03**: attempt 2 outcome=passed
+- **FEAT-LOOP-2026-0264/T04**: rearm.py gains --unsandboxed/--rationale, multi-line reasons as |-/|+ blocks, --answer-ref validation, and failure_evidence copied from a could_not_run last attempt; tests/test_rearm_unsandboxed.py added.
+- **FEAT-LOOP-2026-0264/T05**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0264/G1-CLOSE**: Closed FEAT-LOOP-2026-0264 with RETROSPECTIVE.md, FOLLOW-UPS.md, a changelog fragment, per-criterion state and LEARNINGS-pending.md; all six clauses held and 21 of 23 mutation probes were caught.
+  - note: Add `specfuse rearm` to the umbrella's DELEGATED_COMMANDS after the loop release carries rearm.py (PLAN.md A1), then re-arm the next real halt through /unblock-wu to exercise the driver path.

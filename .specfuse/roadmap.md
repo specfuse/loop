@@ -142,7 +142,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0261 | Terminal judge takes the driver's passing `feature_oracle` result when the oracle needs an environment the judge session lacks | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0261) |
 | FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0262) |
 | FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | done | `.specfuse/features/FEAT-LOOP-2026-0263-unit-waits/` | [→ archive](roadmap-archive.md#feat-loop-2026-0263) |
-| FEAT-LOOP-2026-0264 | `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it | planned | — | [→ detail](#feat-loop-2026-0264) |
+| FEAT-LOOP-2026-0264 | `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it | done | `.specfuse/features/FEAT-LOOP-2026-0264-specfuse-rearm/` | [→ archive](roadmap-archive.md#feat-loop-2026-0264) |
 | FEAT-LOOP-2026-0265 | Arming warns when a gate's `feature_oracle` cannot pass after its first unit | planned | — | [→ detail](#feat-loop-2026-0265) |
 | FEAT-LOOP-2026-0266 | A re-close at an unchanged code tree reuses the broad run and the full-suite result | planned | — | [→ detail](#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
@@ -150,6 +150,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | done | `.specfuse/features/FEAT-LOOP-2026-0269-security-sensitive-checks/` | [→ archive](roadmap-archive.md#feat-loop-2026-0269) |
 | FEAT-LOOP-2026-0270 | Monitoring: vulnerability check type (the deployed version against advisories published after it shipped) | done | `.specfuse/features/FEAT-LOOP-2026-0270-vulnerability-check/` | [→ archive](roadmap-archive.md#feat-loop-2026-0270) |
 | FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | planned | — | [→ detail](#feat-loop-2026-0271) |
+| FEAT-LOOP-2026-0272 | Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan | planned | — | [→ detail](#feat-loop-2026-0272) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -934,17 +935,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Status: planned.**
 
-<a id="feat-loop-2026-0264"></a>
-## FEAT-LOOP-2026-0264 — `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it
-
-**Why.** Re-arming a work unit is a hand edit of frontmatter guided by `/unblock-wu`'s prose: `status`, `attempts: 0`, `re_arm_count`, a six-field `re_arm_history` entry, the gate's `awaiting_review` back to `open`, and for a close, clearing `verdict:`. Each step is a chance to get it wrong, and the skill itself missed the last one (#3826, fixed in the driver's re-arm fold). Observed 2026-12-25 on a consumer: a hand re-arm kept a judge-lowered verdict and cost an hour and a third close; a second hand edit matched `status: done` inside `re_arm_history` (`prior_status: done`) and only an assertion stopped it corrupting the history. The v0.38.0 dogfood re-armed by hand about eight times. Tracks #3837.
-
-**Goal.** `specfuse rearm <WU-ID> --reason "<operator's words>"` refuses an empty reason, a `type: human` unit, and a spinning-escalated unit without `--reproduced`/`--override` (the rules the skill already states); writes status, attempts, `re_arm_count` and the history entry in one frontmatter write; clears `verdict:` on close units; reopens the gate if it is `awaiting_review`; lints the feature and prints the resume command. `/unblock-wu` calls it instead of describing the edit. Settle in drafting whether the `--unsandboxed --rationale` path and the `type: human` `--done --evidence` path belong in the same command.
-
-**Benefits.** The re-arm rules live in tested code, not in prose an agent re-implements each time. A re-arm can no longer leave a stale verdict, a malformed history entry or a gate stuck in `awaiting_review`. The operator's reason is still the operator's: the command records it and never drafts it.
-
-**Status: planned.**
-
 <a id="feat-loop-2026-0265"></a>
 ## FEAT-LOOP-2026-0265 — Arming warns when a gate's `feature_oracle` cannot pass after its first unit
 
@@ -975,6 +965,17 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Goal.** `task_completed` carries the unit's total across every attempt, including attempts from a driver process that did not survive, alongside the last attempt's figure. An `attempt_outcome` whose usage could not be read in full says so in an additive field, and the close's cost reconciliation counts and names such attempts instead of trusting their figure. Settle in drafting how the cost of a dispatch in a dead process is recovered, and the name of the partial marker. Additive to the event schema only: a consumer on the previous scaffold still lints.
 
 **Benefits.** Cost analysis in a close matches what was spent, so the dollar cap and the estimates it is tuned against stop drifting low on every feature that retries.
+
+**Status: planned.**
+
+<a id="feat-loop-2026-0272"></a>
+## FEAT-LOOP-2026-0272 — Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan
+
+**Why.** Every dispatched close carries the full standalone ceremony, whatever the feature. On one consumer's event logs, the terminal close is 27.1% of agent spend on 36 orchestrator-dispatched features against 12.5% on 88 standalone ones, and all 26 `plan-next` and `close-intermediate` units on the orchestrated features passed at attempt 1. Part of the close's content duplicates what the orchestrator did upstream (it planned the gates and reviewed the contract change), and part is written to surfaces nothing reads in that mode: the narrative retrospective and `LEARNINGS-pending.md`. Small standalone features pay the same fixed ceremony. Closing obligations are keyed by unit type only (`closing_requirements.requirements_for`); there is no notion of a profile. Tracks #3936.
+
+**Goal.** A closed set of two close profiles, chosen in PLAN frontmatter as `close_profile: full | light`. `full` is today's ceremony, unchanged. `light` requires the fresh oracle re-run, `## Measurements`, the binary verdict, `FOLLOW-UPS.md` and the changelog entry; the narrative retrospective sections and `LEARNINGS-pending.md` become optional; the consumer-visible contract enumeration becomes a planned-versus-shipped check where only a change the plan did not name needs a human. A PLAN with `initiative:` defaults to `light`; a standalone feature defaults to `full` and may opt in (`/draft-feature` recommends `light` for small features, and arming shows it). A gate that goes off plan (a blocked unit, a re-plan, a cost overrun, the existing ceremony-proportionality signal) is closed under `full` whatever the PLAN says. For an adopted multi-gate feature, `plan-next` and `close-intermediate` auto-close on plan. The terminal judge and the verdict are unchanged. `lint --closing`, the driver's post-squash guards and `close-discipline.md` all read the same profile. Additive: a PLAN without the key behaves as today.
+
+**Benefits.** Orchestrated features stop paying for ceremony the orchestrator already did or never reads, and small features can opt into the same, while every close keeps the evidence the judge and the orchestrator's merge watcher rely on, and a feature that went wrong still gets the full reflection.
 
 **Status: planned.**
 
