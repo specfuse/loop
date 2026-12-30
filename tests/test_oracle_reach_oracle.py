@@ -170,6 +170,41 @@ class OracleReachEndToEndTest(unittest.TestCase):
         self.assertEqual(lines, [], out)
 
 
+class ArmingEndToEndTest(unittest.TestCase):
+    """`--arming` through the CLI: the same fixture is WARN + exit 0 without
+    the flag and ERROR + exit 1 with it (FEAT-LOOP-2026-0265/T04)."""
+
+    def _run(self, *flags: str, **kw):
+        with tempfile.TemporaryDirectory() as tmp:
+            feature = build_feature(Path(tmp), **kw)
+            proc = subprocess.run(
+                [sys.executable, "-m", "specfuse.loop.lint_plan", str(feature), *flags],
+                capture_output=True, text=True, check=False, cwd=str(REPO_ROOT))
+        lines = [ln for ln in proc.stdout.splitlines() if "oracle-reach" in ln]
+        return proc.returncode, lines, proc.stdout
+
+    def test_arming_refuses_a_definite_finding(self):
+        code, lines, out = self._run(
+            "--arming", existing=("tests/test_status_contract.py",))
+        self.assertEqual(code, 1, out)
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("ERROR: ", lines[0])
+        self.assertIn("tests/test_status_plan_contract.py", lines[0])
+
+    def test_without_the_flag_the_same_fixture_warns_and_exits_0(self):
+        code, lines, out = self._run(existing=("tests/test_status_contract.py",))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(lines), 1, out)
+        self.assertTrue(lines[0].startswith("WARN: "), lines[0])
+
+    def test_arming_is_clean_when_the_oracle_is_reachable(self):
+        code, lines, out = self._run(
+            "--arming", existing=("tests/test_status_plan_contract.py",
+                                  "tests/test_status_contract.py"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(lines, [], out)
+
+
 class TwoFirstUnitsEndToEndTest(unittest.TestCase):
     def test_second_root_producer_is_red_after_the_first_root(self):
         # T01 and T02 are both roots (no `depends_on`): the driver runs T01 first,

@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0265/T04
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 2.50
 model: sonnet
 effort: high
@@ -18,6 +18,14 @@ runs_tests:
   - tests/test_arm_eval.py
   - tests/test_rearm_close_gate.py
   - tests/test_caller_check_ratchet.py
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-30T01:17:51.427258+00:00
+attempts: 1
+duration_seconds: 148.201
+cost_usd: 0.460133
+input_tokens: 32
+output_tokens: 12272
 ---
 
 # T04 — `specfuse lint --arming` refuses, and an `auto` arm is withheld, on a definite finding

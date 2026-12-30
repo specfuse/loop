@@ -2,3 +2,4 @@
   - note: Order is plan order with done landed and blocked_human/abandoned never landing. `cfg` and `gates` are accepted but cfg is not yet read. T02 should read narrow_selection formats from it and replace the plan-order loop with ready_units waves.
 - **FEAT-LOOP-2026-0265/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0265/T03**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0265/T04**: attempt 1 outcome=passed
