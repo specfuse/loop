@@ -5,7 +5,7 @@ slug: reclose-reuse
 branch: feat/FEAT-LOOP-2026-0266-reclose-reuse
 roadmap_goal: A `code` gate may declare `tier: close`, which the driver runs once per tree immediately before a gate's terminal close and records in the gate file, reusing only a green record at the same key; the key for broad-run and close-suite reuse ignores `.specfuse/` and the changelog paths the project's changelog mode writes; additive events name each run and each reuse; the close and the judge are told what ran at the current tree; with no `tier: close` gate, behaviour is unchanged.
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3840
 planned_cost_usd: 26.50
 ---

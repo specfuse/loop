@@ -144,7 +144,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | done | `.specfuse/features/FEAT-LOOP-2026-0263-unit-waits/` | [→ archive](roadmap-archive.md#feat-loop-2026-0263) |
 | FEAT-LOOP-2026-0264 | `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it | done | `.specfuse/features/FEAT-LOOP-2026-0264-specfuse-rearm/` | [→ archive](roadmap-archive.md#feat-loop-2026-0264) |
 | FEAT-LOOP-2026-0265 | Arming warns when a gate's `feature_oracle` cannot pass after its first unit | planned | — | [→ detail](#feat-loop-2026-0265) |
-| FEAT-LOOP-2026-0266 | A driver-run `tier: close` suite, and re-closes that reuse it and the broad run when the code is unchanged | active | `.specfuse/features/FEAT-LOOP-2026-0266-reclose-reuse/` | [→ detail](#feat-loop-2026-0266) |
+| FEAT-LOOP-2026-0266 | A driver-run `tier: close` suite, and re-closes that reuse it and the broad run when the code is unchanged | done | `.specfuse/features/FEAT-LOOP-2026-0266-reclose-reuse/` | [→ archive](roadmap-archive.md#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
 | FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
 | FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | done | `.specfuse/features/FEAT-LOOP-2026-0269-security-sensitive-checks/` | [→ archive](roadmap-archive.md#feat-loop-2026-0269) |
@@ -945,17 +945,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Benefits.** A first unit no longer fails on an oracle it could never satisfy. The lesson becomes a check, and a wasted attempt plus an operator round-trip per occurrence goes away.
 
 **Status: planned.**
-
-<a id="feat-loop-2026-0266"></a>
-## FEAT-LOOP-2026-0266 — A driver-run `tier: close` suite, and re-closes that reuse it and the broad run when the code is unchanged
-
-**Why.** Broad-run reuse already exists: `gate_broad_run_check` keeps a green `broad_run:` record in the gate file, keyed by the tree minus `.specfuse/`, and skips the run at the same key. It saved nothing where it mattered. On a consumer every re-close re-ran because the key moved: sometimes a real code fix, but otherwise the close's own changelog entry, which is written outside `.specfuse/` (and once a stray suite-output file). And the consumer's 56 to 80 minute functional suite is not in the driver's broad set at all: its close unit's acceptance criteria tell the close agent to run "the full functional suite" in the session (3756 s and 2263 s of close time on two closes), so the driver never knows it ran and cannot reuse it. Tracks #3840.
-
-**Goal.** A `code` gate in `.specfuse/verification.yml` may declare `tier: close`. Such a gate runs in neither the per-attempt tier nor the broad run: the driver runs the `tier: close` gates once per tree, immediately before a gate's terminal `close`, records the result in the gate file's `close_suite:` block, reuses only a green record at the same key, and halts the gate when the suite is red. The key used for broad-run and close-suite reuse also ignores the changelog paths the project's changelog mode writes, so a bookkeeping-only re-close reuses both. Additive events `close_suite_result`, `broad_run_reused` and `close_suite_reused` name the run and the record reused. The close's prompt and the judge's evidence bundle state both records for the current tree, and the close is told not to re-run a suite the driver already ran there. The judge keeps its right to reproduce. With no `tier: close` gate declared, behaviour is unchanged.
-
-**Benefits.** A re-close after a bookkeeping-only change costs minutes, not a full suite. A long suite is proven by the driver once per tree, with a record the close cites and the judge can read, instead of an untracked run inside a session.
-
-**Status: active.**
 
 <a id="feat-loop-2026-0271"></a>
 ## FEAT-LOOP-2026-0271 — A unit's recorded cost covers every attempt, and an under-recorded session says so
