@@ -13,6 +13,8 @@ green.
 
 ### The close suite is not asserted absent before a `close-intermediate`, nor its record complete (clause 2)
 
+**Tracked as #3955.**
+
 **Criterion (verbatim).** "It does not run before a `close-intermediate`." and "writes `close_suite:`
 (`tree`, `gate_set`, `ran_at`, `ok`, `failing`, `duration_seconds`)"
 
@@ -28,6 +30,8 @@ block or event is written; `CloseSuiteEndToEndTest` also asserts the record's `o
 `gate_set` and `duration_seconds`. Probes 9 and 25 then fail.
 
 ### A refused close gate and the printed brief are not asserted (clause 5)
+
+**Tracked as #3956.**
 
 **Criterion (verbatim).** "A gate the environment refused takes the `could_not_run` path." and "prints a
 message carrying the six headings of `escalation._PART_HEADINGS`."
@@ -46,6 +50,8 @@ by hand in the close) belongs with it.
 
 ### The judge's bundle is built with the records, and no test sees the call (clause 6)
 
+**Tracked as #3957.**
+
 **Criterion (verbatim).** "The judge's bundle carries the same facts under `## The driver's verification
 runs`; with no records the judge prompt is byte-identical to HEAD's"
 
@@ -59,6 +65,8 @@ capture the prompt and a gate file carrying a `broad_run:` record, and asserts t
 contains `## The driver's verification runs`; probe 28 then fails.
 
 ### `docs/status-file.md` naming the `close_suite` activity, and two labels, are not asserted (clause 7, decision 24)
+
+**Tracked as #3958.**
 
 **Criterion (verbatim).** "`docs/status-file.md` names the `close_suite` activity." and, from PLAN.md
 decision 24, "The close suite's per-gate `gate_result` events carry `phase: close`."
@@ -75,6 +83,8 @@ activity are right in the unmodified tree (the two copies are identical).
 `wrapped["close_suite"]` containing `gate_close_suite_check`. Probes 12, 13 and 24 then fail.
 
 ### `test_probe_baseline_does_not_run_a_close_gate` leaves a file that fails every later run
+
+**Tracked as #3959.**
 
 **Criterion (verbatim).** "`probe_baseline` ... never run[s] one." (clause 1; the test that asserts it)
 
