@@ -173,7 +173,9 @@ class PromptSectionTest(unittest.TestCase):
     def test_full_close_body_names_full_in_one_line(self):
         _write_feature(self.fdir, initiative=None)
         body = self._prepare(_close_wu(self.fdir))
-        section = body.split("## Close profile", 1)[1].strip()
+        # Up to the next section: a close also gets the driver's
+        # verification record (FEAT-LOOP-2026-0266/T04) after the profile.
+        section = body.split("## Close profile", 1)[1].split("\n## ", 1)[0].strip()
         self.assertIn("full", section)
         self.assertEqual(len(section.splitlines()), 1, section)
         self.assertNotIn("LEARNINGS-pending.md", section)

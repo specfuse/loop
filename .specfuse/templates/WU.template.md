@@ -54,7 +54,7 @@ bullet names a scoped test that fails on HEAD and passes after this unit's edits
 sibling-WU files in this gate and the repo-specific paths this unit might brush
 against. Generated dirs, secrets, `.git/` and "the driver owns all git" bind there.
 
-**Verification.** The narrow tier for this `type` (`code` minus `tier: broad`; `tests`
+**Verification.** The narrow tier for this `type` (`code` minus `tier: broad` and `tier: close`; `tests`
 as `specfuse run --show-narrow <WU-ID>` prints it), plus any unit-specific command and a
 symbol check per new symbol (§9). The broad tier is the driver's — never run in-session.
 

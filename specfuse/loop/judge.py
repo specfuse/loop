@@ -131,6 +131,9 @@ class JudgeBundle:
     measurements: str
     produces_dropped: str
     driver_oracle: Optional[DriverOracleRecord] = None
+    #: The driver's broad-run / close-suite record lines at this tree
+    #: (FEAT-LOOP-2026-0266/T04); None renders no section.
+    verification_runs: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -386,6 +389,7 @@ def build_judge_bundle(
     diff_text: str,
     measurements: Optional[str] = None,
     driver_oracle: Optional[DriverOracleRecord] = None,
+    verification_runs: Optional[str] = None,
 ) -> JudgeBundle:
     """Collect the four evidence pieces a judge is allowed to see.
 
@@ -428,6 +432,7 @@ def build_judge_bundle(
         measurements=_clean_evidence(measurements_text),
         produces_dropped=_clean_evidence(_render_produces_dropped(dropped)),
         driver_oracle=driver_oracle,
+        verification_runs=verification_runs,
     )
 
 
@@ -481,6 +486,16 @@ def _render_driver_oracle_section(record: DriverOracleRecord) -> str:
         f"- exit {record.exit_code}\n"
         f"- environment: `{record.oracle_env}`\n"
         f"- tree key: `{record.tree_key}`\n\n"
+    )
+
+
+def _render_verification_runs_section(runs: str) -> str:
+    return (
+        "## The driver's verification runs\n\n"
+        f"{runs.strip()}\n\n"
+        "These are the suites the driver ran at this tree. They are evidence, "
+        "not a verdict: reproduce any of them yourself if a criterion rests on "
+        "one.\n\n"
     )
 
 
@@ -571,13 +586,19 @@ Report only failures you observed. A finding with no command behind it is an
 opinion, and the close already had one of those.
 """
     record = bundle.driver_oracle
-    if record is None:
-        return prompt
-    prompt = prompt.replace(
-        "\n## Definition of done (gate",
-        _render_driver_oracle_rule(record) + "\n## Definition of done (gate", 1)
-    return prompt.replace(
-        "## Your answer\n", _render_driver_oracle_section(record) + "## Your answer\n", 1)
+    if record is not None:
+        prompt = prompt.replace(
+            "\n## Definition of done (gate",
+            _render_driver_oracle_rule(record) + "\n## Definition of done (gate", 1)
+        prompt = prompt.replace(
+            "## Your answer\n",
+            _render_driver_oracle_section(record) + "## Your answer\n", 1)
+    if bundle.verification_runs:
+        prompt = prompt.replace(
+            "## Your answer\n",
+            _render_verification_runs_section(bundle.verification_runs)
+            + "## Your answer\n", 1)
+    return prompt
 
 
 def _single_line(text: str, limit: int = 200) -> str:

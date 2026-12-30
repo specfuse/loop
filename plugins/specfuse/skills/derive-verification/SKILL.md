@@ -194,7 +194,12 @@ For each of `tests`, `coverage`, `warnings`, `lint`, `security`, decide:
    **≥ 90%** in the loop's gates. If CI uses a different number, surface the
    divergence — do not silently adopt CI's lower (or higher) value. Same for
    security severity thresholds.
-4. **Carry through the example's non-`code` gates** (`doc`, `plannext`)
+4. **Is it a long end-to-end suite?** A suite a close would otherwise run
+   in-session (a full e2e or scenario matrix, too slow for every attempt) is
+   proposed as a separate gate declaring `tier: close`: the driver runs it once
+   per tree before the terminal close, reuses a green run, and halts on a red
+   one. A session never runs it.
+5. **Carry through the example's non-`code` gates** (`doc`, `plannext`)
    unchanged unless something in the repo says otherwise (rare and worth a
    question).
 

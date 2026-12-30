@@ -96,6 +96,28 @@
 # `needs`: those always run fresh. A value that is not a non-empty list of
 # non-empty strings is a CONFIGURATION ERROR.
 #
+# PER-GATE `tier: close` (optional, FEAT-LOOP-2026-0266). A gate declaring
+# `tier: close` is a third tier: neither the per-attempt nor the broad run ever
+# returns it. The driver runs the `tier: close` set ONCE per tree, before the
+# terminal close, and persists the result as a `close_suite:` record in the gate
+# file. Use it for a long end-to-end suite a close would otherwise run
+# in-session. A session never runs it.
+#   - Reuse is GREEN-ONLY: a record is reused only while it is green, its tree
+#     key equals the current one, and the close set's (name, command) digest is
+#     unchanged. The key is `_reuse_tree_key()`: it ignores `.specfuse/` and the
+#     changelog path the project's mode writes, so the close's own bookkeeping
+#     and changelog entry do not invalidate the run it follows.
+#   - A red run HALTS the gate: human_escalation, reason
+#     `close_suite_gate_failure` (`could_not_run` when the suite could not run
+#     at all); the close is not dispatched.
+#   - `needs:` may name only gates inside the close set; any other `needs:` is a
+#     CONFIGURATION ERROR ("no 'x' gate is configured in this set"). An
+#     unrecognised `tier:` value is also a configuration error.
+# Example (uncomment to use):
+#     - name: e2e
+#       tier: close
+#       command: "python3 -m pytest tests/e2e -q"
+#
 # PER-GATE `tier: broad` (optional, FEAT-2026-0109/T04). A per-attempt
 # verification runs only the gates in the `code:` list that do NOT declare
 # `tier: broad`; the once-per-gate broad run runs all of them, tiered or not.

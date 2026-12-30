@@ -1,6 +1,6 @@
 ---
 name: specfuse-verification
-description: "Run and report Specfuse work-unit verification gates before declaring a task done. Use this skill whenever you are executing a Specfuse work unit and need to confirm the work is actually complete \u2014 running the per-attempt (narrow) tier: the selected tests through the tests gate's narrow_command plus every gate not declaring tier: broad \u2014 and reporting structured evidence. The full suite, coverage and the tier: broad gates are the driver's, once per gate; never run them in-session. Use it even when the work \"looks done\"; declaring complete without running the narrow tier is the single most common failure mode and this skill exists to prevent it."
+description: "Run and report Specfuse work-unit verification gates before declaring a task done. Use this skill whenever you are executing a Specfuse work unit and need to confirm the work is actually complete \u2014 running the per-attempt (narrow) tier: the selected tests through the tests gate's narrow_command plus every gate declaring neither tier: broad nor tier: close \u2014 and reporting structured evidence. The full suite, coverage, the tier: broad gates and the tier: close gates are the driver's, once per gate; never run them in-session. Use it even when the work \"looks done\"; declaring complete without running the narrow tier is the single most common failure mode and this skill exists to prevent it."
 ---
 
 <!--
@@ -52,6 +52,7 @@ gate's last substantive unit passes and before its closing unit dispatches.
 |---|---|---|
 | **narrow** (per attempt) | you, then the driver | every gate in your type's set that does **not** declare `tier: broad`; the `tests` gate through its `narrow_command`, with `{selected_test_modules}` = `produces:` ∪ `runs_tests:` (each under the gate's `narrow_selection.test_roots`, default `tests/`) ∪ the gate's `changed_path_map` ∪ its `always`, rendered in its `narrow_selection.format` (default `python_module`, i.e. dotted module names) |
 | **broad** (once per gate) | the driver only | the whole set, tiered or not: the full suite under coverage, `coverage`, `security`, `leak-scan`, anything marked `tier: broad` |
+| **close** (once per tree) | the driver only | the `tier: close` gates, before the terminal close; a session never runs them |
 
 Do not assemble the selection by hand. Run `specfuse run --show-narrow <WU-ID>`
 and execute the commands it prints: it resolves against the current working tree,
@@ -210,7 +211,7 @@ expected to know to run.
 For each gate:
 
 1. **Resolve the command** from the relevant set in `.specfuse/verification.yml`,
-   at the narrow tier: skip `tier: broad` gates, and run `tests` through its
+   at the narrow tier: skip `tier: broad` and `tier: close` gates, and run `tests` through its
    `narrow_command` as `specfuse run --show-narrow <WU-ID>` prints it. Run it exactly
    as declared for that tier. Do not substitute a check narrower than the tier (a
    single class when the tier names your modules) and do not widen it to the full
@@ -289,7 +290,7 @@ A failed gate puts you in one of three situations, in order of first-to-try:
 A `T01` implementation unit with `produces: [src/orders.py, tests/test_orders.py]`.
 The repo's `.specfuse/verification.yml` declares five `code` gates; `tests` has
 `narrow_command: "pytest {selected_test_modules} -q"`, and `coverage` and
-`security` declare `tier: broad`.
+`security` declare `tier: broad` (a `tier: close` gate would be skipped the same way).
 
 1. Read `.specfuse/verification.yml`. Valid, all five `code` gates present. Narrow
    tier: `tests`, `warnings`, `lint`. Broad-only: `coverage`, `security`.
@@ -394,7 +395,7 @@ baseline nobody had run.
 - Running the commands once, seeing a failure, fixing the artifact, and reporting
   without running them again. Every verification cycle ends with a green run of
   the whole narrow tier, or the cycle is not complete.
-- Running the full suite, `coverage`, or any `tier: broad` gate per attempt.
+- Running the full suite, `coverage`, or any `tier: broad` or `tier: close` gate per attempt.
   The driver runs the narrow tier as the exit oracle and the broad tier once per
   gate; an in-session full-suite run is paid for and then thrown away.
 - Calling a failure **pre-existing** without having run the commit you claim it

@@ -287,6 +287,16 @@ carries `carried_from_attempt`, the attempt number whose run proved it. A
 re-close's `## Measurements` states how much of the gate's state was inherited
 versus fresh: `carried forward: N criteria, re-measured: M`.
 
+**A driver record at the current key may be cited.** When the project declares
+`tier: close` gates, the driver runs them once before the terminal close and
+writes a `close_suite:` driver record in the gate file; the close WU is told
+what the driver ran at this tree. A `broad` criterion whose oracle is that
+`tier: close` suite may cite the driver record when its `tree` equals the
+current key (the reuse key: `.specfuse/` and the changelog path are ignored)
+and its result is green — instead of re-running the suite in-session. A record
+at any other key, or a red one, is not citable: the run halts (a red suite
+escalates as `close_suite_gate_failure`) before the close is dispatched.
+
 ## Split with project-local rules
 
 These are the generic obligations. The concrete grounding — which command is

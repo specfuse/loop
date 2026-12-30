@@ -6669,12 +6669,12 @@ your context through .claude/CLAUDE.md; read a further file under .specfuse/rule
 only when your unit body names it. Do NOT run any git command — the driver owns all commits \
 and bookkeeping. Edit files only. Verification is tiered: before you report, run \
 only the per-attempt (narrow) tier yourself — your unit type's gate set in \
-.specfuse/verification.yml minus every gate declaring `tier: broad`, with the \
+.specfuse/verification.yml minus every gate declaring `tier: broad` or `tier: close`, with the \
 `tests` gate run through its `narrow_command`. Its test selection is `produces:` \
 ∪ `runs_tests:` ∪ the gate's `changed_path_map` ∪ `always`: run \
-`specfuse run --show-narrow <WU-ID>` and execute what it prints. Do NOT run the full test suite, coverage, or any `tier: broad` \
-gate: the driver re-runs the narrow tier as this attempt's exit oracle and runs \
-the full set once per gate. Only when the `tests` gate declares no \
+`specfuse run --show-narrow <WU-ID>` and execute what it prints. Do NOT run the full test suite, coverage, or any `tier: broad` or `tier: close` \
+gate: the driver re-runs the narrow tier as this attempt's exit oracle, runs \
+the full set once per gate and runs the close suite once before a terminal close. Only when the `tests` gate declares no \
 `narrow_command`, or the selection falls back to the full command (it prints \
 that command with a NOTE), run the full `tests` \
 command — exactly once, at the end. End your turn with the RESULT block defined in \
@@ -7161,6 +7161,109 @@ def format_close_profile_section(wu: WorkUnit, feature_dir: Path) -> str:
         "artifact the unit's gate set names.\n\n"
         f"A narrative retrospective and `{LEARNINGS_PENDING_FILENAME}` are optional. "
         "Write a lesson only when one generalizes beyond this feature.\n"
+    )
+
+
+def _latest_gate_run_event(
+    events_path: Path, result_type: str, reuse_type: str, gate_number: int,
+    tree: str, gate_set: str,
+) -> "str | None":
+    """`result_type` or `reuse_type`, whichever the latest event in this
+    feature's log for the same gate, tree and gate set is, else None
+    (FEAT-LOOP-2026-0266/T04). Tells a run the driver did this session from
+    one it skipped because an earlier green record already covered the tree."""
+    try:
+        lines = events_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            evt = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(evt, dict):
+            continue
+        if evt.get("event_type") not in (result_type, reuse_type):
+            continue
+        payload = evt.get("payload")
+        if (isinstance(payload, dict)
+                and payload.get("gate") == gate_number
+                and payload.get("tree") == tree
+                and payload.get("gate_set") == gate_set):
+            return evt["event_type"]
+    return None
+
+
+def _verification_record_lines(
+    feature_dir: Path, gate_number: int, cfg: "dict | None",
+) -> "list[str]":
+    """One line for the broad run and one for the close suite of gate
+    *gate_number*, read from the gate file's records against the tree and
+    gate set that would run now (FEAT-LOOP-2026-0266/T04)."""
+    gate_file = Path(feature_dir) / f"GATE-{gate_number:02d}.md"
+    events_path = Path(feature_dir) / "events.jsonl"
+    code = (cfg or {}).get("code") or []
+    tree = _reuse_tree_key()
+    rows = (
+        ("Broad run", "broad", read_gate_broad_run,
+         "broad_run_result", "broad_run_reused"),
+        ("Close suite", "close", read_gate_close_suite,
+         "close_suite_result", "close_suite_reused"),
+    )
+    lines = []
+    for label, tier, reader, result_type, reuse_type in rows:
+        names = [str(g.get("name")) for g in resolve_gate_tiers(code, tier)]
+        if tier == "close" and not names:
+            lines.append(f"- {label}: none declared.")
+            continue
+        gates = ", ".join(f"`{n}`" for n in names) or "no gates"
+        # A gate file that does not exist (a judge or prompt built outside a
+        # gate, as the judge's own tests do) has no record, not an error.
+        record = reader(gate_file) if gate_file.is_file() else None
+        if record is None:
+            lines.append(f"- {label} ({gates}): no record at this gate.")
+            continue
+        gate_set = _reuse_gate_set_digest(cfg, tier)
+        if (tree is None or record["tree"] != tree
+                or record.get("gate_set") != gate_set):
+            lines.append(
+                f"- {label} ({gates}): does not cover this tree "
+                f"(recorded ran_at {record.get('ran_at')}, "
+                f"ok: {str(record['ok']).lower()}).")
+            continue
+        event = _latest_gate_run_event(
+            events_path, result_type, reuse_type, gate_number, tree, gate_set)
+        how = {result_type: "fresh", reuse_type: "reused"}.get(
+            event, "recorded")
+        lines.append(
+            f"- {label} ({gates}): {how}, ran_at {record.get('ran_at')}, "
+            f"ok: {str(record['ok']).lower()}.")
+    return lines
+
+
+def format_verification_record_section(
+    wu: WorkUnit, feature_dir: Path, cfg: "dict | None" = None,
+) -> str:
+    """Render what the driver already ran at this tree into a terminal
+    `close`'s session prompt (FEAT-LOOP-2026-0266/T04).
+
+    Returns `""` for any other WU type or a WU whose gate cannot be read from
+    its id. *cfg* is the parsed `verification.yml`; absent, it is read from
+    the repo.
+    """
+    if wu.type != "close":
+        return ""
+    gate_n = _gate_number_from_wu_id(wu.wu_id)
+    if gate_n is None:
+        return ""
+    if cfg is None:
+        cfg = load_verification()
+    lines = _verification_record_lines(feature_dir, gate_n, cfg)
+    return (
+        "## Driver verification at this tree\n\n"
+        + "\n".join(lines) + "\n\n"
+        "Do not re-run a suite whose record above covers this tree. Cite the "
+        "record in your `## Measurements` section instead.\n"
     )
 
 
@@ -8157,6 +8260,11 @@ def order_gate_set(gate_set: list, verification_cfg: "dict | None" = None) -> li
                 f"got {limit!r}"
             )
     for gate in gate_set:
+        if "tier" in gate and gate["tier"] not in GATE_TIERS:
+            raise ValueError(
+                f"gate {gate['name']!r} declares `tier: {gate['tier']!r}` but "
+                f"it must be one of {', '.join(GATE_TIERS)}"
+            )
         if "timeout_seconds" in gate:
             ceiling = gate["timeout_seconds"]
             if type(ceiling) is not int or ceiling < 1:
@@ -8274,7 +8382,7 @@ def persist_gate_output(feature_dir: Path, gate_name: str,
 # (FEAT-LOOP-2026-0250/T03). Side channel so `probe_baseline` and
 # `run_gate_broad_set` keep their return shapes; consumed (and cleared) by
 # `build_phase_gate_events` where the caller owns an event list.
-_PHASE_GATE_RESULTS: dict[str, list] = {"baseline": [], "broad": []}
+_PHASE_GATE_RESULTS: dict[str, list] = {"baseline": [], "broad": [], "close": []}
 
 
 def build_phase_gate_events(phase: str, correlation_id: str) -> list[dict]:
@@ -8661,22 +8769,30 @@ def _skipped_gate_result(name: str, failed_dep: str) -> dict:
     }
 
 
+#: Every tier a gate's `tier:` key may name (FEAT-LOOP-2026-0266/T01). `narrow`
+#: is the implicit default `resolve_gate_tiers` reads from an absent key.
+GATE_TIERS = ("narrow", "broad", "close")
+
+
 def resolve_gate_tiers(gate_set: list, tier: str) -> list:
     """Filter *gate_set* to the entries that run in *tier* (FEAT-2026-0109/T04).
 
-    *tier* is `"narrow"` (per attempt) or `"broad"` (once per gate, T06's own
-    unfiltered code path — this function is never called for it today, but the
-    `"broad"` branch is here so the meaning of the annotation is defined in one
-    place). An entry declaring no `tier` key runs in BOTH tiers — the
+    *tier* is `"narrow"` (per attempt), `"broad"` (once per gate) or `"close"`
+    (once per tree, before a terminal close; FEAT-LOOP-2026-0266). An entry
+    declaring no `tier` key runs in BOTH the narrow and broad tiers — the
     absent-key default that keeps a `verification.yml` with no tier
     declarations anywhere byte-identical to today (`GATE-02.md`). Opting a
     gate OUT of the narrow (per-attempt) run is an explicit `tier: broad`
     declaration; nothing is ever silently demoted out of the per-attempt run
-    by omission.
+    by omission. A `tier: close` gate runs only in the `"close"` tier: neither
+    the narrow nor the broad tier ever returns it.
     """
+    if tier == "close":
+        return [gate for gate in gate_set if gate.get("tier") == "close"]
     if tier == "broad":
-        return list(gate_set)
-    return [gate for gate in gate_set if gate.get("tier", "narrow") != "broad"]
+        return [gate for gate in gate_set if gate.get("tier") != "close"]
+    return [gate for gate in gate_set
+            if gate.get("tier", "narrow") not in ("broad", "close")]
 
 
 def run_gate_broad_set(feature_dir: Path, cfg: "dict | None" = None) -> tuple[bool, list[dict]]:
@@ -8773,11 +8889,18 @@ def read_gate_broad_run(gate_file: Path) -> "dict | None":
         failing = []
     if not isinstance(failing, list):
         return None
-    return {"tree": tree, "ran_at": block.get("ran_at"), "ok": ok, "failing": failing}
+    gate_set = block.get("gate_set")
+    return {
+        "tree": tree, "ran_at": block.get("ran_at"), "ok": ok,
+        "failing": failing,
+        "gate_set": gate_set if isinstance(gate_set, str) and gate_set else None,
+        "duration_seconds": block.get("duration_seconds"),
+    }
 
 
 def write_gate_broad_run(
     gate_file: Path, tree: str, ran_at: str, ok: bool, failing: list[dict],
+    gate_set: str = "", duration_seconds: float = 0,
 ) -> None:
     """Persist a once-per-gate broad-run result into the gate file's
     `broad_run:` frontmatter block (FEAT-2026-0109/T06), via
@@ -8788,6 +8911,7 @@ def write_gate_broad_run(
     lines = [
         "broad_run:", f"  tree: {tree}", f"  ran_at: {ran_at}",
         f"  ok: {'true' if ok else 'false'}",
+        f"  gate_set: {_yaml_double_quote(gate_set)}",
     ]
     if not failing:
         lines.append("  failing: []")
@@ -8800,6 +8924,7 @@ def write_gate_broad_run(
                 f"      failure_signature: "
                 f"{_yaml_double_quote(str(entry['failure_signature']))}"
             )
+    lines.append(f"  duration_seconds: {duration_seconds}")
     write_frontmatter_block(gate_file, "broad_run", lines)
 
 
@@ -8819,7 +8944,8 @@ def gate_broad_run_check(
     Returns `(ok, failing, ran)` — `ran` is False on a skip (nothing new to
     commit) and True when this call actually executed the gate set.
     """
-    tree = _current_tree_hash()
+    tree = _reuse_tree_key()
+    gate_set = _reuse_gate_set_digest(cfg, "broad")
     existing = read_gate_broad_run(gate_file)
     # Reuse only a GREEN record — T10's rule, which applies to any cached
     # verdict and not just the baseline's. `_current_tree_hash` excludes
@@ -8831,12 +8957,144 @@ def gate_broad_run_check(
     # replays a failure that no longer exists. That livelocked this gate twice:
     # once through the baseline record (fixed by T10) and once through this
     # one, which T10 did not cover.
+    # FEAT-LOOP-2026-0266/T02: the key is `_reuse_tree_key()` (also dropping the
+    # changelog path) and the record must carry the digest of the gate set that
+    # would run now; a record without `gate_set` is never reused.
     if (existing is not None and tree is not None
-            and existing["tree"] == tree and existing["ok"]):
+            and existing["tree"] == tree and existing["ok"]
+            and existing.get("gate_set") == gate_set):
         return existing["ok"], existing["failing"], False
+    t0 = time.monotonic()
     ok, failing = run_gate_broad_set(feature_dir, cfg)
+    duration = round(time.monotonic() - t0, 3)
     ran_at = dt.datetime.now(dt.timezone.utc).isoformat()
-    write_gate_broad_run(gate_file, tree or "", ran_at, ok, failing)
+    write_gate_broad_run(
+        gate_file, tree or "", ran_at, ok, failing, gate_set, duration)
+    return ok, failing, True
+
+
+def run_gate_close_set(feature_dir: Path, cfg: "dict | None" = None) -> tuple[bool, list[dict]]:
+    """Run the `tier: close` gates of the `code` set once (FEAT-LOOP-2026-0266/T01).
+
+    The set is filtered to the close tier BEFORE `order_gate_set`, so a close
+    gate whose `needs:` names a gate outside the close set is the existing
+    "no 'x' gate is configured in this set" configuration error (decision 10).
+    Returns `(ok, failing)` in `run_gate_broad_set`'s shape; a configuration
+    error is one synthetic failing entry.
+    """
+    if cfg is None:
+        cfg = load_verification()
+    _PHASE_GATE_RESULTS["close"] = []
+    gate_set = resolve_gate_tiers(cfg.get("code") or [], "close")
+    try:
+        gate_set = order_gate_set(gate_set, cfg)
+    except ValueError as exc:
+        return False, [{
+            "gate": "configuration",
+            "failure_class": "configuration_error",
+            "failure_signature": (
+                f"CONFIGURATION ERROR: {exc} in .specfuse/verification.yml. "
+                f"This is not a work-unit failure — fix verification.yml and "
+                f"re-run."
+            ),
+        }]
+    gate_results = _run_gate_set(
+        gate_set, feature_dir, **_max_parallel_kwargs(cfg))
+    _PHASE_GATE_RESULTS["close"] = list(gate_results)
+    failing = []
+    for g in gate_results:
+        if g["ok"]:
+            continue
+        failure_class, failure_signature = parse_gate_failure_signature(g["report"])
+        entry = {
+            "gate": g["name"], "failure_class": failure_class,
+            "failure_signature": failure_signature,
+        }
+        _cnr = detect_could_not_run(g["report"], cfg)
+        if _cnr is not None:
+            entry["could_not_run"] = _cnr
+        failing.append(entry)
+    return not failing, failing
+
+
+def read_gate_close_suite(gate_file: Path) -> "dict | None":
+    """Return the gate's persisted `close_suite:` record, or None if absent,
+    malformed, or the frontmatter fails to parse (FEAT-LOOP-2026-0266/T01).
+    Same degrade-to-None shape as `read_gate_broad_run`."""
+    try:
+        fm, _ = read_frontmatter(gate_file)
+    except _miniyaml.MiniYAMLError:
+        return None
+    block = fm.get("close_suite")
+    if not isinstance(block, dict):
+        return None
+    tree = block.get("tree")
+    if not isinstance(tree, str) or not tree:
+        return None
+    ok = block.get("ok")
+    if not isinstance(ok, bool):
+        return None
+    failing = block.get("failing")
+    if failing is None:
+        failing = []
+    if not isinstance(failing, list):
+        return None
+    gate_set = block.get("gate_set")
+    return {
+        "tree": tree, "ran_at": block.get("ran_at"), "ok": ok,
+        "failing": failing, "duration_seconds": block.get("duration_seconds"),
+        "gate_set": gate_set if isinstance(gate_set, str) and gate_set else None,
+    }
+
+
+def write_gate_close_suite(
+    gate_file: Path, tree: str, ran_at: str, ok: bool, failing: list[dict],
+    duration_seconds: float = 0, gate_set: str = "",
+) -> None:
+    """Persist a close-suite result into the gate file's `close_suite:` block
+    via `write_frontmatter_block`, so other frontmatter lines survive
+    byte-identical (FEAT-LOOP-2026-0266/T01)."""
+    lines = [
+        "close_suite:", f"  tree: {tree}", f"  ran_at: {ran_at}",
+        f"  ok: {'true' if ok else 'false'}",
+        f"  gate_set: {_yaml_double_quote(gate_set)}",
+    ]
+    if not failing:
+        lines.append("  failing: []")
+    else:
+        lines.append("  failing:")
+        for entry in failing:
+            lines.append(f"    - gate: {entry['gate']}")
+            lines.append(f"      failure_class: {entry['failure_class']}")
+            lines.append(
+                f"      failure_signature: "
+                f"{_yaml_double_quote(str(entry['failure_signature']))}"
+            )
+    lines.append(f"  duration_seconds: {duration_seconds}")
+    write_frontmatter_block(gate_file, "close_suite", lines)
+
+
+def gate_close_suite_check(
+    gate_file: Path, feature_dir: Path, cfg: dict,
+) -> tuple[bool, list[dict], bool]:
+    """Run the `tier: close` set unless a GREEN record already covers this
+    tree (FEAT-LOOP-2026-0266/T01), as `gate_broad_run_check` does for the
+    broad set. Returns `(ok, failing, ran)`."""
+    tree = _reuse_tree_key()
+    gate_set = _reuse_gate_set_digest(cfg, "close")
+    existing = read_gate_close_suite(gate_file)
+    # Green-only reuse, for the reason `gate_broad_run_check` documents; the
+    # record's `gate_set` must match too (FEAT-LOOP-2026-0266/T02).
+    if (existing is not None and tree is not None
+            and existing["tree"] == tree and existing["ok"]
+            and existing.get("gate_set") == gate_set):
+        return existing["ok"], existing["failing"], False
+    t0 = time.monotonic()
+    ok, failing = run_gate_close_set(feature_dir, cfg)
+    duration = round(time.monotonic() - t0, 3)
+    ran_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    write_gate_close_suite(
+        gate_file, tree or "", ran_at, ok, failing, duration, gate_set)
     return ok, failing, True
 
 
@@ -10000,6 +10258,9 @@ def probe_baseline(feature_dir: Path, cfg: dict | None = None) -> list[dict]:
                 f"re-run."
             ),
         }]
+    # A `tier: close` gate never runs at the baseline (FEAT-LOOP-2026-0266,
+    # decision 9): an hour-long suite there defeats running it once per tree.
+    gate_set = resolve_gate_tiers(gate_set, "broad")
     gate_results = _run_gate_set(
         gate_set, feature_dir, **_max_parallel_kwargs(cfg))
     _PHASE_GATE_RESULTS["baseline"] = list(gate_results)
@@ -10274,6 +10535,69 @@ def format_broad_run_failure(
     return "\n".join(lines)
 
 
+def format_close_suite_failure(
+    gate_number: int, failing_gates: list[dict], tree: str,
+) -> str:
+    """Render the halt for a red `tier: close` suite (FEAT-LOOP-2026-0266/T03)
+    in `.specfuse/rules/operator-escalation.md`'s six parts, under
+    `escalation._PART_HEADINGS` (imported as `ESCALATION_PART_HEADINGS`, as
+    `format_human_unit_brief` does) so this brief and the escalation-issue body
+    cannot disagree about what the parts are called.
+
+    The suite runs once the broad run is green and before the terminal close
+    is auto-closed or dispatched, so no work unit is at fault and none was
+    charged.
+    """
+    failing = "\n".join(
+        f"  - {g['gate']}: {g['failure_class']} "
+        f"(signature: {g['failure_signature']})"
+        for g in failing_gates) or "  (none named)"
+    names = ", ".join(g["gate"] for g in failing_gates) or "(none named)"
+    lines = [
+        f"## {ESCALATION_PART_HEADINGS[0]}",
+        f"Gate {gate_number}'s work units are done and its once-per-gate "
+        f"broad run was clean. The `tier: close` suite then ran at tree "
+        f"{tree} and failed. The close has not been dispatched or "
+        f"auto-closed, and no work unit was charged for this.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[1]}",
+        f"Gate {gate_number} is blocked: the `tier: close` gate(s) {names} "
+        f"failed. That suite runs once per tree, immediately before a "
+        f"terminal close, for the checks too slow to run on every attempt.",
+        "",
+        "Failing check(s):",
+        failing,
+        "",
+        f"## {ESCALATION_PART_HEADINGS[2]}",
+        "Whether the failure is a real defect in this feature's work, which "
+        "needs a fix on this branch, or an environment problem that a re-run "
+        "will clear. The close cannot record a verdict over a red suite.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[3]}",
+        "A red `tier: close` gate stops the gate before the close, as a red "
+        "broad run does. Nothing in the driver can tell a real defect from a "
+        "flake, so it leaves that call to a person.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[4]}",
+        "1. **Fix it on this branch, then re-run** — reproduce the failing "
+        "check(s), fix them and re-run the driver. Pros: the close then "
+        "records a suite that passed. Cons: it costs a fix before the gate "
+        "can finish.",
+        "2. **Re-run unchanged** — if the failure was the environment, "
+        "re-run the driver; a red record is never reused, so the suite runs "
+        "again. Pros: no edit. Cons: wasted if the failure is real.",
+        "3. **Remove or retier the gate** — edit `.specfuse/verification.yml`. "
+        "Pros: unblocks the close. Cons: the feature then closes without "
+        "that check.",
+        "",
+        f"## {ESCALATION_PART_HEADINGS[5]}",
+        "Option 1 when the failing signature points at this feature's code; "
+        "option 2 only when it names the environment. Option 3 removes the "
+        "check that found the problem.",
+    ]
+    return "\n".join(lines)
+
+
 def read_gate_baseline(gate_file: Path) -> dict | None:
     """Return the gate's persisted probe record, or None if absent or malformed
     (FEAT-2026-0051/T02).
@@ -10316,6 +10640,27 @@ def read_gate_baseline(gate_file: Path) -> dict | None:
     }
 
 
+def _tree_key_for(rev: str, drop: "tuple[str, ...]") -> "str | None":
+    """Key for *rev*'s root tree: its top-level object IDs, minus the entries
+    named in *drop*, sorted and joined (FEAT-LOOP-2026-0266/T02). None when
+    *rev* does not resolve or nothing is left to key."""
+    result = subprocess.run(
+        ["git", "ls-tree", rev], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return None
+    object_ids = []
+    for line in result.stdout.splitlines():
+        meta, _, name = line.partition("\t")
+        if name in drop:
+            continue
+        parts = meta.split()
+        if len(parts) == 3:
+            object_ids.append(parts[2])
+    if not object_ids:
+        return None
+    return ":".join(sorted(object_ids))
+
+
 def _working_tree_key() -> "str | None":
     """Key for HEAD's tree plus uncommitted tracked changes, excluding
     `.specfuse/` (FEAT-LOOP-2026-0261/T02).
@@ -10332,21 +10677,7 @@ def _working_tree_key() -> "str | None":
         return None
     if stash.stdout.strip():
         rev = stash.stdout.strip()
-    result = subprocess.run(
-        ["git", "ls-tree", rev], capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        return None
-    object_ids = []
-    for line in result.stdout.splitlines():
-        meta, _, name = line.partition("\t")
-        if name == ".specfuse":
-            continue
-        parts = meta.split()
-        if len(parts) == 3:
-            object_ids.append(parts[2])
-    if not object_ids:
-        return None
-    return ":".join(sorted(object_ids))
+    return _tree_key_for(rev, (".specfuse",))
 
 
 def _current_tree_hash() -> "str | None":
@@ -10367,22 +10698,47 @@ def _current_tree_hash() -> "str | None":
     resolvable (e.g. no commits yet) so callers degrade to the sha-only
     comparison rather than raising.
     """
-    result = subprocess.run(
-        ["git", "ls-tree", "HEAD"], capture_output=True, text=True, check=False,
-    )
-    if result.returncode != 0:
-        return None
-    object_ids = []
-    for line in result.stdout.splitlines():
-        meta, _, name = line.partition("\t")
-        if name == ".specfuse":
-            continue
-        parts = meta.split()
-        if len(parts) == 3:
-            object_ids.append(parts[2])
-    if not object_ids:
-        return None
-    return ":".join(sorted(object_ids))
+    return _tree_key_for("HEAD", (".specfuse",))
+
+
+def _reuse_tree_key() -> "str | None":
+    """Key a broad-run or close-suite record is reused against
+    (FEAT-LOOP-2026-0266/T02): `_current_tree_hash`'s key with the changelog
+    path the project's mode writes dropped as well, so the close's own
+    changelog entry does not invalidate the run it follows. The baseline
+    record and the changed-file map keep `_current_tree_hash`."""
+    from specfuse.loop import changelog_fragments
+    drop = (".specfuse", *changelog_fragments.written_paths(REPO_ROOT))
+    return _tree_key_for("HEAD", drop)
+
+
+def _reuse_gate_set_digest(cfg: "dict | None", tier: str) -> str:
+    """`_gate_set_digest` of the gates the *tier* run would execute now, in
+    run order. A set `order_gate_set` rejects is digested in declared order:
+    the run reports the configuration error, and nothing green matches it."""
+    gates = (cfg or {}).get("code") or []
+    if tier == "broad":
+        try:
+            gates = order_gate_set(gates, cfg)
+        except ValueError:
+            pass
+        gates = resolve_gate_tiers(gates, "broad")
+    else:
+        gates = resolve_gate_tiers(gates, tier)
+        try:
+            gates = order_gate_set(gates, cfg)
+        except ValueError:
+            pass
+    return _gate_set_digest(gates)
+
+
+def _gate_set_digest(gate_set: list[dict]) -> str:
+    """SHA-256 over the run-order `(name, command)` pairs of *gate_set*
+    (FEAT-LOOP-2026-0266/T02): a record is reused only while the gates that
+    produced it are the gates that would run now."""
+    pairs = [[str(g.get("name")), str(g.get("command"))] for g in gate_set]
+    return hashlib.sha256(
+        json.dumps(pairs, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def read_gate_feature_oracle(gate_file: Path) -> "str | None":
@@ -11279,6 +11635,9 @@ def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     profile_section = format_close_profile_section(wu, feature_dir)
     if profile_section:
         wu.body = wu.body + "\n\n" + profile_section
+    record_section = format_verification_record_section(wu, feature_dir, cfg)
+    if record_section:
+        wu.body = wu.body + "\n\n" + record_section
     return prerun_outcome
 
 
@@ -14169,6 +14528,7 @@ def judge_close(
     *,
     gate=None,
     runner=None,
+    cfg: "dict | None" = None,
 ) -> dict:
     """Dispatch the judge for a terminal close and honour only a lowered verdict.
 
@@ -14235,6 +14595,9 @@ def judge_close(
     bundle = build_judge_bundle(
         feature_dir, gate_number, diff_text=capture_gate_diff(start_sha),
         driver_oracle=driver_oracle,
+        verification_runs="\n".join(_verification_record_lines(
+            feature_dir, gate_number,
+            cfg if cfg is not None else load_verification())),
     )
     prompt = render_judge_prompt(bundle)
 
@@ -15868,6 +16231,258 @@ def progress_outlook_inputs(feature_dir: Path) -> dict:
     return inputs
 
 
+def _latest_green_result_ref(
+    events_path: Path, event_type: str, gate_number: int, tree: str,
+    gate_set: str,
+) -> "dict | None":
+    """`{event_type, timestamp}` of the latest *event_type* event in this
+    feature's log for the same gate, tree and gate set with `ok: true`, else
+    None (FEAT-LOOP-2026-0266/T03). A reuse event names this so a reader can
+    follow a skipped run back to the run it stands for."""
+    try:
+        lines = events_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            evt = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(evt, dict) or evt.get("event_type") != event_type:
+            continue
+        payload = evt.get("payload")
+        if (isinstance(payload, dict) and payload.get("ok") is True
+                and payload.get("gate") == gate_number
+                and payload.get("tree") == tree
+                and payload.get("gate_set") == gate_set):
+            return {"event_type": event_type,
+                    "timestamp": evt.get("timestamp")}
+    return None
+
+
+def pre_close_verification(
+    wu, gate, feature_dir: Path, feature_id: str, events_path: Path,
+    backend, cfg: dict, print_batch_summary=None,
+) -> "int | None":
+    """The seat before a gate's closing unit (FEAT-LOOP-2026-0266/T01): repair
+    the criteria record, run the once-per-gate broad run and, for a terminal
+    `close`, the `tier: close` suite.
+
+    Lifted out of `run()` unchanged so the oracle's re-close cases can call it
+    directly. Returns None to proceed, or the exit code `run()` must return
+    after the gate was halted for the operator.
+    """
+    if print_batch_summary is None:
+        def print_batch_summary() -> None:
+            return None
+    # A re-armed close (#3508): repair the criteria record a
+    # superseded attempt left (#3279) BEFORE the broad run
+    # measures the tree. Repairing only at dispatch deadlocks —
+    # the broad run's corpus close-l sweep rejects that very
+    # mismatch, so dispatch is never reached.
+    _precreate_criteria_state_stub(feature_dir, gate.number, wu.attempts)
+    _criteria_path = feature_dir / criteria_state.criteria_filename(gate.number)
+    _broad_bookkeeping = [gate.file, events_path] + (
+        [_criteria_path] if _criteria_path.is_file() else [])
+    _broad_t0 = time.monotonic()
+    with set_run_activity("broad_run"):
+        _broad_ok, _broad_failing, _broad_ran = gate_broad_run_check(
+            gate.file, feature_dir, cfg)
+    _broad_duration = round(time.monotonic() - _broad_t0, 3)
+    _broad_tree = _reuse_tree_key() or "unresolvable"
+    _broad_set = _reuse_gate_set_digest(cfg, "broad")
+    _broad_events = []
+    if not _broad_ran:
+        # A skip says which run it stands for (FEAT-LOOP-2026-0266/T03).
+        _broad_rec = read_gate_broad_run(gate.file) or {}
+        _broad_events.append(build_event(
+            "broad_run_reused", feature_id, {
+                "gate": gate.number,
+                "tree": _broad_tree,
+                "gate_set": _broad_set,
+                "ran_at": _broad_rec.get("ran_at"),
+                "reused_event": _latest_green_result_ref(
+                    events_path, "broad_run_result", gate.number,
+                    _broad_tree, _broad_set),
+            }))
+    if _broad_ran:
+        # Emitted once per actual run (never on a dedup skip)
+        # regardless of outcome — the per-probe record,
+        # mirroring baseline_attribution's own "emit on fresh
+        # probe" shape (T01).
+        _broad_events.append(build_event(
+            "broad_run_result", feature_id, {
+                "gate": gate.number,
+                "tree": _broad_tree,
+                "gate_set": _broad_set,
+                "ok": _broad_ok,
+                "failing": [
+                    {k: v for k, v in g.items()
+                     if k != "could_not_run"}
+                    for g in _broad_failing],
+                "duration_seconds": _broad_duration,
+            }))
+        _broad_events.extend(
+            build_phase_gate_events("broad", feature_id))
+    if not _broad_ok:
+        backend.set_gate(gate, "awaiting_review")
+        _broad_cnr = next(
+            (g["could_not_run"] for g in _broad_failing
+             if g.get("could_not_run")), None)
+        if _broad_cnr is not None:
+            # The environment refused a gate: say so, not
+            # "the gate is red" (FEAT-LOOP-2026-0267/T03).
+            escalation_message = format_could_not_run_brief(
+                wu, _broad_cnr,
+                resume_command_for(feature_id))
+            _broad_events.append(build_event(
+                "human_escalation", feature_id, {
+                    "reason": "could_not_run",
+                    "gate": gate.number,
+                    "failing_gate": _broad_cnr["gate"],
+                    "marker": _broad_cnr["marker"],
+                    "failure_class":
+                        _broad_cnr["failure_class"],
+                    "failing_gates": [
+                        {k: v for k, v in g.items()
+                         if k != "could_not_run"}
+                        for g in _broad_failing],
+                    "message": escalation_message,
+                    "tree": _broad_tree,
+                }))
+        else:
+            escalation_message = format_broad_run_failure(
+                gate.number, _broad_failing, _broad_tree)
+            _broad_events.append(build_event(
+                "human_escalation", feature_id, {
+                    "reason": "broad_run_gate_failure",
+                    "gate": gate.number,
+                    "failing_gates": _broad_failing,
+                    "message": escalation_message,
+                    "tree": _broad_tree,
+                }))
+        _broad_events.append(build_arm_predicate_event(
+            feature_dir, feature_id, gate.number))
+        flush_events(events_path, _broad_events)
+        commit_bookkeeping(
+            _broad_bookkeeping,
+            f"chore(loop): gate {gate.number} broad run "
+            f"failed — awaiting_review\n\nFeature: {feature_id}",
+        )
+        print(f"\n{escalation_message}")
+        print_batch_summary()
+        return 1
+    elif _broad_ran:
+        flush_events(events_path, _broad_events)
+        commit_bookkeeping(
+            _broad_bookkeeping,
+            f"chore(loop): gate {gate.number} broad run "
+            f"clean\n\nFeature: {feature_id}",
+        )
+    elif _broad_events:
+        flush_events(events_path, _broad_events)
+        commit_bookkeeping(
+            _broad_bookkeeping,
+            f"chore(loop): gate {gate.number} broad run "
+            f"reused\n\nFeature: {feature_id}",
+        )
+
+    if wu.type != "close":
+        return None
+    # `tier: close` suite (decisions 1, 16): only a terminal `close`, once per
+    # tree, after the broad run and before the close is auto-closed or
+    # dispatched. No `tier: close` gate declared means no block and no event.
+    if not resolve_gate_tiers(cfg.get("code") or [], "close"):
+        return None
+    _cs_bookkeeping = [gate.file, events_path]
+    _cs_t0 = time.monotonic()
+    with set_run_activity("close_suite"):
+        _cs_ok, _cs_failing, _cs_ran = gate_close_suite_check(
+            gate.file, feature_dir, cfg)
+    _cs_duration = round(time.monotonic() - _cs_t0, 3)
+    _cs_tree = _reuse_tree_key() or "unresolvable"
+    _cs_set = _reuse_gate_set_digest(cfg, "close")
+    _cs_events = []
+    if not _cs_ran:
+        _cs_rec = read_gate_close_suite(gate.file) or {}
+        _cs_events.append(build_event(
+            "close_suite_reused", feature_id, {
+                "gate": gate.number,
+                "tree": _cs_tree,
+                "gate_set": _cs_set,
+                "ran_at": _cs_rec.get("ran_at"),
+                "reused_event": _latest_green_result_ref(
+                    events_path, "close_suite_result", gate.number,
+                    _cs_tree, _cs_set),
+            }))
+    if _cs_ran:
+        _cs_events.append(build_event(
+            "close_suite_result", feature_id, {
+                "gate": gate.number,
+                "tree": _cs_tree,
+                "gate_set": _cs_set,
+                "ok": _cs_ok,
+                "failing": [
+                    {k: v for k, v in g.items() if k != "could_not_run"}
+                    for g in _cs_failing],
+                "duration_seconds": _cs_duration,
+            }))
+        _cs_events.extend(build_phase_gate_events("close", feature_id))
+    if not _cs_ok:
+        backend.set_gate(gate, "awaiting_review")
+        _cs_cnr = next(
+            (g["could_not_run"] for g in _cs_failing
+             if g.get("could_not_run")), None)
+        _cs_plain = [
+            {k: v for k, v in g.items() if k != "could_not_run"}
+            for g in _cs_failing]
+        if _cs_cnr is not None:
+            # The environment refused a gate: say so, not "the gate is red".
+            _cs_message = format_could_not_run_brief(
+                wu, _cs_cnr, resume_command_for(feature_id))
+            _cs_events.append(build_event(
+                "human_escalation", feature_id, {
+                    "reason": "could_not_run",
+                    "gate": gate.number,
+                    "failing_gate": _cs_cnr["gate"],
+                    "marker": _cs_cnr["marker"],
+                    "failure_class": _cs_cnr["failure_class"],
+                    "failing_gates": _cs_plain,
+                    "message": _cs_message,
+                    "tree": _cs_tree,
+                }))
+        else:
+            _cs_message = format_close_suite_failure(
+                gate.number, _cs_failing, _cs_tree)
+            _cs_events.append(build_event(
+                "human_escalation", feature_id, {
+                    "reason": "close_suite_gate_failure",
+                    "gate": gate.number,
+                    "failing_gates": _cs_plain,
+                    "message": _cs_message,
+                    "tree": _cs_tree,
+                }))
+        _cs_events.append(build_arm_predicate_event(
+            feature_dir, feature_id, gate.number))
+        flush_events(events_path, _cs_events)
+        commit_bookkeeping(
+            _cs_bookkeeping,
+            f"chore(loop): gate {gate.number} close suite "
+            f"failed — awaiting_review\n\nFeature: {feature_id}",
+        )
+        print(f"\n{_cs_message}")
+        print_batch_summary()
+        return 1
+    if _cs_events:
+        flush_events(events_path, _cs_events)
+        commit_bookkeeping(
+            _cs_bookkeeping,
+            f"chore(loop): gate {gate.number} close suite "
+            f"{'clean' if _cs_ran else 'reused'}\n\nFeature: {feature_id}",
+        )
+    return None
+
+
 def run(
     feature_arg: str | None,
     dry_run: bool,
@@ -16433,95 +17048,11 @@ def run(
                 # `gate_broad_run_check`, so a resumed gate at an unchanged
                 # tree (e.g. after a driver-restart halt) does not re-pay it.
                 if not dry_run and wu.type in ("close", "close-intermediate"):
-                    # A re-armed close (#3508): repair the criteria record a
-                    # superseded attempt left (#3279) BEFORE the broad run
-                    # measures the tree. Repairing only at dispatch deadlocks —
-                    # the broad run's corpus close-l sweep rejects that very
-                    # mismatch, so dispatch is never reached.
-                    _precreate_criteria_state_stub(feature_dir, gate.number, wu.attempts)
-                    _criteria_path = feature_dir / criteria_state.criteria_filename(gate.number)
-                    _broad_bookkeeping = [gate.file, events_path] + (
-                        [_criteria_path] if _criteria_path.is_file() else [])
-                    _broad_t0 = time.monotonic()
-                    with set_run_activity("broad_run"):
-                        _broad_ok, _broad_failing, _broad_ran = gate_broad_run_check(
-                            gate.file, feature_dir, cfg)
-                    _broad_duration = round(time.monotonic() - _broad_t0, 3)
-                    _broad_tree = _current_tree_hash() or "unresolvable"
-                    _broad_events = []
-                    if _broad_ran:
-                        # Emitted once per actual run (never on a dedup skip)
-                        # regardless of outcome — the per-probe record,
-                        # mirroring baseline_attribution's own "emit on fresh
-                        # probe" shape (T01).
-                        _broad_events.append(build_event(
-                            "broad_run_result", feature_id, {
-                                "gate": gate.number,
-                                "tree": _broad_tree,
-                                "ok": _broad_ok,
-                                "failing": [
-                                    {k: v for k, v in g.items()
-                                     if k != "could_not_run"}
-                                    for g in _broad_failing],
-                                "duration_seconds": _broad_duration,
-                            }))
-                        _broad_events.extend(
-                            build_phase_gate_events("broad", feature_id))
-                    if not _broad_ok:
-                        backend.set_gate(gate, "awaiting_review")
-                        _broad_cnr = next(
-                            (g["could_not_run"] for g in _broad_failing
-                             if g.get("could_not_run")), None)
-                        if _broad_cnr is not None:
-                            # The environment refused a gate: say so, not
-                            # "the gate is red" (FEAT-LOOP-2026-0267/T03).
-                            escalation_message = format_could_not_run_brief(
-                                wu, _broad_cnr,
-                                resume_command_for(feature_id))
-                            _broad_events.append(build_event(
-                                "human_escalation", feature_id, {
-                                    "reason": "could_not_run",
-                                    "gate": gate.number,
-                                    "failing_gate": _broad_cnr["gate"],
-                                    "marker": _broad_cnr["marker"],
-                                    "failure_class":
-                                        _broad_cnr["failure_class"],
-                                    "failing_gates": [
-                                        {k: v for k, v in g.items()
-                                         if k != "could_not_run"}
-                                        for g in _broad_failing],
-                                    "message": escalation_message,
-                                    "tree": _broad_tree,
-                                }))
-                        else:
-                            escalation_message = format_broad_run_failure(
-                                gate.number, _broad_failing, _broad_tree)
-                            _broad_events.append(build_event(
-                                "human_escalation", feature_id, {
-                                    "reason": "broad_run_gate_failure",
-                                    "gate": gate.number,
-                                    "failing_gates": _broad_failing,
-                                    "message": escalation_message,
-                                    "tree": _broad_tree,
-                                }))
-                        _broad_events.append(build_arm_predicate_event(
-                            feature_dir, feature_id, gate.number))
-                        flush_events(events_path, _broad_events)
-                        commit_bookkeeping(
-                            _broad_bookkeeping,
-                            f"chore(loop): gate {gate.number} broad run "
-                            f"failed — awaiting_review\n\nFeature: {feature_id}",
-                        )
-                        print(f"\n{escalation_message}")
-                        _print_batch_summary()
-                        return 1
-                    elif _broad_ran:
-                        flush_events(events_path, _broad_events)
-                        commit_bookkeeping(
-                            _broad_bookkeeping,
-                            f"chore(loop): gate {gate.number} broad run "
-                            f"clean\n\nFeature: {feature_id}",
-                        )
+                    _pre_close_rc = pre_close_verification(
+                        wu, gate, feature_dir, feature_id, events_path,
+                        backend, cfg, _print_batch_summary)
+                    if _pre_close_rc is not None:
+                        return _pre_close_rc
 
                 # FEAT-2026-0018/T05 — intermediate auto-close branch
                 if wu.type == "close-intermediate" and not _override_active:
@@ -17677,6 +18208,7 @@ def run(
                                 try:
                                     _judged = judge_close(
                                         wu, feature_dir, REPO_ROOT, gate=gate,
+                                        cfg=cfg,
                                     )
                                 except Exception as _exc:  # noqa: BLE001
                                     # A defect in the judge path neither vetoes

@@ -126,7 +126,7 @@ class EveryPerUnitEscalationSiteCarriesMessage(unittest.TestCase):
 
 class GateLevelEscalationsUnchanged(unittest.TestCase):
 
-    # Snapshot of today's five feature_id-keyed (gate-level) sites: reason ->
+    # Snapshot of today's seven feature_id-keyed (gate-level) sites: reason ->
     # sorted payload keys. This unit does not touch these -- a gate-level
     # halt has no single unit to brief about -- so any diff here means a
     # gate-level site was accidentally widened or narrowed.
@@ -149,6 +149,12 @@ class GateLevelEscalationsUnchanged(unittest.TestCase):
         "preexisting_gate_failure": [
             "attributed_to", "failing_gates", "gate", "message", "reason",
         ],
+        # FEAT-LOOP-2026-0266: a red driver-run close suite halts the gate
+        # like a red broad run; a close-suite gate the environment refused
+        # reuses `could_not_run` from a second site (seven sites, six reasons).
+        "close_suite_gate_failure": [
+            "failing_gates", "gate", "message", "reason", "tree",
+        ],
     }
 
     def test_five_feature_id_keyed_sites_with_their_original_reasons(self):
@@ -157,8 +163,8 @@ class GateLevelEscalationsUnchanged(unittest.TestCase):
             c for c in calls if not _is_unit_keyed_subject(c.args[1])
         ]
         self.assertEqual(
-            len(gate_level), 5,
-            "expected exactly five feature_id-keyed (gate-level) "
+            len(gate_level), 7,
+            "expected exactly seven feature_id-keyed (gate-level) "
             "human_escalation sites",
         )
 
