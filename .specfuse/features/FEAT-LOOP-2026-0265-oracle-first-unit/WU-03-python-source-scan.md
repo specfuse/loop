@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0265/T03
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 2.50
 model: sonnet
 effort: high
@@ -13,6 +13,14 @@ runs_tests:
   - tests/test_oracle_reach.py
   - tests/test_oracle_reach_order.py
   - tests/test_caller_check_ratchet.py
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-30T01:15:07.716908+00:00
+attempts: 1
+duration_seconds: 163.476
+cost_usd: 0.477424
+input_tokens: 20
+output_tokens: 18675
 ---
 
 # T03 — an existing Python oracle file is read for what it imports, targets and names

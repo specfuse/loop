@@ -18,6 +18,7 @@ dispatch-order simulation and the finding type.
 
 from __future__ import annotations
 
+import ast
 import fnmatch
 import json
 import re
@@ -207,6 +208,221 @@ def _red_after(units: list[dict], order: list[dict], path: str) -> list[str]:
     return red
 
 
+# ---------------------------------------------------------------------------
+# Python source scan (decisions 6(c), 12, 17)
+# ---------------------------------------------------------------------------
+
+_DOTTED = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
+
+
+def _red_after_pending(units: list[dict], order: list[dict], path: str):
+    """For a file that exists but is still being filled: the substantive units
+    some producer of *path* has not landed for, and those producers."""
+    producers = [u for u in units if _produces(u, path)]
+    landed = {u["id"] for u in producers if u["status"] == "done"}
+    red: list[str] = []
+    pending: list[str] = []
+    for u in order:
+        if _produces(u, path):
+            landed.add(u["id"])
+        if not _is_substantive(u):
+            continue
+        missing = [p["id"] for p in producers if p["id"] not in landed]
+        if missing:
+            red.append(u["id"])
+            pending.extend(m for m in missing if m not in pending)
+    return red, pending
+
+
+def _module_file(root: Path, parts: list[str]):
+    """Repository-relative file of the module *parts* name, or None."""
+    base = "/".join(parts)
+    for rel in (base + ".py", base + "/__init__.py"):
+        if (root / rel).is_file():
+            return rel
+    return None
+
+
+def _oracle_python_files(root, oracle, tokens, configs, units):
+    """The existing Python files the oracle reaches: `.py` path tokens, produced
+    `.py` files the selection mapping reaches (decision 6(a), 6(b)) and the
+    module file of every dotted command target. Returns the repository-relative
+    paths in discovery order and the dotted targets as
+    `(module file, names after the module, token)`."""
+    files: list[str] = []
+    targets: list[tuple] = []
+
+    def add(rel):
+        if rel not in files:
+            files.append(rel)
+
+    for tok in sorted(tokens):
+        if (tok.endswith(".py") and not tok.startswith("/") and ".." not in tok
+                and (root / tok).is_file()):
+            add(tok)
+    for u in units:
+        for entry in u["produces"]:
+            if (entry.endswith(".py") and not any(c in entry for c in _GLOB_CHARS)
+                    and (root / entry).is_file()
+                    and _reached_by(entry, oracle, tokens, configs) is not None):
+                add(entry)
+    for tok in sorted(tokens):
+        if not _DOTTED.match(tok):
+            continue
+        parts = tok.split(".")
+        for k in range(len(parts), 0, -1):
+            rel = _module_file(root, parts[:k])
+            if rel is not None:
+                add(rel)
+                if k < len(parts):
+                    targets.append((rel, parts[k:], tok))
+                break
+    return files, targets
+
+
+def _module_level_statements(body):
+    """Statements executed when the module loads: the body, plus the bodies of
+    a top-level `if` or `try`; never a function or a class. An `if` that only
+    runs for the type checker or as a script is not a load-time import."""
+    for node in body:
+        if isinstance(node, ast.If):
+            test = ast.unparse(node.test)
+            if "TYPE_CHECKING" in test or "__main__" in test:
+                continue
+            yield from _module_level_statements(node.body)
+            yield from _module_level_statements(node.orelse)
+        elif isinstance(node, ast.Try):
+            for part in (node.body, node.orelse, node.finalbody):
+                yield from _module_level_statements(part)
+            for handler in node.handlers:
+                yield from _module_level_statements(handler.body)
+        else:
+            yield node
+
+
+def _defined_names(tree: ast.Module) -> set[str]:
+    out: set[str] = set()
+    for node in _module_level_statements(tree.body):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            out.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            out.update((a.asname or a.name.split(".")[0]) for a in node.names)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for tgt in (node.targets if isinstance(node, ast.Assign) else [node.target]):
+                out.update(n.id for n in ast.walk(tgt) if isinstance(n, ast.Name))
+    return out
+
+
+def _imports(rel: str, tree: ast.Module):
+    """`(line, rendered module, parts)` for every module a module-level import
+    of *tree* (the file *rel*) loads; relative imports resolve against the
+    file's own package. An import that cannot resolve inside the repository
+    yields nothing."""
+    package = rel.split("/")[:-1]
+    for node in _module_level_statements(tree.body):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield node.lineno, alias.name, alias.name.split(".")
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                if node.level - 1 > len(package):
+                    continue
+                base = package[:len(package) - (node.level - 1)]
+            else:
+                base = []
+            mod = node.module.split(".") if node.module else []
+            dots = "." * node.level
+            if mod:
+                yield node.lineno, dots + ".".join(mod), base + mod
+            for alias in node.names:
+                if alias.name != "*":
+                    full = base + mod + [alias.name]
+                    yield node.lineno, dots + ".".join(mod + [alias.name]), full
+
+
+def _absent_produced(root: Path, units: list[dict], parts: list[str]):
+    """The produced module file *parts* name when it is absent on disk."""
+    base = "/".join(parts)
+    candidates = (base + ".py", base + "/__init__.py")
+    if not parts or any((root / c).exists() for c in candidates):
+        return None
+    for cand in candidates:
+        if any(_produces(u, cand) for u in units):
+            return cand
+    return None
+
+
+def _parse(root: Path, rel: str):
+    try:
+        return ast.parse((root / rel).read_text(encoding="utf-8"), filename=rel)
+    except Exception:  # noqa: BLE001 - unreadable or unparsable: skip the file (decision 17)
+        return None
+
+
+def _source_scan_findings(root, label, first, units, order, oracle, tokens, configs):
+    """Findings from what an existing Python oracle file needs: module-level
+    imports and dotted targets (definite), string-literal paths (probable)."""
+    files, targets = _oracle_python_files(root, oracle, tokens, configs, units)
+    absent: set[str] = set()
+    for u in units:
+        for entry in u["produces"]:
+            if not any(c in entry for c in _GLOB_CHARS) and not (root / entry).exists():
+                absent.add(entry)
+    found: list[Finding] = []
+
+    def emit(path, reached, definite, red, producers):
+        found.append(Finding(
+            gate=label, path=path, reached_by=reached, producers=tuple(producers),
+            red_after=tuple(red), first_unit=first, definite=definite))
+
+    trees = {rel: _parse(root, rel) for rel in files}
+    for rel in files:
+        tree = trees[rel]
+        if tree is None:
+            continue
+        for line, rendered, parts in _imports(rel, tree):
+            path = _absent_produced(root, units, parts)
+            if path is None:
+                continue
+            red = _red_after(units, order, path)
+            if red:
+                emit(path, f"{rel}:{line} imports {rendered}", True, red,
+                     [p["id"] for p in units if _produces(p, path)])
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                value = node.value[2:] if node.value.startswith("./") else node.value
+                if value in absent:
+                    red = _red_after(units, order, value)
+                    if red:
+                        emit(value, f'{rel}:{node.lineno} names "{value}"', False, red,
+                             [p["id"] for p in units if _produces(p, value)])
+    for rel, names, token in targets:
+        tree = trees.get(rel)
+        if tree is None or rel.endswith("__init__.py"):
+            continue
+        if names[0] in _defined_names(tree):
+            continue
+        red, pending = _red_after_pending(units, order, rel)
+        if red:
+            emit(rel, token, True, red, pending)
+    return found
+
+
+def _merge_findings(findings: list[Finding], extra: list[Finding]) -> list[Finding]:
+    """One finding per path: the first found, a definite one replacing a
+    probable one for the same path."""
+    out = list(findings)
+    index = {f.path: i for i, f in enumerate(out)}
+    for f in extra:
+        i = index.get(f.path)
+        if i is None:
+            index[f.path] = len(out)
+            out.append(f)
+        elif f.definite and not out[i].definite:
+            out[i] = f
+    return out
+
+
 def oracle_reach_findings(feature_dir, cfg=None, gates=None) -> list[Finding]:
     """Findings for every open gate of *feature_dir* whose oracle needs a file
     a later unit produces.
@@ -262,6 +478,7 @@ def oracle_reach_findings(feature_dir, cfg=None, gates=None) -> list[Finding]:
                 else:
                     candidates.append(entry)
         seen: set[str] = set()
+        gate_findings: list[Finding] = []
         for path in candidates:
             if path in seen or (root / path).exists():
                 continue
@@ -273,10 +490,13 @@ def oracle_reach_findings(feature_dir, cfg=None, gates=None) -> list[Finding]:
             if not red:
                 continue
             producers = tuple(p["id"] for p in units if _produces(p, path))
-            findings.append(Finding(
+            gate_findings.append(Finding(
                 gate=label, path=path, reached_by=reached,
                 producers=producers, red_after=tuple(red),
                 first_unit=first))
+        gate_findings = _merge_findings(gate_findings, _source_scan_findings(
+            root, label, first, units, order, oracle, tokens, configs))
+        findings.extend(gate_findings)
     return findings
 
 

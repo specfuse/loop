@@ -190,5 +190,42 @@ class TwoFirstUnitsEndToEndTest(unittest.TestCase):
         self.assertNotIn(f"{FID}/T02,", line.split("red after")[1])
 
 
+class ConsumerShapeEndToEndTest(unittest.TestCase):
+    def test_existing_oracle_file_reports_its_import_and_its_string_literal(self):
+        # The oracle file exists and needs `app/flow.py` (module-level import,
+        # definite) and `docs/guide.md` (string literal, probable); T03 produces
+        # both, so the oracle is red after T01 and T02 (clause 3).
+        units = [
+            ("T01", "implementation", "draft", []),
+            ("T02", "implementation", "draft", []),
+            ("T03", "implementation", "draft", ["app/flow.py", "docs/guide.md"]),
+            ("G1-CLOSE", "close", "draft", []),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            feature = build_feature(
+                root, units=units, oracle="python3 -m unittest tests.test_consumer_flow")
+            oracle_file = root / "tests" / "test_consumer_flow.py"
+            oracle_file.parent.mkdir(parents=True, exist_ok=True)
+            oracle_file.write_text(
+                "import unittest\n"
+                "from pathlib import Path\n"
+                "import app.flow\n\n\n"
+                "class FlowTest(unittest.TestCase):\n"
+                "    def test_guide(self):\n"
+                "        self.assertTrue(Path(\"docs/guide.md\").exists())\n")
+            code, lines, out = run_lint(feature)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(lines), 2, out)
+        flow = next(ln for ln in lines if "`app/flow.py`" in ln)
+        guide = next(ln for ln in lines if "`docs/guide.md`" in ln)
+        self.assertNotIn("(probable)", flow)
+        self.assertIn("tests/test_consumer_flow.py:3 imports app.flow", flow)
+        self.assertIn("oracle-reach (probable)", guide)
+        for line in lines:
+            self.assertIn(f"red after {FID}/T01, {FID}/T02.", line)
+            self.assertIn(f"{FID}/T03 produces it", line)
+
+
 if __name__ == "__main__":
     unittest.main()
