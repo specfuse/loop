@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0265/T05
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 2.00
 model: sonnet
 effort: medium
@@ -25,6 +25,14 @@ runs_tests:
   - tests/test_gate_oracle_env_lint.py
   - tests/test_planning_cost_floor.py
   - tests/test_lint_planning_sections.py
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-30T01:20:19.886065+00:00
+attempts: 1
+duration_seconds: 45.777
+cost_usd: 0.239888
+input_tokens: 20
+output_tokens: 5827
 ---
 
 # T05 — the arm, draft and authoring surfaces say the oracle must pass after every unit

@@ -293,7 +293,9 @@ For gate 1 only:
   Frame it as such in its Objective, and apply
   `/authoring-work-units`'s tracer-bullet rule: stubs are permitted in
   this unit and this unit only, everywhere else in the gate they are a
-  hollow pass waiting to happen.
+  hollow pass waiting to happen. The driver runs the oracle after every
+  unit, so this first unit also creates every module the oracle names, its
+  cases skipped naming the unit that owns each (`planning-discipline.md` §6).
 - For each, propose the `id`, `file`, `depends_on`, and the five-
   section body. **Delegate the per-WU craft** to
   [`../authoring-work-units/SKILL.md`](../authoring-work-units/SKILL.md) —
@@ -376,6 +378,9 @@ skip — same propose-and-confirm rhythm as `feature-conversion`.
 
 When the user has accepted the structure:
 
+- **Fix the oracle-reach line before reporting.** Run `specfuse lint --arming
+  <feature-dir>`; any `oracle-reach` finding means the oracle needs a file a
+  later unit produces. Fix it (first unit creates a skipped skeleton) first.
 - **Confirm the ID is still free — immediately before the folder write.** Run
   `python3 -m specfuse.loop.ids confirm FEAT-YYYY-NNNN`. It re-checks this tree, every
   sibling worktree, the fetched `origin/main` roadmap and GitHub issues/PRs, prints one

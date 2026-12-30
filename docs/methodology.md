@@ -120,7 +120,9 @@ it mostly does not need. Author-set unless marked driver-owned.
   implementation unit, permitted to stub anything off the thinnest end-to-end
   path — `.specfuse/skills/authoring-work-units/SKILL.md` §14). The driver
   runs it as part of every unit's verification in that gate and again at the
-  close, which records the verdict. `GATE.template.md` carries the key;
+  close, which records the verdict, so the oracle must pass after every unit: the first
+  unit creates each file it reaches as a skipped skeleton (`planning-discipline.md` §6).
+  `GATE.template.md` carries the key;
   `/draft-feature` refuses to draft a gate without one
   (`.specfuse/rules/close-discipline.md` §5, FEAT-2026-0101).
   A gate may also declare a gate-level `oracle_env` (`macos_local`,

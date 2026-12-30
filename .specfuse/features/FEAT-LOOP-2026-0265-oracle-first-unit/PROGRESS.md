@@ -3,3 +3,5 @@
 - **FEAT-LOOP-2026-0265/T02**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0265/T03**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0265/T04**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0265/T05**: Added §6 "The oracle passes after every unit" to planning-discipline, plus the GATE template bullet, arm-gate, draft-feature and authoring-work-units edits, a methodology §2.1 sentence and tests/test_oracle_reach_docs.py. Packaged and vendored copies are synced.
+  - note: The shipped code matches PLAN.md as far as I checked. I read only `format_finding`, the `--arming` flag help and the `arm_eval.py` veto comment. A definite finding is a WARNING under plain lint, an ERROR under `--arming`, and withholds an `auto` arm.
