@@ -1,12 +1,13 @@
 ---
 id: FEAT-LOOP-2026-0266/G1-CLOSE
 type: close
-status: pending
+status: done
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
 effort: high
 gate_set: plannext
+verdict: met
 judge_edit_acknowledged:
   paths:
     - .specfuse/rules/close-discipline.md
@@ -23,6 +24,13 @@ judge_edit_acknowledged:
     - specfuse/loop/judge.py
     - specfuse/loop/loop.py
   reason: "No point to re-run expansive tests if there is no code change"
+driver_version: 0.38.0
+started_at: 2026-12-30T00:25:15.230227+00:00
+attempts: 1
+duration_seconds: 1167.734
+cost_usd: 1.87214
+input_tokens: 106
+output_tokens: 50860
 ---
 
 # G1-CLOSE — terminal close
