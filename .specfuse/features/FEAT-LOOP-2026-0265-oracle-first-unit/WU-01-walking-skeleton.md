@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0265/T01
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 3.00
 model: sonnet
 effort: high
@@ -18,6 +18,14 @@ runs_tests:
   - tests/test_lint_feature_oracle_declared.py
   - tests/test_gate_oracle_env_lint.py
   - tests/test_lint_plan_next_draft.py
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-30T01:10:09.206514+00:00
+attempts: 1
+duration_seconds: 168.875
+cost_usd: 0.629195
+input_tokens: 40
+output_tokens: 17432
 ---
 
 # T01 — walking skeleton: `specfuse lint` warns when the oracle names a later unit's module

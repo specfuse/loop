@@ -1,0 +1,2 @@
+- **FEAT-LOOP-2026-0265/T01**: Added specfuse/loop/oracle_reach.py (Finding, oracle_reach_findings, format_finding), wired a WARN-only call into lint_plan._lint_impl, registered the module in arm_eval.JUDGE_MODULES, and added the oracle and unit tests.
+  - note: Order is plan order with done landed and blocked_human/abandoned never landing. `cfg` and `gates` are accepted but cfg is not yet read. T02 should read narrow_selection formats from it and replace the plan-order loop with ready_units waves.

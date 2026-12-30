@@ -2617,6 +2617,11 @@ def _lint_impl(feature_dir: Path) -> list[str]:
     errs.extend(lint_close_verdict_not_predecided(feature_dir))
     errs.extend(lint_feature_oracle_declared(feature_dir, fm))
     errs.extend(lint_gate_oracle_env(feature_dir, fm))
+    # Oracle-reach: WARN only, nothing appended to `errs` (FEAT-LOOP-2026-0265).
+    # Imported here: oracle_reach reads this module's frontmatter reader.
+    from .oracle_reach import format_finding, oracle_reach_findings
+    for _finding in oracle_reach_findings(feature_dir, _vcfg):
+        print(f"WARN: {format_finding(_finding)}")
 
     # Cross-gate mixed-shape check. Two directions of mix:
     #

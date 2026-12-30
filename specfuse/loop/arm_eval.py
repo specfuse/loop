@@ -118,6 +118,7 @@ JUDGE_MODULES = tuple(
         "answer_refs.py",        # decides what the close's lint accepts for a human-only field's answer reference
         "ids.py",               # supplies lint_plan's CORRELATION_ID_RE; an edit changes what the close's lint accepts
         "plan_baseline.py",      # the baseline retroactive_edits compares to
+        "oracle_reach.py",       # decides what `lint --arming` refuses and what vetoes an auto-arm
         "roadmap_archive.py",    # CLI entry for auto_archive_feature; assert_terminal_flips_fired depends on it
         # The driver: dispatch guards, halt classification, the produces gate,
         # post-pass invariants. The largest judge surface in the package.
