@@ -63,7 +63,8 @@ def build_feature(
     """Write a fixture feature under `<root>/.specfuse/features/<folder>`.
 
     `units` is a list of `(id, type, status, produces)` in plan order; each
-    depends on the one before it. Files in `existing` are created under `root`.
+    depends on the one before it. A fifth element, a list of unit ids, replaces
+    that default `depends_on`. Files in `existing` are created under `root`.
     """
     feature = root / ".specfuse" / "features" / folder
     feature.mkdir(parents=True)
@@ -75,10 +76,12 @@ def build_feature(
     ]
     graph = ["gates:", "  - gate: 1", "    file: GATE-01.md", "    work_units:"]
     prev = None
-    for i, (uid, kind, status, produces) in enumerate(units, start=1):
+    for i, (uid, kind, status, produces, *rest) in enumerate(units, start=1):
         name = f"WU-{i:02d}-x.md"
+        deps = ([f"{FID}/{d}" for d in rest[0]] if rest
+                else ([f"{FID}/{prev}"] if prev else []))
         graph += [f"      - id: {FID}/{uid}", f"        file: {name}",
-                  f"        depends_on: [{FID}/{prev}]" if prev else "        depends_on: []"]
+                  f"        depends_on: [{', '.join(deps)}]"]
         (feature / name).write_text(_unit(uid, kind, status, produces))
         prev = uid
     (feature / "PLAN.md").write_text(
@@ -165,6 +168,26 @@ class OracleReachEndToEndTest(unittest.TestCase):
     def test_gate_without_oracle_prints_nothing(self):
         _, lines, out = self._lint(oracle=None)
         self.assertEqual(lines, [], out)
+
+
+class TwoFirstUnitsEndToEndTest(unittest.TestCase):
+    def test_second_root_producer_is_red_after_the_first_root(self):
+        # T01 and T02 are both roots (no `depends_on`): the driver runs T01 first,
+        # so an oracle naming B's module is red after T01 (clause 2).
+        with tempfile.TemporaryDirectory() as tmp:
+            feature = build_feature(
+                Path(tmp),
+                units=[("T01", "implementation", "draft", [], []),
+                       ("T02", "implementation", "draft", ["tests/test_b_contract.py"], []),
+                       ("G1-CLOSE", "close", "draft", [], ["T01", "T02"])],
+                oracle="python3 -m unittest tests.test_b_contract")
+            code, lines, out = run_lint(feature)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(lines), 1, out)
+        line = lines[0]
+        self.assertIn(f"{FID}/T02 produces it", line)
+        self.assertIn(f"red after {FID}/T01.", line)
+        self.assertNotIn(f"{FID}/T02,", line.split("red after")[1])
 
 
 if __name__ == "__main__":

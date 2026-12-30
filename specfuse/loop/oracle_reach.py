@@ -18,13 +18,17 @@ dispatch-order simulation and the finding type.
 
 from __future__ import annotations
 
+import fnmatch
+import json
 import re
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-# A unit that never lands its `produces:` whatever the order (PLAN.md decision 7).
-_NEVER_LANDS = frozenset({"blocked_human", "abandoned"})
+# A status the driver dispatches as `pending` (`draft` is armed before a run;
+# an `in_progress` unit is reset to `pending` when the next run starts).
+_AS_PENDING = {"draft": "pending", "in_progress": "pending"}
+_GLOB_CHARS = "*?["
 # A feature past this is not worth warning about (decision 15).
 _FINISHED_FEATURE = frozenset({"done", "abandoned"})
 
@@ -75,8 +79,73 @@ def _item_in_command(item: str, command: str) -> bool:
 
 
 def _is_substantive(wu: dict) -> bool:
-    wu_type = str(wu["type"])
-    return wu_type == "implementation" or wu_type.startswith("qa")
+    from .lint_plan import GATE_PROPORTIONALITY_SUBSTANTIVE_TYPES
+
+    return str(wu["type"]) in GATE_PROPORTIONALITY_SUBSTANTIVE_TYPES
+
+
+def _word_in_command(item: str, command: str) -> bool:
+    """True when *item* is a whole word of *command* (`FooTest` matches
+    `-Dtest=FooTest`, not `-Dtest=FooTestX`)."""
+    return re.search(r"(?<!\w)" + re.escape(item) + r"(?!\w)", command) is not None
+
+
+def _selection_configs(cfg) -> list[dict]:
+    """Every distinct narrow-selection config of the `code` gates in *cfg*
+    (decision 6(b)); the default when *cfg* declares no code gate."""
+    from .loop import DEFAULT_NARROW_SELECTION_CONFIG, resolve_narrow_selection_config
+
+    gates = (cfg or {}).get("code") if isinstance(cfg, dict) else None
+    out: list[dict] = []
+    seen: set[str] = set()
+    for gate in gates if isinstance(gates, list) else []:
+        if not isinstance(gate, dict):
+            continue
+        try:
+            conf = resolve_narrow_selection_config(gate)
+            key = json.dumps(conf, sort_keys=True, default=str)
+        except Exception:  # noqa: BLE001 - a bad gate config is verify()'s error, not ours
+            continue
+        if key not in seen:
+            seen.add(key)
+            out.append(conf)
+    return out or [dict(DEFAULT_NARROW_SELECTION_CONFIG)]
+
+
+def _reached_by(path: str, oracle: str, tokens: set, configs: list[dict]):
+    """How *oracle* reaches *path*: the token naming it, or the rendered
+    selection item (decisions 6(a), 6(b)); None when it does not."""
+    from .loop import render_selected_tests
+
+    if path in tokens:
+        return path
+    for conf in configs:
+        if not path.startswith(tuple(conf["test_roots"])):
+            continue
+        try:
+            items = render_selected_tests([path], conf)
+        except Exception:  # noqa: BLE001 - e.g. a malformed item_template
+            continue
+        for item in items:
+            if conf["format"] == "path":
+                hit = item in tokens
+            elif conf["format"] == "class_name":
+                hit = _word_in_command(item, oracle)
+            else:
+                hit = _item_in_command(item, oracle)
+            if hit:
+                return item
+    return None
+
+
+def _produces(unit: dict, path: str) -> bool:
+    """True when *unit* lists *path*, by name or by a `*?[` glob entry."""
+    for entry in unit["produces"]:
+        if entry == path:
+            return True
+        if any(c in entry for c in _GLOB_CHARS) and fnmatch.fnmatchcase(path, entry):
+            return True
+    return False
 
 
 def _load_units(feature_dir: Path, gate_ref: dict) -> list[dict]:
@@ -96,23 +165,44 @@ def _load_units(feature_dir: Path, gate_ref: dict) -> list[dict]:
         units.append({
             "id": str(ref.get("id", fm.get("id", ref["file"]))),
             "type": fm.get("type", "implementation"),
-            "status": str(fm.get("status", "pending")),
+            "status": _AS_PENDING.get(
+                str(fm.get("status", "pending")), str(fm.get("status", "pending"))),
+            "depends_on": [str(d) for d in (ref.get("depends_on") or [])
+                           if isinstance(d, str)],
             "produces": [str(p) for p in produces if isinstance(p, str)],
         })
     return units
 
 
-def _red_after(units: list[dict], path: str) -> list[str]:
-    """Substantive units the oracle is red after: the driver's order is plan
-    order, every unit passing, `done` units already landed."""
-    landed = any(path in u["produces"] for u in units if u["status"] == "done")
+def dispatch_order(units: list[dict]) -> list[dict]:
+    """The units the driver would run, in the order it would run them
+    (decision 7): each wave is `stop_rules.ready_units` over the units not yet
+    done, in plan order; every unit is assumed to pass. `done` units start
+    landed; `blocked_human`, `abandoned` and `waiting` units never run, nor do
+    their dependents."""
+    from . import stop_rules
+
+    done = {u["id"] for u in units if u["status"] == "done"}
+    todo = [u for u in units if u["status"] != "done"]
+    order: list[dict] = []
+    while True:
+        frontier = stop_rules.ready_units(todo, done)
+        if not frontier:
+            return order
+        order.extend(frontier)
+        done.update(u["id"] for u in frontier)
+        todo = [u for u in todo if u["id"] not in done]
+
+
+def _red_after(units: list[dict], order: list[dict], path: str) -> list[str]:
+    """Substantive units in *order* the oracle is red after: *path* has not
+    landed once they pass."""
+    landed = any(_produces(u, path) for u in units if u["status"] == "done")
     red: list[str] = []
-    for u in units:
-        if u["status"] == "done":
-            continue
-        if u["status"] not in _NEVER_LANDS and path in u["produces"]:
+    for u in order:
+        if _produces(u, path):
             landed = True
-        if not landed and _is_substantive(u) and u["status"] not in _NEVER_LANDS:
+        if not landed and _is_substantive(u):
             red.append(u["id"])
     return red
 
@@ -121,13 +211,12 @@ def oracle_reach_findings(feature_dir, cfg=None, gates=None) -> list[Finding]:
     """Findings for every open gate of *feature_dir* whose oracle needs a file
     a later unit produces.
 
-    *cfg* is the parsed `verification.yml` (accepted for the selection formats
-    later units read from it); *gates* optionally restricts the gate numbers
+    *cfg* is the parsed `verification.yml`, read for each `code` gate's
+    `narrow_selection`; *gates* optionally restricts the gate numbers
     examined.
     """
     from . import plan_baseline
     from .lint_plan import read_frontmatter
-    from .loop import DEFAULT_NARROW_SELECTION_CONFIG, render_selected_tests
 
     feature_dir = Path(feature_dir).resolve()
     if len(feature_dir.parents) < 3:
@@ -141,8 +230,7 @@ def oracle_reach_findings(feature_dir, cfg=None, gates=None) -> list[Finding]:
     if plan_fm.get("status") in _FINISHED_FEATURE:
         return []
     feature_id = plan_fm.get("feature_id", feature_dir.name)
-    sel_cfg = DEFAULT_NARROW_SELECTION_CONFIG
-    roots = tuple(sel_cfg["test_roots"])
+    configs = _selection_configs(cfg)
 
     findings: list[Finding] = []
     for gate_ref in graph.get("gates") or []:
@@ -159,35 +247,36 @@ def oracle_reach_findings(feature_dir, cfg=None, gates=None) -> list[Finding]:
                 isinstance(oracle, str) and oracle.strip()):
             continue
         units = _load_units(feature_dir, gate_ref)
-        first = next((u["id"] for u in units
-                      if u["status"] != "done" and u["status"] not in _NEVER_LANDS
-                      and _is_substantive(u)), None)
+        order = dispatch_order(units)
+        first = next((u["id"] for u in order if _is_substantive(u)), None)
         if first is None:
             continue
         tokens = _command_tokens(oracle)
         label = f"{feature_id}/{Path(gate_ref['file']).stem}"
-        seen: set[str] = set()
+        candidates: list[str] = []
         for u in units:
-            for path in u["produces"]:
-                if path in seen or (root / path).exists():
-                    continue
-                seen.add(path)
-                reached = path if path in tokens else None
-                if reached is None and path.startswith(roots):
-                    for item in render_selected_tests([path], sel_cfg):
-                        if _item_in_command(item, oracle):
-                            reached = item
-                            break
-                if reached is None:
-                    continue
-                red = _red_after(units, path)
-                if not red:
-                    continue
-                producers = tuple(p["id"] for p in units if path in p["produces"])
-                findings.append(Finding(
-                    gate=label, path=path, reached_by=reached,
-                    producers=producers, red_after=tuple(red),
-                    first_unit=first))
+            for entry in u["produces"]:
+                if any(c in entry for c in _GLOB_CHARS):
+                    candidates.extend(sorted(
+                        t for t in tokens if fnmatch.fnmatchcase(t, entry)))
+                else:
+                    candidates.append(entry)
+        seen: set[str] = set()
+        for path in candidates:
+            if path in seen or (root / path).exists():
+                continue
+            seen.add(path)
+            reached = _reached_by(path, oracle, tokens, configs)
+            if reached is None:
+                continue
+            red = _red_after(units, order, path)
+            if not red:
+                continue
+            producers = tuple(p["id"] for p in units if _produces(p, path))
+            findings.append(Finding(
+                gate=label, path=path, reached_by=reached,
+                producers=producers, red_after=tuple(red),
+                first_unit=first))
     return findings
 
 

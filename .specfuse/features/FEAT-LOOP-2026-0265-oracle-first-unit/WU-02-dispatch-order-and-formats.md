@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0265/T02
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 2.50
 model: sonnet
 effort: high
@@ -13,6 +13,14 @@ runs_tests:
   - tests/test_oracle_reach.py
   - tests/test_caller_check_ratchet.py
   - tests/test_judge_path_registry.py
+gate_set: code
+driver_version: 0.38.0
+started_at: 2026-12-30T01:12:58.378176+00:00
+attempts: 1
+duration_seconds: 129.133
+cost_usd: 0.46526
+input_tokens: 30
+output_tokens: 15362
 ---
 
 # T02 — landed sets follow the driver's dispatch order; every declared selection format maps
