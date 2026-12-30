@@ -143,7 +143,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0262) |
 | FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | done | `.specfuse/features/FEAT-LOOP-2026-0263-unit-waits/` | [→ archive](roadmap-archive.md#feat-loop-2026-0263) |
 | FEAT-LOOP-2026-0264 | `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it | done | `.specfuse/features/FEAT-LOOP-2026-0264-specfuse-rearm/` | [→ archive](roadmap-archive.md#feat-loop-2026-0264) |
-| FEAT-LOOP-2026-0265 | Arming warns when a gate's `feature_oracle` cannot pass after its first unit | planned | — | [→ detail](#feat-loop-2026-0265) |
+| FEAT-LOOP-2026-0265 | Arming warns when a gate's `feature_oracle` cannot pass after its first unit | active | — | [→ detail](#feat-loop-2026-0265) |
 | FEAT-LOOP-2026-0266 | A driver-run `tier: close` suite, and re-closes that reuse it and the broad run when the code is unchanged | done | `.specfuse/features/FEAT-LOOP-2026-0266-reclose-reuse/` | [→ archive](roadmap-archive.md#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
 | FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
@@ -944,7 +944,7 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Benefits.** A first unit no longer fails on an oracle it could never satisfy. The lesson becomes a check, and a wasted attempt plus an operator round-trip per occurrence goes away.
 
-**Status: planned.**
+**Status: active.**
 
 <a id="feat-loop-2026-0271"></a>
 ## FEAT-LOOP-2026-0271 — A unit's recorded cost covers every attempt, and an under-recorded session says so
