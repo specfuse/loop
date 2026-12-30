@@ -28,9 +28,9 @@ driver_version: 0.38.0
 started_at: 2026-12-30T00:25:15.230227+00:00
 attempts: 1
 duration_seconds: 1167.734
-cost_usd: 1.87214
-input_tokens: 106
-output_tokens: 50860
+cost_usd: 2.081667
+input_tokens: 114
+output_tokens: 52205
 ---
 
 # G1-CLOSE — terminal close
