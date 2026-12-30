@@ -101,6 +101,13 @@ def _pytest_invocations(path):
 _ALLOWED = {
     "test_no_pytest_subprocess.py",
     "test_scaffold_wiring.py",
+    # FEAT-LOOP-2026-0265: these tests hand a consumer's `feature_oracle`
+    # command (which may be pytest) to the oracle-reach lint as a string to
+    # parse; nothing here runs it.
+    "test_oracle_reach.py",
+    "test_oracle_reach_oracle.py",
+    "test_oracle_reach_order.py",
+    "test_oracle_reach_source_scan.py",
 }
 
 
