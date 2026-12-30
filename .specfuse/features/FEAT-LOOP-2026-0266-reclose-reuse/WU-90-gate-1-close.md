@@ -1,12 +1,28 @@
 ---
 id: FEAT-LOOP-2026-0266/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
 effort: high
 gate_set: plannext
+judge_edit_acknowledged:
+  paths:
+    - .specfuse/rules/close-discipline.md
+    - .specfuse/rules/result-contract.md
+    - .specfuse/rules/verification-discipline.md
+    - .specfuse/verification.yml.example
+    - specfuse/loop/changelog_fragments.py
+    - specfuse/loop/data/rules/close-discipline.md
+    - specfuse/loop/data/rules/result-contract.md
+    - specfuse/loop/data/rules/verification-discipline.md
+    - specfuse/loop/data/schemas/driver-event.schema.json
+    - specfuse/loop/data/templates/WU.template.md
+    - specfuse/loop/data/verification.yml.example
+    - specfuse/loop/judge.py
+    - specfuse/loop/loop.py
+  reason: "No point to re-run expansive tests if there is no code change"
 ---
 
 # G1-CLOSE — terminal close
