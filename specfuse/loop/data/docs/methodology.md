@@ -546,11 +546,15 @@ session usage could not be read in full carries `usage_partial: true` and a
 `usage_partial_reason`. Both keys are absent otherwise, including with cost
 tracking off.
 
-| `usage_partial_reason` | condition | what is untrusted |
-|---|---|---|
-| `no_envelope` | cost tracking is on and no usage was parsed from the session's output | the spend: it is unknown, and no cost or tokens are recorded |
-| `no_total_cost` | the JSON envelope has no numeric `total_cost_usd` | the spend: it is unknown, and no cost is recorded |
-| `tokens_not_running_total` | `modelUsage` `outputTokens`, summed across models, exceed twice `usage.output_tokens` | the token counts: they are low; `cost_usd` stands |
+`usage_partial_reason` is one of:
+
+- `no_envelope`: cost tracking is on and no usage was parsed from the
+  session's output. The spend is unknown; no cost or tokens are recorded.
+- `no_total_cost`: the JSON envelope has no numeric `total_cost_usd`. The
+  spend is unknown; no cost is recorded.
+- `tokens_not_running_total`: `modelUsage` `outputTokens`, summed across
+  models, exceed twice `usage.output_tokens`. The token counts are low;
+  `cost_usd` stands.
 
 `specfuse stats` leaves `no_envelope` and `no_total_cost` attempts out of the
 passing-cost figures and the waste sum, and counts them per unit type as
