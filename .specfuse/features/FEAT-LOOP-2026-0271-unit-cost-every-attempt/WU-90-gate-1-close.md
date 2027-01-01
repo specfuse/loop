@@ -20,10 +20,10 @@ started_at: 2027-01-01T22:41:45.486966+00:00
 attempts: 1
 verdict: met
 duration_seconds: 338.414
-cost_settled_through: 2027-01-01T22:47:23.996564+00:00
-cost_usd: 1.378916
-input_tokens: 90
-output_tokens: 34700
+cost_settled_through: 2027-01-01T22:48:44.673608+00:00
+cost_usd: 1.595815
+input_tokens: 100
+output_tokens: 35840
 ---
 
 # G1-CLOSE — terminal close
