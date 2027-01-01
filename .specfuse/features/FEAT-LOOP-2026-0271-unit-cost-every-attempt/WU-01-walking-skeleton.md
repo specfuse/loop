@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0271/T01
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 3.00
 model: sonnet
 effort: high
@@ -16,6 +16,14 @@ runs_tests:
   - tests/test_lifetime_accounting.py
   - tests/test_rearm_fold_survives_block.py
   - tests/test_caller_check_ratchet.py
+gate_set: code
+driver_version: 0.38.0
+started_at: 2027-01-01T15:27:18.017063+00:00
+attempts: 1
+duration_seconds: 238.111
+cost_usd: 0.553085
+input_tokens: 32
+output_tokens: 13605
 ---
 
 # T01 — walking skeleton: a dead process's attempt reaches `task_completed`

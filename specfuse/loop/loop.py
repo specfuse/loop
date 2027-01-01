@@ -147,7 +147,7 @@ from .arm_eval import (
 )
 from .arm_txn import apply_arm_transaction, plan_arm_transaction
 from .build_provenance import head_tree_hash
-from .cost import wu_lifetime_cost_usd
+from .cost import unsettled_attempts, wu_lifetime_cost_usd
 from .driver_edit import (
     changed_paths_for_commit, driver_paths_in, is_driver_module_path,
 )
@@ -4527,6 +4527,58 @@ def write_cost_to_wu(backend, wu: WorkUnit, cum_usage: dict) -> None:
     backend.set_wu(wu, "cost_usd", round(cum_usage["cost_usd"], 6))
     backend.set_wu(wu, "input_tokens", cum_usage["input_tokens"])
     backend.set_wu(wu, "output_tokens", cum_usage["output_tokens"])
+    # Every attempt flushed before this instant is now in the fields above
+    # (FEAT-LOOP-2026-0271 decision 1). `seed_recovered_usage` reads it back
+    # so a restart counts only attempts newer than this.
+    backend.set_wu(wu, "cost_settled_through",
+                   dt.datetime.now(dt.timezone.utc).isoformat())
+
+
+def seed_recovered_usage(wu: WorkUnit, events_path: Path) -> tuple[dict, list[dict]]:
+    """Seed a dispatch's usage from attempts a dead driver process flushed.
+
+    Returns `(usage, recovered)`. `usage` is a `cum_usage`-shaped dict holding
+    the summed cost, tokens and duration of the unit's unsettled
+    `attempt_outcome` events; `recovered` lists each as `{timestamp, attempt,
+    outcome, cost_usd}`. Writes nothing, so every restart before the unit
+    settles re-derives the same set (FEAT-LOOP-2026-0271 decision 1).
+
+    Unsettled means newer than the frontmatter's `cost_settled_through`. With
+    no marker: every attempt of a unit never re-armed, and none of a re-armed
+    unit. FEAT-LOOP-2026-0271/T02 replaces that second arm with the
+    latest-`re_arm_dispatched` rule.
+    """
+    usage = {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0,
+             "duration_seconds": 0.0}
+    fm, _ = read_frontmatter(wu.file)
+    marker = fm.get("cost_settled_through")
+    if not marker:
+        marker = None
+        re_arm_count = fm.get("re_arm_count", 0)
+        if isinstance(re_arm_count, int) and not isinstance(re_arm_count, bool) \
+                and re_arm_count > 0:
+            return usage, []
+    attempts = unsettled_attempts(events_path, wu.wu_id, marker)
+    recovered: list[dict] = []
+    def _num(payload: dict, key: str) -> float:
+        val = payload.get(key)
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return 0.0
+        return float(val)
+
+    for payload in attempts:
+        usage["cost_usd"] += _num(payload, "cost_usd")
+        usage["input_tokens"] += int(_num(payload, "input_tokens"))
+        usage["output_tokens"] += int(_num(payload, "output_tokens"))
+        usage["duration_seconds"] = round(
+            usage["duration_seconds"] + _num(payload, "duration_seconds"), 3)
+        recovered.append({
+            "timestamp": payload.get("timestamp"),
+            "attempt": payload.get("attempt"),
+            "outcome": payload.get("outcome"),
+            "cost_usd": round(_num(payload, "cost_usd"), 6),
+        })
+    return usage, recovered
 
 
 def record_judge_cost_fold(
@@ -17326,8 +17378,16 @@ def run(
                 # Cost accumulators: per-attempt list goes to events.jsonl,
                 # cumulative sum to WU frontmatter at outcome time.
                 attempts_usage: list[dict] = []
-                cum_usage = {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0,
-                             "duration_seconds": 0.0}
+                # Seeded from attempts a driver process that died before the
+                # unit settled already flushed (FEAT-LOOP-2026-0271): the
+                # frontmatter and `task_completed` then cover every attempt,
+                # not only this process's.
+                cum_usage, recovered_attempts = seed_recovered_usage(
+                    wu, events_path)
+                if recovered_attempts:
+                    print(f"   recovered {len(recovered_attempts)} unsettled "
+                          f"attempt(s) from a previous run, "
+                          f"${cum_usage['cost_usd']:.2f}")
 
                 failure_note = None
                 prior_failure_signature: tuple[str | None, str | None] | None = None
@@ -18373,6 +18433,11 @@ def run(
                             "cost_usd": round(cum_usage["cost_usd"], 6),
                             "cumulative_cost_usd": round(
                                 _prior_cost + cum_usage["cost_usd"], 6),
+                            "last_attempt_cost_usd": round(float(
+                                attempts_usage[-1].get("cost_usd", 0.0)), 6),
+                            "recovered_cost_usd": round(sum(
+                                r["cost_usd"] for r in recovered_attempts), 6),
+                            "recovered_attempts": recovered_attempts,
                             "attempts_lifetime": _prior_attempts + attempt,
                             "planned_cost_usd": _planned,
                             "wall_seconds": unit_wall_seconds(

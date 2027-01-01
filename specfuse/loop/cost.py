@@ -40,6 +40,7 @@ expected all contribute 0.0 rather than propagating an exception.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -113,6 +114,75 @@ def _events_cost_sum(events_path: Path, wu_id: str) -> tuple[float, bool]:
             continue
         total += _numeric(payload.get("cost_usd"))
     return total, seen
+
+
+def _parse_ts(value: object) -> "dt.datetime | None":
+    """Parse an ISO timestamp (or a datetime) to an aware UTC datetime, or None.
+
+    A naive value is read as UTC. Anything unparseable yields None.
+    """
+    if isinstance(value, dt.datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        text = value.strip()
+        if text.endswith(("Z", "z")):
+            text = text[:-1] + "+00:00"
+        try:
+            parsed = dt.datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def unsettled_attempts(events_path: Path, wu_id: str,
+                       settled_through: "str | dt.datetime | None") -> list[dict]:
+    """Return this unit's `attempt_outcome` payloads newer than `settled_through`.
+
+    `settled_through` is the unit's `cost_settled_through` frontmatter value
+    (an ISO string), or None for "nothing settled yet" — then every attempt
+    counts. Each returned dict is a copy of the event payload plus a
+    `timestamp` key holding the event's own timestamp string, in file order.
+
+    Timestamps are compared as parsed datetimes, never as strings, so offset
+    spellings (`+00:00`, `Z`) and microsecond widths cannot reorder them. An
+    event whose timestamp cannot be parsed is treated as unsettled when a
+    marker exists (it cannot be shown to pre-date it). Never raises: a missing
+    file, a bad line or a non-dict payload contributes nothing.
+    """
+    try:
+        lines = Path(events_path).read_text().splitlines()
+    except OSError:
+        return []
+    cutoff = _parse_ts(settled_through)
+    out: list[dict] = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("event_type") != "attempt_outcome":
+            continue
+        if event.get("correlation_id") != wu_id:
+            continue
+        payload = event.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        stamp = event.get("timestamp")
+        if cutoff is not None:
+            parsed = _parse_ts(stamp)
+            if parsed is not None and parsed <= cutoff:
+                continue
+        out.append({**payload, "timestamp": stamp})
+    return out
 
 
 def wu_lifetime_cost_usd(wu_path: Path, events_path: Path) -> float:
