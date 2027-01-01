@@ -5,7 +5,7 @@ slug: unit-cost-every-attempt
 branch: feat/FEAT-LOOP-2026-0271-unit-cost-every-attempt
 roadmap_goal: "`task_completed` carries the unit's total across every attempt, including attempts from a driver process that did not survive, alongside the last attempt's figure. An `attempt_outcome` whose usage could not be read in full says so in an additive field, and the close's cost reconciliation counts and names such attempts instead of trusting their figure."
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3885
 close_profile: light
 planned_cost_usd: 18.50
