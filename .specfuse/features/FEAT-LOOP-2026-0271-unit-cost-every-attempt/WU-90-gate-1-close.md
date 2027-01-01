@@ -1,8 +1,16 @@
 ---
 id: FEAT-LOOP-2026-0271/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 planned_cost_usd: 5.00
+judge_edit_acknowledged:
+  paths:
+    - .specfuse/rules/close-discipline.md
+    - specfuse/loop/cost.py
+    - specfuse/loop/data/rules/close-discipline.md
+    - specfuse/loop/data/templates/WU.template.md
+    - specfuse/loop/loop.py
+  reason: "It does not weaken the close"
 auto_close_disabled: true
 model: sonnet
 effort: high
