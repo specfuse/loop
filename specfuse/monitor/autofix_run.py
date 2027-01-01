@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional, Protocol
 
 from specfuse.agent.invoke import run_claude, usage_cost_usd, usage_spend
+from specfuse.loop.session_profile import with_session_argv
 from specfuse.monitor.autofix import FIRE, decide
 from specfuse.monitor.autofix_state import AUTOFIX_FAILED_LABEL, GitHubAutofixState, record_attempt
 from specfuse.monitor.sensitivity import finding_is_sensitive
@@ -166,6 +167,7 @@ def _invoke_and_classify(
     risk the same fingerprint firing again on retry.
     """
     argv, prompt = invoker.build_invocation(issue_number, repo, _DEFAULT_WORKING_DIR)
+    argv = with_session_argv(argv)  # #3962
     invoked = run_claude(argv, prompt, runner=runner)
     return (
         invoker.classify_outcome(invoked.text),

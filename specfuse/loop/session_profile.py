@@ -35,6 +35,7 @@ __all__ = (
     "resolve_session_profile",
     "activated",
     "session_argv",
+    "with_session_argv",
     "allow_gate_oracle",
     "denial_labels",
     "note_denials",
@@ -279,3 +280,23 @@ def session_argv(environ: Optional[Mapping[str, str]] = None) -> list:
         "--setting-sources", "project",
         "--settings", settings,
     ]
+
+
+def with_session_argv(argv: list, environ: Optional[Mapping[str, str]] = None) -> list:
+    """*argv* plus the active profile's flags, or *argv* itself when none is.
+
+    For an argv that already carries its own inline `--settings` (`/fix-bug`'s,
+    #3962): the two are merged into one flag, so neither can replace the other.
+    """
+    profile = session_argv(environ)
+    if not profile:
+        return argv
+    settings = json.loads(profile[-1])
+    rest = list(argv)
+    if "--settings" in rest:
+        at = rest.index("--settings")
+        own = json.loads(rest[at + 1])
+        del rest[at:at + 2]
+        env = {**settings.get("env", {}), **own.pop("env", {})}
+        settings = {**settings, **own, **({"env": env} if env else {})}
+    return rest + profile[:-1] + [json.dumps(settings, separators=(",", ":"))]
