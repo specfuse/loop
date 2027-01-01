@@ -64,9 +64,8 @@ class _Repo(unittest.TestCase):
 
 
 class ScratchRootTest(_Repo):
-    def test_root_is_under_the_git_common_dir(self):
-        self.assertEqual(
-            scratch.scratch_root(self.repo), self.repo / ".git" / scratch.SCRATCH_DIRNAME)
+    def test_root_is_outside_the_repository(self):
+        self.assertNotIn(self.repo, scratch.scratch_root(self.repo).parents)
 
     def test_a_linked_worktree_shares_the_main_checkouts_root(self):
         linked = Path(self._tmp.name).resolve() / "linked"
@@ -77,10 +76,9 @@ class ScratchRootTest(_Repo):
         with tempfile.TemporaryDirectory() as bare:
             self.assertIsNone(scratch.scratch_root(bare))
 
-    def test_the_bug_lane_puts_the_checkout_under_the_repo_not_system_temp(self):
+    def test_the_bug_lane_puts_the_checkout_under_the_repos_scratch_root(self):
         self.assertEqual(
-            red_on_base_worktree_root(self.repo),
-            str(self.repo / ".git" / scratch.SCRATCH_DIRNAME))
+            red_on_base_worktree_root(self.repo), str(scratch.scratch_root(self.repo)))
 
 
 class ClaimAndSweepTest(_Repo):

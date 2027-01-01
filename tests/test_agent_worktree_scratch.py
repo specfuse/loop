@@ -61,7 +61,7 @@ class _Case(unittest.TestCase):
         _git(root, "commit", "-q", "-m", "init")
         (root / ".specfuse" / "features").mkdir(parents=True)
         self.root = root
-        self.scratch = root / ".git" / scratch.SCRATCH_DIRNAME
+        self.scratch = scratch.scratch_root(root)
         os.chdir(root)
 
     def tearDown(self):

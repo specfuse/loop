@@ -41,7 +41,7 @@ class _Repo(unittest.TestCase):
         _git(self.repo, "init", "-q", "-b", "main")
         self.feature_dir = self.repo / "feature"
         self.feature_dir.mkdir()
-        self.scratch = self.repo / ".git" / scratch.SCRATCH_DIRNAME
+        self.scratch = scratch.scratch_root(self.repo)
         self._cwd = os.getcwd()
         os.chdir(self.repo)
 
