@@ -7,3 +7,5 @@
 - **FEAT-LOOP-2026-0271/T04**: close and close-intermediate prompts now carry a Recorded cost section (per-unit attempts, recorded cost, plan, and each usage_partial attempt), built from the new cost.unit_cost_rows.
   - note: loop.run-based tests fail in a sandboxed shell because ~/.claude/session-env is not writable; setting HOME to a temp directory lets them run.
 - **FEAT-LOOP-2026-0271/T05**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0271/G1-CLOSE**: Closed FEAT-LOOP-2026-0271 with verdict met: RETROSPECTIVE.md maps each of the five clauses to its test class, all 20 criteria are re-measured and pass, and the invariant holds on all five units.
+  - note: No attempt of this feature ran under a driver with the usage_partial marker, and none hit a dead process, so the recovery and the marker are proved only on fixtures; PLAN.md's three post-merge checks stay open.
