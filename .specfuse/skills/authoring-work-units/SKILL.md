@@ -289,6 +289,12 @@ State which unit is the tracer bullet in that unit's Objective, so the rule has
 something to point at during review — an unnamed tracer bullet is just an
 undisciplined WU that happens to run first.
 
+The driver runs the oracle after every unit, so the oracle must pass after every
+unit, not only the last: the first unit creates every file the oracle reaches (a
+named path, an imported module) as a skipped skeleton, each case skipped naming the
+unit that fills it. `specfuse lint` reports a needed file a later unit produces;
+`--arming` refuses on it (`planning-discipline.md` §6).
+
 *Prevents:* a gate whose oracle goes green on a stub wired straight through,
 with every later unit assuming the stub was real (FEAT-2026-0101).
 

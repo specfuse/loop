@@ -143,7 +143,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0262 | A run's progress is a documented contract coordinators can read: versioned STATUS.json with identity, a run-wide heartbeat, plan, stop point and ETA, event durations, a progress hook and `--watch --json` | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0262) |
 | FEAT-LOOP-2026-0263 | A unit can wait on a time or a check instead of a person: `waits:` front matter and a `waiting` status the driver resumes on its own | done | `.specfuse/features/FEAT-LOOP-2026-0263-unit-waits/` | [→ archive](roadmap-archive.md#feat-loop-2026-0263) |
 | FEAT-LOOP-2026-0264 | `specfuse rearm`: one tested command applies every re-arm rule, and `/unblock-wu` calls it | done | `.specfuse/features/FEAT-LOOP-2026-0264-specfuse-rearm/` | [→ archive](roadmap-archive.md#feat-loop-2026-0264) |
-| FEAT-LOOP-2026-0265 | Arming warns when a gate's `feature_oracle` cannot pass after its first unit | planned | — | [→ detail](#feat-loop-2026-0265) |
+| FEAT-LOOP-2026-0265 | Arming warns when a gate's `feature_oracle` cannot pass after its first unit | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0265) |
 | FEAT-LOOP-2026-0266 | A driver-run `tier: close` suite, and re-closes that reuse it and the broad run when the code is unchanged | done | `.specfuse/features/FEAT-LOOP-2026-0266-reclose-reuse/` | [→ archive](roadmap-archive.md#feat-loop-2026-0266) |
 | FEAT-LOOP-2026-0267 | A gate the sandbox or environment refuses is "could not run", not a failed attempt | done | `.specfuse/features/FEAT-LOOP-2026-0267-could-not-run/` | [→ archive](roadmap-archive.md#feat-loop-2026-0267) |
 | FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
@@ -932,17 +932,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Goal.** Add a `consumer_visible: none` PLAN field that lets a feature with no consumer-visible change auto-close its terminal gate again; make close-k fail when the consumer-visible section is absent rather than pass; and add a release-time backstop that refuses to stamp a release when a FEAT merged since the previous tag has no trace in the new section, unless it declared `consumer_visible: none`.
 
 **Benefits.** No feature ships without a changelog trace, whatever path it closed through; features with nothing to announce keep a cheap auto-close; a wrong `n/a` or a manual close is caught before release, not by a downstream consumer.
-
-**Status: planned.**
-
-<a id="feat-loop-2026-0265"></a>
-## FEAT-LOOP-2026-0265 — Arming warns when a gate's `feature_oracle` cannot pass after its first unit
-
-**Why.** The driver runs a gate's `feature_oracle` after every attempt, so the oracle must be passable after each unit, not only at the close. Planning discipline says so, but nothing checks it, and the author finds out when a correct first unit fails. Observed twice: on a consumer 2026-12-25 (four functional cases only T03 and T04 could turn green failed T01's attempt 1), and in this repo's FEAT-LOOP-2026-0262 gate 2 (the oracle imported a module only T06 created, and T04 spun twice). Tracks #3839.
-
-**Goal.** At arming (`/arm-gate`, or `specfuse lint --arming-run`), map each case the oracle runs red-first to the unit whose `produces:` names its file. Warn, or with a flag refuse, when a red case belongs to a unit later than the first ready unit in the gate graph, listing the cases and the fix (a skipped skeleton created by the first unit, the pattern FEAT-LOOP-2026-0262 used). Candidate for the #209 family of draft- and arm-time checks.
-
-**Benefits.** A first unit no longer fails on an oracle it could never satisfy. The lesson becomes a check, and a wasted attempt plus an operator round-trip per occurrence goes away.
 
 **Status: planned.**
 

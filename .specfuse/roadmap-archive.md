@@ -43,6 +43,24 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0265"></a>
+## FEAT-LOOP-2026-0265 — Arming warns when a gate's `feature_oracle` cannot pass after its first unit
+
+**Why.** The driver runs a gate's `feature_oracle` after every attempt, so the oracle must be passable after each unit, not only at the close. Planning discipline says so, but nothing checks it, and the author finds out when a correct first unit fails. Observed twice: on a consumer 2026-12-25 (four functional cases only T03 and T04 could turn green failed T01's attempt 1), and in this repo's FEAT-LOOP-2026-0262 gate 2 (the oracle imported a module only T06 created, and T04 spun twice). Tracks #3839.
+
+**Goal.** At arming (`/arm-gate`, or `specfuse lint --arming-run`), map each case the oracle runs red-first to the unit whose `produces:` names its file. Warn, or with a flag refuse, when a red case belongs to a unit later than the first ready unit in the gate graph, listing the cases and the fix (a skipped skeleton created by the first unit, the pattern FEAT-LOOP-2026-0262 used). Candidate for the #209 family of draft- and arm-time checks.
+
+**Benefits.** A first unit no longer fails on an oracle it could never satisfy. The lesson becomes a check, and a wasted attempt plus an operator round-trip per occurrence goes away.
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- The next time `/arm-gate` runs on a feature here or on a consumer, run `specfuse lint --arming`
+  and record whether it reported anything, and whether a finding was real.
+- The next `auto` arm of a `plan-next`-drafted gate: confirm a definite finding withholds the arm
+  (`plan_next_lint` fired in `gate_auto_armed`'s absence) and that a clean draft still arms.
+
 <a id="feat-loop-2026-0266"></a>
 ## FEAT-LOOP-2026-0266 — A driver-run `tier: close` suite, and re-closes that reuse it and the broad run when the code is unchanged
 

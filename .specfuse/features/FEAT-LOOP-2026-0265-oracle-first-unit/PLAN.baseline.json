@@ -1,0 +1,45 @@
+{
+  "gates": [
+    {
+      "gate": 1,
+      "work_units": [
+        {
+          "goal": "T01 \u2014 walking skeleton: `specfuse lint` warns when the oracle names a later unit's module",
+          "id": "FEAT-LOOP-2026-0265/T01",
+          "planned_cost_usd": 3.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "T02 \u2014 landed sets follow the driver's dispatch order; every declared selection format maps",
+          "id": "FEAT-LOOP-2026-0265/T02",
+          "planned_cost_usd": 2.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T03 \u2014 an existing Python oracle file is read for what it imports, targets and names",
+          "id": "FEAT-LOOP-2026-0265/T03",
+          "planned_cost_usd": 2.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T04 \u2014 `specfuse lint --arming` refuses, and an `auto` arm is withheld, on a definite finding",
+          "id": "FEAT-LOOP-2026-0265/T04",
+          "planned_cost_usd": 2.5,
+          "type": "implementation"
+        },
+        {
+          "goal": "T05 \u2014 the arm, draft and authoring surfaces say the oracle must pass after every unit",
+          "id": "FEAT-LOOP-2026-0265/T05",
+          "planned_cost_usd": 2.0,
+          "type": "implementation"
+        },
+        {
+          "goal": "G1-CLOSE \u2014 terminal close",
+          "id": "FEAT-LOOP-2026-0265/G1-CLOSE",
+          "planned_cost_usd": 5.0,
+          "type": "close"
+        }
+      ]
+    }
+  ]
+}

@@ -152,10 +152,29 @@ are normal — revisit it when the guard-contract gap closes.
 > the agent spends anything. The improvement lever is the guard contracts and when they are
 > checked — not the floor.
 
+## 6. The oracle passes after every unit
+
+The driver runs a gate's `feature_oracle` as part of **every unit's** verification, not
+only the last. A needed file that a *later* unit produces is therefore red after every
+unit before it — each of those units fails an oracle it cannot turn green. Rule: every
+file the oracle reaches (a path it names, a module a named test imports) must exist
+after the first unit the driver runs, as a **skipped** skeleton: each case
+`unittest.skip`-ped naming the unit that fills it, listed in that first unit's
+`produces:`. The first unit creates it; the owning unit un-skips and fills it.
+
+**The check.** `specfuse lint <feature-dir>` reports one line per such file:
+`oracle-reach: ... needs <path> ... which does not exist yet; <unit> produces it`. A
+definite finding is a WARNING; `specfuse lint --arming <feature-dir>` makes it an ERROR
+and refuses, and an `auto` arm is withheld on it. Run `--arming` before flipping drafts
+and fix each ERROR; a "probable" finding is review input.
+
+*Provenance:* FEAT-LOOP-2026-0262 gate 2 and #3839 — the oracle named a test module a
+later unit produced, so the earlier units spun against a red oracle they could not fix.
+
 ## Why these live together
 
 Each is a one-time check that trades a minute at design/arm time against a gate (or
 three) of rework. They share a root: **automation and authors both trust a claim
 without the cheap check that would test it** — a grep not run (§1), a contradiction not
 read (§2), a scope not tabled (§3), a suite not run (§4), an estimate not calibrated
-(§5). State the check, run it, record the verdict. Every plan, every arm.
+(§5), an oracle that cannot pass until a later unit (§6). State the check, run it, record the verdict. Every plan, every arm.

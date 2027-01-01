@@ -2188,8 +2188,11 @@ def check_planning_sections(
             )
 
 
-def lint(feature_dir: Path) -> list[str]:
+def lint(feature_dir: Path, *, arming: bool = False) -> list[str]:
     """Lint a feature folder, converting an unparseable file into a finding.
+
+    With *arming*, each definite oracle-reach finding is an ERROR instead of a
+    WARN (FEAT-LOOP-2026-0265); every other check is unchanged.
 
     A malformed WU used to abort the whole run with a traceback, which made
     the folder unevaluable by *every* check rather than one (#306). The lint's
@@ -2198,7 +2201,7 @@ def lint(feature_dir: Path) -> list[str]:
     any other. Callers still get a non-empty error list and a non-zero exit.
     """
     try:
-        errs = _lint_impl(feature_dir)
+        errs = _lint_impl(feature_dir, arming=arming)
     except _miniyaml.MiniYAMLError as exc:
         return [f"ERROR: unparseable frontmatter — {exc}"]
     # Answer references on human-only fields (FEAT-LOOP-2026-0268): orchestrated
@@ -2208,7 +2211,7 @@ def lint(feature_dir: Path) -> list[str]:
     return errs
 
 
-def _lint_impl(feature_dir: Path) -> list[str]:
+def _lint_impl(feature_dir: Path, *, arming: bool = False) -> list[str]:
     errs: list[str] = []
     plan = feature_dir / "PLAN.md"
     if not plan.exists():
@@ -2617,6 +2620,15 @@ def _lint_impl(feature_dir: Path) -> list[str]:
     errs.extend(lint_close_verdict_not_predecided(feature_dir))
     errs.extend(lint_feature_oracle_declared(feature_dir, fm))
     errs.extend(lint_gate_oracle_env(feature_dir, fm))
+    # Oracle-reach (FEAT-LOOP-2026-0265): WARN by default; under `arming` a
+    # definite finding is an ERROR in `errs`, a probable one stays WARN.
+    # Imported here: oracle_reach reads this module's frontmatter reader.
+    from .oracle_reach import format_finding, oracle_reach_findings
+    for _finding in oracle_reach_findings(feature_dir, _vcfg):
+        if arming and _finding.definite:
+            errs.append(f"ERROR: {format_finding(_finding)}")
+        else:
+            print(f"WARN: {format_finding(_finding)}")
 
     # Cross-gate mixed-shape check. Two directions of mix:
     #
@@ -2661,6 +2673,9 @@ def lint_plan_next_draft(feature_dir: Path, just_closed_gate: int) -> list[str]:
     Walks gate (just_closed_gate+1) in PLAN.md and applies focused checks to
     each WU with status=='draft'. Returns WARN strings; empty = clean.
     Callers must not raise on non-empty return.
+
+    Definite oracle-reach findings for gate N+1 are appended (FEAT-LOOP-2026-0265);
+    `arm_eval`'s `plan_next_lint` class vetoes an `auto` arm on any entry.
     """
     warns: list[str] = []
     plan = feature_dir / "PLAN.md"
@@ -2757,6 +2772,12 @@ def lint_plan_next_draft(feature_dir: Path, just_closed_gate: int) -> list[str]:
                     f"({wiring}) but 'produces_driver_helper' frontmatter is empty"
                 )
 
+    from .oracle_reach import format_finding, oracle_reach_findings
+    for _finding in oracle_reach_findings(
+            feature_dir, _verification_config(feature_dir), gates={next_gate_num}):
+        if _finding.definite:
+            warns.append(format_finding(_finding))
+
     return warns
 
 
@@ -2767,7 +2788,7 @@ def main() -> int:
     warn_if_out_of_tree()
     parser = argparse.ArgumentParser(
         description="Specfuse plan linter.",
-        usage="lint_plan.py <feature_dir> [--just-closed-gate N] [--closing]",
+        usage="lint_plan.py <feature_dir> [--just-closed-gate N] [--closing] [--arming]",
     )
     parser.add_argument("feature_dir", type=Path)
     parser.add_argument(
@@ -2788,6 +2809,15 @@ def main() -> int:
             "requirement. Skips the structural lint entirely."
         ),
     )
+    parser.add_argument(
+        "--arming",
+        action="store_true",
+        help=(
+            "Treat a definite oracle-reach finding (a gate's feature_oracle "
+            "needs a file a later unit creates) as an ERROR: exit 1. Probable "
+            "findings stay WARN; every other check is unchanged."
+        ),
+    )
     args = parser.parse_args()
     feature_dir = args.feature_dir
 
@@ -2795,7 +2825,7 @@ def main() -> int:
         from .lint_closing import main_closing
         return main_closing(feature_dir)
 
-    errs = lint(feature_dir)
+    errs = lint(feature_dir, arming=args.arming)
     if errs:
         print(f"FAIL — {len(errs)} issue(s) in {feature_dir}:")
         for e in errs:

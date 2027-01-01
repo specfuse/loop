@@ -53,6 +53,8 @@ Before flipping this gate's next-gate WUs to `pending`:
 - **Escalation-predicate satisfiability (§2).** If a WU raises a check to `ERROR` or
   asserts a "zero issues" predicate, confirm PLAN.md answered "what does the rule report
   on a correct input" and that the answer is zero.
+- **Oracle passes after every unit (§6).** Run `specfuse lint --arming <feature-dir>` and
+  fix each oracle-reach ERROR (a needed file a later unit produces) before flipping drafts.
 
 ## Reflection notes
 
