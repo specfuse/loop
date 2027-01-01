@@ -10,7 +10,7 @@ driver process" is simulated by writing the events it would have flushed
 (`task_started`, then `attempt_outcome`s and no outcome that records cost) into
 the fixture's `events.jsonl` before `loop.run`.
 
-T03 and T04 each un-skip their own class.
+T03 and T04 each fill their own class.
 """
 
 from __future__ import annotations
@@ -19,6 +19,8 @@ import datetime as dt
 import json
 import os
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -312,9 +314,44 @@ class RecoveryIsIdempotentTest(_CycleCase):
             self._assert_nothing_counted_twice(0.60)
 
 
-@unittest.skip("FEAT-LOOP-2026-0271/T03 fills this")
-class PartialUsageMarkedTest(unittest.TestCase):
-    """Clause 3 — an under-read session says so (T03)."""
+class PartialUsageMarkedTest(_OracleCase):
+    """Clause 3 — an under-read session says so (T03).
+
+    Drives the real `dispatch`; only the CLI it spawns is replaced.
+    """
+
+    def test_non_json_session_is_marked_on_its_attempt_outcome(self):
+        with tempfile.TemporaryDirectory() as bin_dir, \
+                integration_workspace() as root:
+            stub = Path(bin_dir) / "claude_stub.py"
+            stub.write_text("import sys\nsys.stdin.read()\n"
+                            "print('not a JSON envelope')\n")
+            os.chdir(root)
+            _write_verification_yml(root)
+            fdir = write_minimal_feature(
+                root, FEATURE, "cost-oracle", "feat/cost-oracle",
+                [(WU, "implementation", "pending")])
+            real_dispatch = loop.dispatch
+
+            def only_the_unit(wu, failure_note, cost_tracking=True):
+                if wu.wu_id != WU:
+                    raise _Died()  # the closing units are not under test
+                return real_dispatch(wu, failure_note, cost_tracking)
+
+            self._patch("CLAUDE_CMD", [sys.executable, str(stub)])
+            self._patch("claude_supports_flag", lambda flag: False)
+            self._patch("dispatch", only_the_unit)  # also writes the deliverable
+            self._patch("verify", lambda wu, fd, cfg=None: (True, "(x)"))
+            with self.assertRaises(_Died):
+                loop.run(None, dry_run=False)
+            outcomes = [e["payload"]
+                        for e in _read_events(fdir / "events.jsonl")
+                        if e["event_type"] == "attempt_outcome"
+                        and e["correlation_id"] == WU]
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["outcome"], "passed")
+        self.assertIs(outcomes[0].get("usage_partial"), True)
+        self.assertEqual(outcomes[0].get("usage_partial_reason"), "no_envelope")
 
 
 @unittest.skip("FEAT-LOOP-2026-0271/T04 fills this")

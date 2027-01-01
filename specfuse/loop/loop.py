@@ -3464,6 +3464,11 @@ def emit_attempt_outcome(
     denials = usage.get("permission_denials")
     if denials:
         payload["permission_denials"] = list(denials)
+    # FEAT-LOOP-2026-0271: a session whose usage was not read in full says so.
+    # Both keys are absent otherwise, as `permission_denials` is.
+    if usage.get("usage_partial"):
+        payload["usage_partial"] = True
+        payload["usage_partial_reason"] = usage.get("usage_partial_reason")
     if extras:
         payload.update(extras)
     return build_event("attempt_outcome", wu.wu_id, payload)
@@ -7392,9 +7397,12 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
 
     When `cost_tracking` is True (default), requests JSON output from
     `claude -p` so the cost / token-usage block can be extracted. Returns
-    (result_text, usage_dict_or_None). On any JSON parse failure or
-    unexpected shape, usage is None — the result_text is still returned so
-    the RESULT-block parser and verify() can do their normal work.
+    (result_text, usage_dict_or_None). Usage is None only when cost tracking
+    is off. With it on, a JSON parse failure or unexpected shape yields a usage
+    dict holding only `usage_partial` and `usage_partial_reason: no_envelope`
+    (no token keys, so the zero-token guard reads it as it reads None); the
+    result_text is still returned so the RESULT-block parser and verify() can
+    do their normal work.
 
     `cwd` is the directory the session runs in; None inherits the driver's.
     """
@@ -7454,7 +7462,12 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
     raw = proc.stdout or ""
     if not cost_tracking:
         return raw, None
-    return parse_claude_json_output(raw)
+    result_text, usage = parse_claude_json_output(raw)
+    if usage is None:
+        # Marked here, not in the parser: this is the one place that knows
+        # cost was asked for (FEAT-LOOP-2026-0271 decision 3).
+        usage = {"usage_partial": True, "usage_partial_reason": "no_envelope"}
+    return result_text, usage
 
 
 def parse_claude_json_output(raw: str) -> tuple[str, dict | None]:
@@ -7463,6 +7476,9 @@ def parse_claude_json_output(raw: str) -> tuple[str, dict | None]:
     Tolerant: any shape drift returns (raw, None) so the caller falls back
     to text-mode RESULT-block parsing. Extracts `total_cost_usd`,
     `input_tokens`, `output_tokens`, and cache-token counts when present.
+    A usage dict that was not read in full also carries `usage_partial` and
+    `usage_partial_reason`: `no_total_cost`, or `tokens_not_running_total`
+    when `modelUsage` counts more than twice `usage.output_tokens`.
     """
     try:
         data = json.loads(raw)
@@ -7487,7 +7503,40 @@ def parse_claude_json_output(raw: str) -> tuple[str, dict | None]:
     if labels:
         usage["permission_denials"] = labels
         session_profile.note_denials(labels)
-    return result_text, (usage if usage else None)
+    if not usage:
+        return result_text, None
+    reason = None
+    if "cost_usd" not in usage:
+        reason = "no_total_cost"
+    else:
+        running = _model_usage_output_tokens(data.get("modelUsage"))
+        turn = usage.get("output_tokens")
+        # `total_cost_usd` and `modelUsage` are session running totals;
+        # `usage` is not always one. The factor of 2 leaves room for the
+        # small side calls `modelUsage` also counts.
+        if running is not None and turn is not None and running > 2 * turn:
+            reason = "tokens_not_running_total"
+    if reason:
+        usage["usage_partial"] = True
+        usage["usage_partial_reason"] = reason
+    return result_text, usage
+
+
+def _model_usage_output_tokens(model_usage: object) -> int | None:
+    """Sum `outputTokens` over an envelope's `modelUsage`, or None.
+
+    Expects a dict of model name to a dict with an integer `outputTokens`.
+    Any other shape reads as absent.
+    """
+    if not isinstance(model_usage, dict) or not model_usage:
+        return None
+    total = 0
+    for entry in model_usage.values():
+        tokens = entry.get("outputTokens") if isinstance(entry, dict) else None
+        if not isinstance(tokens, int):
+            return None
+        total += tokens
+    return total
 
 
 def verify_files_changed(result: dict, head_before: str) -> list[str]:

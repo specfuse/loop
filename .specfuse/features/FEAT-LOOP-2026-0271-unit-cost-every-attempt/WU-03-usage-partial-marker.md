@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0271/T03
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 2.50
 model: sonnet
 effort: high
@@ -17,6 +17,15 @@ runs_tests:
   - tests/test_attempt_outcome_contract.py
   - tests/test_events_stats.py
   - tests/test_driver_event_registry_covers_emitters.py
+gate_set: code
+driver_version: 0.38.0
+started_at: 2027-01-01T16:48:20.846006+00:00
+attempts: 1
+duration_seconds: 226.618
+cost_usd: 0.702717
+input_tokens: 36
+output_tokens: 16899
+cost_settled_through: 2027-01-01T16:52:07.590639+00:00
 ---
 
 # T03 — an attempt whose usage was not read in full says so
