@@ -9,8 +9,6 @@ with `integration_workspace`. Nothing dispatches a real agent session: a "dead
 driver process" is simulated by writing the events it would have flushed
 (`task_started`, then `attempt_outcome`s and no outcome that records cost) into
 the fixture's `events.jsonl` before `loop.run`.
-
-T03 and T04 each fill their own class.
 """
 
 from __future__ import annotations
@@ -354,9 +352,46 @@ class PartialUsageMarkedTest(_OracleCase):
         self.assertEqual(outcomes[0].get("usage_partial_reason"), "no_envelope")
 
 
-@unittest.skip("FEAT-LOOP-2026-0271/T04 fills this")
-class CloseToldRecordedCostTest(unittest.TestCase):
+class CloseToldRecordedCostTest(_OracleCase):
     """Clause 4 — the close counts and names them (T04)."""
+
+    def test_terminal_close_prompt_carries_recorded_cost(self):
+        other = f"{FEATURE}/T02"
+        close = f"{FEATURE}/G1-CLOSE"
+        past = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
+        prompts = []
+
+        def fake_dispatch(wu, failure_note, cost_tracking=True):
+            if wu.wu_id == close:
+                prompts.append(wu.body)
+                raise _Died()  # only the close's prompt is under test
+            if wu.wu_id == other:
+                return ("(stub)\n", {"usage_partial": True,
+                                     "usage_partial_reason": "no_envelope"})
+            return ("(stub)\n", {"cost_usd": 1.03, "input_tokens": 100,
+                                 "output_tokens": 50})
+
+        with integration_workspace() as root:
+            os.chdir(root)
+            _write_verification_yml(root)
+            fdir = write_minimal_feature(
+                root, FEATURE, "cost-oracle", "feat/cost-oracle",
+                [(WU, "implementation", "pending"),
+                 (other, "implementation", "pending"),
+                 (close, "close", "pending")])
+            _seed_events(root, fdir, [_dead_attempt(0.72, past)])
+            self._patch("dispatch", fake_dispatch)
+            self._patch("verify", lambda wu, fd, cfg=None: (True, "(x)"))
+            with self.assertRaises(_Died):
+                loop.run(None, dry_run=False)
+
+        self.assertEqual(len(prompts), 1)
+        section = prompts[0].partition("## Recorded cost")[2]
+        self.assertIn(f"- {WU}: 2 attempts, recorded $1.75", section)
+        self.assertIn(f"- {other}: 1 attempt, recorded $0.00", section)
+        self.assertIn("1 attempt is marked `usage_partial`", section)
+        self.assertIn(f"- {other} attempt 1 (", section)
+        self.assertIn("`no_envelope`, the spend is unknown", section)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0271/T04
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 3.00
 model: sonnet
 effort: high
@@ -17,6 +17,15 @@ runs_tests:
   - tests/test_fold_contract_documented.py
   - tests/test_caller_check_ratchet.py
   - tests/test_judge_path_registry.py
+gate_set: code
+driver_version: 0.38.0
+started_at: 2027-01-01T16:52:07.980096+00:00
+attempts: 1
+duration_seconds: 207.394
+cost_usd: 0.651896
+input_tokens: 38
+output_tokens: 14592
+cost_settled_through: 2027-01-01T16:55:35.487499+00:00
 ---
 
 # T04 — the close is told each unit's recorded cost and every partial attempt

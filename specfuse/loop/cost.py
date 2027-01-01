@@ -190,6 +190,47 @@ def unsettled_attempts(events_path: Path, wu_id: str,
     return out
 
 
+def unit_cost_rows(events_path: Path, wu_ids: "list[str]") -> dict[str, dict]:
+    """Return each unit's recorded cost and its partly-read attempts.
+
+    For each id in `wu_ids`: `attempts` is its `attempt_outcome` count,
+    `cost_usd` their sum (every re-arm cycle and every dead process's attempts
+    included) and `partial` a list of `{attempt, timestamp, reason}`, one per
+    attempt marked `usage_partial`, in file order. A unit with no events gets
+    zeros. Never raises: a missing or unreadable file, a bad line or a non-dict
+    payload contributes nothing.
+    """
+    rows = {wu_id: {"attempts": 0, "cost_usd": 0.0, "partial": []}
+            for wu_id in wu_ids}
+    try:
+        lines = Path(events_path).read_text().splitlines()
+    except (OSError, ValueError):
+        return rows
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("event_type") != "attempt_outcome":
+            continue
+        wu_id = event.get("correlation_id")
+        if not isinstance(wu_id, str) or wu_id not in rows:
+            continue
+        row = rows[wu_id]
+        row["attempts"] += 1
+        payload = event.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        row["cost_usd"] += _numeric(payload.get("cost_usd"))
+        if payload.get("usage_partial"):
+            row["partial"].append({
+                "attempt": payload.get("attempt"),
+                "timestamp": event.get("timestamp"),
+                "reason": payload.get("usage_partial_reason"),
+            })
+    return rows
+
+
 def wu_lifetime_cost_usd(wu_path: Path, events_path: Path) -> float:
     """Sum this work unit's cost across its whole life.
 

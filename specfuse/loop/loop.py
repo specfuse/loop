@@ -147,7 +147,7 @@ from .arm_eval import (
 )
 from .arm_txn import apply_arm_transaction, plan_arm_transaction
 from .build_provenance import head_tree_hash
-from .cost import unsettled_attempts, wu_lifetime_cost_usd
+from .cost import unit_cost_rows, unsettled_attempts, wu_lifetime_cost_usd
 from .driver_edit import (
     changed_paths_for_commit, driver_paths_in, is_driver_module_path,
 )
@@ -7324,6 +7324,81 @@ def format_verification_record_section(
     )
 
 
+#: Unit types `## Recorded cost` leaves out: the ceremony that closes a gate.
+_CLOSING_UNIT_TYPES = frozenset({
+    "close", "close-intermediate", "plan-next",
+    "retrospective", "lessons", "docs",
+})
+
+#: What each `usage_partial_reason` leaves untrusted in an attempt's figures.
+_PARTIAL_USAGE_UNTRUSTED = {
+    "no_envelope": "the spend is unknown (recorded $0)",
+    "no_total_cost": "the spend is unknown (recorded $0)",
+    "tokens_not_running_total":
+        "the token counts are low and the cost stands",
+}
+
+
+def format_recorded_cost_section(wu: WorkUnit, feature_dir: Path) -> str:
+    """Render each substantive unit's recorded cost, and every partly-read
+    attempt, into a `close` / `close-intermediate` session's prompt
+    (FEAT-LOOP-2026-0271/T04).
+
+    Returns `""` for any other WU type, or when the gate cannot be read from
+    the id or from PLAN.md's graph.
+    """
+    if wu.type not in ("close", "close-intermediate"):
+        return ""
+    gate_n = _gate_number_from_wu_id(wu.wu_id)
+    if gate_n is None:
+        return ""
+    try:
+        plan = load_plan_graph(feature_dir)
+    except (OSError, ValueError, _miniyaml.MiniYAMLError):
+        return ""
+    gate = next((g for g in plan.get("gates", []) or []
+                 if g.get("gate") == gate_n), None)
+    if gate is None:
+        return ""
+    planned: "dict[str, object]" = {}
+    for ref in gate.get("work_units", []) or []:
+        try:
+            fm, _ = read_frontmatter(feature_dir / ref["file"])
+        except (OSError, ValueError, _miniyaml.MiniYAMLError):
+            fm = {}
+        if fm.get("type") not in _CLOSING_UNIT_TYPES:
+            planned[ref["id"]] = fm.get("planned_cost_usd")
+    rows = unit_cost_rows(feature_dir / "events.jsonl", list(planned))
+    units: "list[str]" = []
+    partial: "list[str]" = []
+    for wu_id, row in rows.items():
+        estimate = planned[wu_id]
+        plan_text = (f"${estimate:.2f}"
+                     if isinstance(estimate, (int, float)) else "not declared")
+        units.append(
+            f"- {wu_id}: {row['attempts']} "
+            f"attempt{'' if row['attempts'] == 1 else 's'}, "
+            f"recorded ${row['cost_usd']:.2f}, planned {plan_text}")
+        for item in row["partial"]:
+            untrusted = _PARTIAL_USAGE_UNTRUSTED.get(
+                item["reason"], "none of its figures can be trusted")
+            partial.append(
+                f"- {wu_id} attempt {item['attempt']} ({item['timestamp']}): "
+                f"`{item['reason']}`, {untrusted}")
+    count = (f"{len(partial)} attempt{' is' if len(partial) == 1 else 's are'} "
+             "marked `usage_partial`")
+    return (
+        "## Recorded cost\n\n"
+        f"Gate {gate_n}'s substantive units, from `events.jsonl` (every "
+        "attempt, recovered ones included):\n\n"
+        + "\n".join(units) + "\n\n"
+        + (f"{count}:\n\n" + "\n".join(partial) if partial else f"{count}.")
+        + "\n\n"
+        f"In `## {COST_ANALYSIS_HEADING}`, state how many attempts are partial, "
+        "name each, and do not present an unread figure as the spend.\n"
+    )
+
+
 def _kill_session_tree(proc: "subprocess.Popen") -> None:
     """Kill *proc* and everything it spawned. Best-effort."""
     if sys.platform == "win32":
@@ -11739,6 +11814,9 @@ def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     record_section = format_verification_record_section(wu, feature_dir, cfg)
     if record_section:
         wu.body = wu.body + "\n\n" + record_section
+    cost_section = format_recorded_cost_section(wu, feature_dir)
+    if cost_section:
+        wu.body = wu.body + "\n\n" + cost_section
     return prerun_outcome
 
 
