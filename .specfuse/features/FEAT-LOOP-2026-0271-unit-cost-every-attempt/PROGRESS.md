@@ -1,1 +1,2 @@
 - **FEAT-LOOP-2026-0271/T01**: attempt 1 outcome=passed
+- **FEAT-LOOP-2026-0271/T02**: One write_cost_to_wu call commits a partial cycle while the unit stays in flight, so T02's escalation trigger applies and no edits were made.

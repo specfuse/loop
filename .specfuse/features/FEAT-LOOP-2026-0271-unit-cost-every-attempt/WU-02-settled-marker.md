@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0271/T02
 type: implementation
-status: pending
+status: blocked_human
 planned_cost_usd: 3.00
 model: sonnet
 effort: high
@@ -16,6 +16,11 @@ runs_tests:
   - tests/test_rearm_fold_survives_block.py
   - tests/test_rearm_fold_marker.py
   - tests/test_cost_lifetime.py
+attempts: 1
+duration_seconds: 93.342
+cost_usd: 0.49449
+input_tokens: 26
+output_tokens: 10868
 ---
 
 # T02 — nothing is counted twice, however the unit's cycles ended
