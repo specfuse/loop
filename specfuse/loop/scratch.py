@@ -9,9 +9,12 @@ worktrees, a run's ``TMPDIR`` -- used to live in the system temp dir, which in
 an agent sandbox is one folder shared by every agent on the machine, and which
 nothing swept after a ``kill -9``.
 
-They live under ``<git-common-dir>/specfuse-tmp/`` instead: per repository,
-never scanned by repository tooling, shared by its linked worktrees, and short
-enough for a Unix socket path. This is the pattern session worktrees already
+They live under a per-repository root, ``/tmp/sf-<8 hex>/``, instead: the
+name comes from the git common dir, so linked worktrees share it, and the path
+is short enough for a Unix socket (#3974) and holds no ``.git`` segment, which
+Vite and Vitest ignore (#3961). Where ``/tmp`` cannot be written the system
+temp dir is used, and ``<git-common-dir>/specfuse-tmp/`` only when neither can.
+This is the pattern session worktrees already
 use (``loop.sweep_session_worktrees``, FEAT-LOOP-2026-0105/T06): each folder is
 claimed under an owner lock that the kernel releases when its process dies, so
 a sweep removes exactly the folders whose owner is gone and never one a live
@@ -21,9 +24,12 @@ run holds.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import shutil
+import stat
 import subprocess
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -31,7 +37,8 @@ from typing import Callable
 
 from . import _filelock
 
-#: The folder under the git common dir that holds every claimed scratch folder.
+#: The fallback folder under the git common dir, for a machine with no writable
+#: temp dir.
 SCRATCH_DIRNAME = "specfuse-tmp"
 #: Held in a claimed folder for as long as its owner lives.
 OWNER_LOCK = ".owner.lock"
@@ -40,9 +47,30 @@ OWNER_LOCK = ".owner.lock"
 _SWEEP_MIN_AGE_SECONDS = 60
 
 
+def _private_writable(root: Path) -> bool:
+    """Create *root* for this user alone, and say whether it can be written.
+
+    The parent is shared by every user, so a link or another user's folder
+    already holding the name is refused.
+    """
+    try:
+        root.mkdir(mode=0o700, exist_ok=True)
+        found = root.lstat()
+        if not stat.S_ISDIR(found.st_mode):
+            return False
+        if hasattr(os, "getuid"):
+            if found.st_uid != os.getuid():
+                return False
+            root.chmod(0o700)
+        os.rmdir(tempfile.mkdtemp(dir=root))
+    except OSError:
+        return False
+    return True
+
+
 def scratch_root(repo: "Path | str") -> "Path | None":
-    """``<git-common-dir>/specfuse-tmp`` for the repository at *repo*, or None
-    when *repo* is not inside a git repository."""
+    """The scratch root of the repository at *repo*, created on first use, or
+    None when *repo* is not inside a git repository."""
     try:
         done = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "--git-common-dir"],
@@ -53,7 +81,17 @@ def scratch_root(repo: "Path | str") -> "Path | None":
     common = done.stdout.strip()
     if done.returncode != 0 or not common:
         return None
-    return (Path(repo) / common).resolve() / SCRATCH_DIRNAME
+    common_dir = (Path(repo) / common).resolve()
+    user = os.getuid() if hasattr(os, "getuid") else ""
+    digest = hashlib.sha256(os.fsencode(f"{user}:{common_dir}")).hexdigest()[:8]
+    # Shared /tmp on purpose, for a short path; `_private_writable` refuses a
+    # link or another user's folder.
+    bases = ["/tmp"] if os.name == "posix" else []  # nosec B108
+    for base in (*bases, tempfile.gettempdir()):
+        root = Path(base).resolve() / f"sf-{digest}"
+        if _private_writable(root):
+            return root
+    return common_dir / SCRATCH_DIRNAME
 
 
 class ScratchDir:
