@@ -1176,6 +1176,61 @@ class WorkUnitFileMissingError(RuntimeError):
     """
 
 
+class WorkingTreeDamagedError(RuntimeError):
+    """A session or gate removed the tree the run is working in (#3966)."""
+
+
+#: Below this many missing tracked files, deletions are read as ordinary work
+#: however small the repository is.
+_EMPTIED_TREE_MIN_DELETED = 10
+
+
+def require_tree_intact(wu_file: "Path | None") -> None:
+    """Halt when the unit file is gone or most tracked files left the disk.
+
+    Anything the run does next -- a reset, a squash, a re-plan, another
+    session -- would act on the damaged tree. Only unstaged deletions count, so
+    a unit that removes files with `git rm` is not affected.
+    """
+    def _listed(*args: str) -> int:
+        # The loop's own folders can outlive the rest of the tree (#3966), so
+        # they are left out of the share.
+        out = subprocess.run(
+            ["git", "ls-files", "-z", *args, "--", ":/",
+             ":(top,exclude).specfuse", ":(top,exclude).claude"],
+            capture_output=True, text=True, check=True).stdout
+        return out.count("\0")
+
+    deleted = _listed("--deleted")
+    emptied = (deleted >= _EMPTIED_TREE_MIN_DELETED
+               and 2 * deleted > _listed())
+    if not emptied and (wu_file is None or wu_file.exists()):
+        return
+    what = (f"{deleted} tracked files are deleted" if emptied
+            else f"the work-unit file {wu_file} is gone")
+    raise WorkingTreeDamagedError(
+        f"WORKING TREE DAMAGED -- {what}. An agent session or a gate command "
+        f"removed files during this attempt. The run stopped without resetting "
+        f"or committing anything.\n"
+        f"Restore the deleted tracked files from the repository root:\n"
+        f"  git ls-files -z --deleted | xargs -0 git checkout --\n"
+        f"Untracked and ignored files (env files, build output) cannot be "
+        f"restored by git. Find the command that removed them before re-running."
+    )
+
+
+def halt_on_damaged_tree(fn):
+    """Turn `WorkingTreeDamagedError` into a message and exit status 1."""
+    @functools.wraps(fn)
+    def _halting(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except WorkingTreeDamagedError as exc:
+            print(f"\n{exc}", file=sys.stderr)
+            return 1
+    return _halting
+
+
 def write_frontmatter_field(path: Path, key: str, value) -> None:
     """Replace (or insert) a single key in a file's YAML frontmatter, leaving the
     body untouched. This is the whole reason the exploded layout is nicer than one
@@ -11718,6 +11773,7 @@ def execute_unit_attempt(
         verify_fn = verify
     _progress.agent_session_started()
     _agent_t0 = time.monotonic()
+    _unit_file = wu.file if wu.file.exists() else None
     try:
         if dispatch_fn is None:
             result = dispatch(wu, failure_note, cost_tracking)
@@ -11726,6 +11782,8 @@ def execute_unit_attempt(
     finally:
         _progress.agent_session_finished()
     agent_seconds = time.monotonic() - _agent_t0
+    if head_before is not None:
+        require_tree_intact(_unit_file)
     if isinstance(result, tuple):
         stdout, usage = result
     else:
@@ -16159,6 +16217,7 @@ def replan_before_last_attempt(
             "## Re-plan turn transcript\n\n"
             + replan_result["transcript"]
         ))
+        require_tree_intact(wu.file)
         write_wu_body(wu.file, replan_result["body"])
         wu = reload_unit_after_replan(units, feature_dir, wu)
         # gate_eval.py's evaluate_auto_close reads this as
@@ -16483,6 +16542,7 @@ def pre_close_verification(
     return None
 
 
+@halt_on_damaged_tree
 def run(
     feature_arg: str | None,
     dry_run: bool,
@@ -17458,6 +17518,7 @@ def run(
                     finally:
                         _progress.stop_heartbeat()
                         _progress.set_activity("between")
+                    require_tree_intact(wu.file)
                     wu_events.extend(build_attempt_gate_events(wu, attempt))
                     duration = round(time.monotonic() - t0, 3)
                     attempt_record: dict = {"attempt": attempt,
