@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0265/G1-CLOSE
 type: close
-status: pending
+status: done
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
@@ -15,6 +15,15 @@ judge_edit_acknowledged:
     - specfuse/loop/lint_plan.py
     - specfuse/loop/oracle_reach.py
   reason: "It prevents the driver for running for nothing"
+gate_set: plannext
+verdict: met
+driver_version: 0.38.0
+started_at: 2027-01-01T14:52:18.629083+00:00
+attempts: 1
+duration_seconds: 203.469
+cost_usd: 0.931969
+input_tokens: 52
+output_tokens: 22837
 ---
 
 # G1-CLOSE — terminal close
