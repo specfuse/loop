@@ -6,3 +6,4 @@
   - note: A passed or failed attempt can now have a usage dict holding only the two marker keys (no cost or token keys), so read cost and tokens with .get; T04 can read the reason from the attempt_outcome payload's usage_partial_reason.
 - **FEAT-LOOP-2026-0271/T04**: close and close-intermediate prompts now carry a Recorded cost section (per-unit attempts, recorded cost, plan, and each usage_partial attempt), built from the new cost.unit_cost_rows.
   - note: loop.run-based tests fail in a sandboxed shell because ~/.claude/session-env is not writable; setting HOME to a temp directory lets them run.
+- **FEAT-LOOP-2026-0271/T05**: attempt 1 outcome=passed

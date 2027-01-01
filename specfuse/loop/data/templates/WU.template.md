@@ -26,10 +26,14 @@ budget for.
 DRIVER-OWNED FIELDS - written by the driver at dispatch and outcome time; authors
 leave them absent: attempts, cost_usd, input_tokens, output_tokens,
 duration_seconds, cumulative_*, re_arm_count, re_arm_history,
-folded_through_re_arm, model, effort, gate_set, driver_version, started_at.
+folded_through_re_arm, cost_settled_through, model, effort, gate_set,
+driver_version, started_at.
 On every re-arm the driver folds the prior cycle's spend into the `cumulative_*`
 lifetime accumulators unconditionally, including a re-arm
 whose prior cycle cost nothing; `folded_through_re_arm` records what is folded.
+`cost_settled_through` is the UTC time of the unit's last cost write: attempts
+before it are already in `cost_usd` or `cumulative_cost_usd`, and the next
+dispatch recovers only later ones from `events.jsonl`.
 -->
 
 # <imperative title, e.g. "Add health-check endpoint">

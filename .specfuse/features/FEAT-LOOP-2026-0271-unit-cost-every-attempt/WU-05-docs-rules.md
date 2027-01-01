@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0271/T05
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 2.00
 model: sonnet
 effort: medium
@@ -17,6 +17,15 @@ runs_tests:
   - tests/test_scaffold_data_in_sync.py
   - tests/test_fold_contract_documented.py
   - tests/test_binding_block_budget.py
+gate_set: code
+driver_version: 0.38.0
+started_at: 2027-01-01T16:55:35.716662+00:00
+attempts: 1
+duration_seconds: 52.44
+cost_usd: 0.376235
+input_tokens: 12
+output_tokens: 6157
+cost_settled_through: 2027-01-01T16:56:28.246675+00:00
 ---
 
 # T05 — the recovery, the new fields and the partial marker are documented
@@ -54,3 +63,15 @@ the changelog (the close writes it).
 **Escalation triggers.** If a parity or budget test fails on a file not in `produces:`, add it with
 `produces_amended:` and say so. If the shipped code contradicts PLAN.md on a field name or reason,
 document the code and block with the difference. Do not rename it in the code.
+
+## Notes
+
+Field names and reasons in the shipped code match PLAN.md. Differences in
+behaviour, documented as shipped:
+
+- Committed frontmatter figures seed a dispatch only when
+  `cost_settled_through` exists (T02's choice; decision 1's amendment does not
+  say so).
+- Two limits beyond decision 9, from T02's notes: dead attempts behind a
+  no-cost block and a re-arm are not recovered; the unplanned-contract-change
+  halt emits no `attempt_outcome`.
