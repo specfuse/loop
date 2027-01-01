@@ -17,10 +17,10 @@ runs_tests:
   - tests/test_rearm_fold_marker.py
   - tests/test_cost_lifetime.py
 attempts: 0
-duration_seconds: 93.342
-cost_usd: 0.49449
-input_tokens: 26
-output_tokens: 10868
+duration_seconds: 0.0
+cost_usd: 0.0
+input_tokens: 0
+output_tokens: 0
 re_arm_count: 1
 re_arm_history:
   -
@@ -30,6 +30,12 @@ re_arm_history:
     prior_cost_usd: 0.49449
     prior_duration_seconds: 93.342
     reason: Run again with the updated plan
+cumulative_cost_usd: 0.49449
+cumulative_duration_seconds: 93.342
+cumulative_input_tokens: 26
+cumulative_output_tokens: 10868
+cumulative_attempts: 1
+folded_through_re_arm: 1
 ---
 
 # T02 — nothing is counted twice, however the unit's cycles ended
