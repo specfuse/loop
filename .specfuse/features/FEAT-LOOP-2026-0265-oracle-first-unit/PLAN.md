@@ -5,7 +5,7 @@ slug: oracle-first-unit
 branch: feat/FEAT-LOOP-2026-0265-oracle-first-unit
 roadmap_goal: At arming (`/arm-gate`, or `specfuse lint` with an arming flag), map each file a gate's `feature_oracle` needs to the unit whose `produces:` names it, and warn, or with the flag refuse, when a unit that the driver runs before that producer would face the oracle without the file, listing the files, the units, and the fix (a skipped skeleton created by the first unit, the pattern FEAT-LOOP-2026-0262 used).
 autonomy_default: auto
-status: active
+status: done
 github_issue: 3839
 close_profile: light
 planned_cost_usd: 17.50
