@@ -1,11 +1,20 @@
 ---
 id: FEAT-LOOP-2026-0265/G1-CLOSE
 type: close
-status: blocked_human
+status: pending
 planned_cost_usd: 5.00
 auto_close_disabled: true
 model: sonnet
 effort: high
+judge_edit_acknowledged:
+  paths:
+    - .specfuse/rules/planning-discipline.md
+    - specfuse/loop/arm_eval.py
+    - specfuse/loop/data/rules/planning-discipline.md
+    - specfuse/loop/data/templates/GATE.template.md
+    - specfuse/loop/lint_plan.py
+    - specfuse/loop/oracle_reach.py
+  reason: "It prevents the driver for running for nothing"
 ---
 
 # G1-CLOSE — terminal close
