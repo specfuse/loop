@@ -10,6 +10,8 @@ unmodified code and docs behaving as the clause says (`GATE-01.md`, "How a mutat
 
 ### Clause 5's test checks names anywhere in a file, not what the clause says about where
 
+**Tracked as #3989.**
+
 - **Criterion:** "`docs/methodology.md` §2.1 lists `cost_settled_through` as driver-owned. Its per-attempt
   outcome section names `usage_partial` and its three reasons. Its re-arm section names the new
   `task_completed` fields and the recovery. `close-discipline.md` tells a close to name partial attempts and
@@ -25,6 +27,8 @@ unmodified code and docs behaving as the clause says (`GATE-01.md`, "How a mutat
 
 ### The unplanned-contract-change halt records no `attempt_outcome`, so its cost is in no event
 
+**Tracked as #3990.**
+
 - **Criterion:** clause 2, "`cumulative_cost_usd` equals the sum of `cost_usd` over the unit's
   `attempt_outcome` events", and clause 4, "`cost.unit_cost_rows` returns the same figures".
 - **Evidence:** T02's forward note (`work/FEAT-LOOP-2026-0271_T02/attempt-1.result.md`): the halt emits no
@@ -36,6 +40,8 @@ unmodified code and docs behaving as the clause says (`GATE-01.md`, "How a mutat
   that it emits none.
 
 ### The flag-scope rows that say "not affected" or "input only" have no test
+
+**Tracked as #3991.**
 
 - **Criterion:** `GATE-01.md` flag-scope table, rows `judge session usage`, `specfuse/agent/invoke.py parser`,
   `cost.wu_lifetime_cost_usd`/gate budget brake/`arm_eval`, `fold_cumulative_on_rearm` (direct) and
