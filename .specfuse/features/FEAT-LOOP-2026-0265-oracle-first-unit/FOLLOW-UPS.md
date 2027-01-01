@@ -11,6 +11,8 @@ reading the tests against the flag-scope table, not from mutation probes (this c
 
 ### The callers that must keep `arming=False` are not asserted (clause 4)
 
+**Tracked as #3970.**
+
 **Criterion (verbatim).** "`lint()` called without `arming` (from `rearm.py`, `ids.py` and
 `evaluate_fix_unit_insertion`) returns the same list as on HEAD."
 
@@ -29,6 +31,8 @@ that made `arming` default to `True` then fails.
 
 ### The plan-next hook's event and `--closing` are not asserted (flag-scope table)
 
+**Tracked as #3971.**
+
 **Criterion (verbatim).** "driver plan-next hook (`plan_next_draft_lint` event) | definite, gate N+1
 only | printed, event `blocking: false` as today" and "`specfuse lint --closing` | no | skips the
 structural lint".
@@ -45,6 +49,8 @@ payload has `blocking: False` and the finding in `warns`; a second asserts `lint
 prints no oracle-reach line on the 0262 fixture.
 
 ### The per-attempt oracle run is not pinned as untouched (flag-scope table)
+
+**Tracked as #3972.**
 
 **Criterion (verbatim).** "`verify()` per-attempt oracle run | not reached | unchanged".
 
