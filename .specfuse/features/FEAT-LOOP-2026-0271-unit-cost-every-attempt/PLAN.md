@@ -79,6 +79,25 @@ on recommendations, so decisions 1–12 are the drafter's recommendations, recor
      Not taken because terminal paths differ: the agent-blocked path may insert a fix unit and re-arm,
      and one escalation uses the feature ID as its correlation ID. Listing them is exactly the
      value inference the lesson above rules out.
+   - *Amendment after T02's escalation (2026-12-31).* T02 found two defects in the rule above.
+     (i) The `undeclared_driver_edit` refusal commits `write_cost_to_wu` (cost and marker) while the
+     unit stays in flight; the marker then covers the refused attempt, the retry seeds nothing and
+     starts `cum_usage` at zero, and its own write overwrites `cost_usd`, losing the refused attempt.
+     (ii) The `prep_halted`, agent-`blocked` and `passed` sites stamp the marker before the terminal
+     `attempt_outcome` exists, so that outcome post-dates the marker and is counted again after a
+     re-arm fold. Resolution, keeping `fold_cumulative_on_rearm` and `emit_attempt_outcome` untouched:
+     - *Seed from what is settled, then add what is not.* At dispatch start, after the re-arm fold,
+       `cum_usage` starts from the unit's committed per-cycle fields (`cost_usd`, `input_tokens`,
+       `output_tokens`, `duration_seconds`; zero after a fold, which resets them), plus the unsettled
+       attempts. This is what the marker already means: everything before it is in `cost_usd`. A
+       committed in-flight write is therefore carried, not overwritten (fixes i).
+     - *Unsettled means after the latest of three floors:* the `cost_settled_through` marker, the
+       unit's latest `task_completed`, and its latest `re_arm_dispatched`. Every path that ends a
+       cycle is followed by one of the two events before the unit is dispatched again, so an outcome
+       stamped late by its own write is behind a floor by the time anything recovers (fixes ii). The
+       marker-absent rule is this rule with the marker missing. Where a blocked path can emit its
+       outcome before its write, T02 reorders it anyway, so the marker alone is right on that path.
+     - The invariant, idempotence and the no-commit-at-dispatch property are unchanged.
 2. **`task_completed` field meanings (assumption, confidence high).** `cost_usd` keeps its name and
    now means every attempt of the current re-arm cycle, recovered attempts included. Today it means
    this process's attempts of the cycle: in-process retries are already summed, and on the consumer's
