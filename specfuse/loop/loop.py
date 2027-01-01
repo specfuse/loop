@@ -4517,61 +4517,61 @@ def write_cost_to_wu(backend, wu: WorkUnit, cum_usage: dict) -> None:
     """Write cumulative cost/token/duration fields to the WU's frontmatter at
     outcome time. duration_seconds is always written when present; cost/token
     fields are written only when a positive cost_usd or non-zero token counts
-    were captured."""
+    were captured. cost_settled_through is always stamped."""
     if "duration_seconds" in cum_usage:
         backend.set_wu(wu, "duration_seconds",
                        round(cum_usage["duration_seconds"], 3))
+    # Every attempt flushed before this instant is now in this unit's fields
+    # (FEAT-LOOP-2026-0271 decision 1). `seed_recovered_usage` reads it back
+    # so a restart counts only attempts newer than this. Stamped even when
+    # there is no cost to write.
+    backend.set_wu(wu, "cost_settled_through",
+                   dt.datetime.now(dt.timezone.utc).isoformat())
     if cum_usage.get("cost_usd", 0) <= 0 and not cum_usage.get("input_tokens") \
             and not cum_usage.get("output_tokens"):
         return
     backend.set_wu(wu, "cost_usd", round(cum_usage["cost_usd"], 6))
     backend.set_wu(wu, "input_tokens", cum_usage["input_tokens"])
     backend.set_wu(wu, "output_tokens", cum_usage["output_tokens"])
-    # Every attempt flushed before this instant is now in the fields above
-    # (FEAT-LOOP-2026-0271 decision 1). `seed_recovered_usage` reads it back
-    # so a restart counts only attempts newer than this.
-    backend.set_wu(wu, "cost_settled_through",
-                   dt.datetime.now(dt.timezone.utc).isoformat())
 
 
 def seed_recovered_usage(wu: WorkUnit, events_path: Path) -> tuple[dict, list[dict]]:
-    """Seed a dispatch's usage from attempts a dead driver process flushed.
+    """Seed a dispatch's usage with what the unit's current cycle already spent.
 
-    Returns `(usage, recovered)`. `usage` is a `cum_usage`-shaped dict holding
-    the summed cost, tokens and duration of the unit's unsettled
-    `attempt_outcome` events; `recovered` lists each as `{timestamp, attempt,
+    Returns `(usage, recovered)`. `usage` is a `cum_usage`-shaped dict: the
+    unit's committed per-cycle fields (`cost_usd`, tokens, `duration_seconds`)
+    plus its unsettled `attempt_outcome` events, those a dead driver process
+    flushed. `recovered` lists only the latter, each as `{timestamp, attempt,
     outcome, cost_usd}`. Writes nothing, so every restart before the unit
-    settles re-derives the same set (FEAT-LOOP-2026-0271 decision 1).
+    settles re-derives the same result (FEAT-LOOP-2026-0271 decision 1).
 
-    Unsettled means newer than the frontmatter's `cost_settled_through`. With
-    no marker: every attempt of a unit never re-armed, and none of a re-armed
-    unit. FEAT-LOOP-2026-0271/T02 replaces that second arm with the
-    latest-`re_arm_dispatched` rule.
+    The committed fields count only when `cost_settled_through` exists. The
+    marker says what they cover; without it (a unit last settled by an older
+    driver) the events alone are read, so nothing is counted twice.
     """
     usage = {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0,
              "duration_seconds": 0.0}
     fm, _ = read_frontmatter(wu.file)
-    marker = fm.get("cost_settled_through")
-    if not marker:
-        marker = None
-        re_arm_count = fm.get("re_arm_count", 0)
-        if isinstance(re_arm_count, int) and not isinstance(re_arm_count, bool) \
-                and re_arm_count > 0:
-            return usage, []
-    attempts = unsettled_attempts(events_path, wu.wu_id, marker)
-    recovered: list[dict] = []
-    def _num(payload: dict, key: str) -> float:
-        val = payload.get(key)
+    marker = fm.get("cost_settled_through") or None
+
+    def _num(source: dict, key: str) -> float:
+        val = source.get(key)
         if isinstance(val, bool) or not isinstance(val, (int, float)):
             return 0.0
         return float(val)
 
-    for payload in attempts:
-        usage["cost_usd"] += _num(payload, "cost_usd")
-        usage["input_tokens"] += int(_num(payload, "input_tokens"))
-        usage["output_tokens"] += int(_num(payload, "output_tokens"))
+    def _add(source: dict) -> None:
+        usage["cost_usd"] += _num(source, "cost_usd")
+        usage["input_tokens"] += int(_num(source, "input_tokens"))
+        usage["output_tokens"] += int(_num(source, "output_tokens"))
         usage["duration_seconds"] = round(
-            usage["duration_seconds"] + _num(payload, "duration_seconds"), 3)
+            usage["duration_seconds"] + _num(source, "duration_seconds"), 3)
+
+    if marker is not None:
+        _add(fm)
+    recovered: list[dict] = []
+    for payload in unsettled_attempts(events_path, wu.wu_id, marker):
+        _add(payload)
         recovered.append({
             "timestamp": payload.get("timestamp"),
             "attempt": payload.get("attempt"),
@@ -17352,6 +17352,12 @@ def run(
                         "re_arm_count": re_arm_count,
                         "reason": _rearm_reason,
                     }))
+                    # On disk before the seed below reads it: it is a floor
+                    # for "unsettled" (FEAT-LOOP-2026-0271), and the fold above
+                    # is already committed, so a process that dies before the
+                    # first outcome must not lose it.
+                    flush_events(events_path, wu_events)
+                    wu_events.clear()
                 if wu.unsandboxed:
                     # Audit signal: WU opted out of the claude -p sandbox.
                     # Event logged before first attempt so the trail exists
@@ -17378,8 +17384,9 @@ def run(
                 # Cost accumulators: per-attempt list goes to events.jsonl,
                 # cumulative sum to WU frontmatter at outcome time.
                 attempts_usage: list[dict] = []
-                # Seeded from attempts a driver process that died before the
-                # unit settled already flushed (FEAT-LOOP-2026-0271): the
+                # Seeded with what this cycle already spent: the committed
+                # fields, and the attempts a driver process that died before
+                # the unit settled had flushed (FEAT-LOOP-2026-0271). The
                 # frontmatter and `task_completed` then cover every attempt,
                 # not only this process's.
                 cum_usage, recovered_attempts = seed_recovered_usage(
@@ -17387,7 +17394,7 @@ def run(
                 if recovered_attempts:
                     print(f"   recovered {len(recovered_attempts)} unsettled "
                           f"attempt(s) from a previous run, "
-                          f"${cum_usage['cost_usd']:.2f}")
+                          f"${sum(r['cost_usd'] for r in recovered_attempts):.2f}")
 
                 failure_note = None
                 prior_failure_signature: tuple[str | None, str | None] | None = None
@@ -17568,7 +17575,7 @@ def run(
                                                 untracked_before=untracked_before)
                         backend.set_wu(wu, "status", "blocked_human")
                         backend.set_wu(wu, "attempts", attempt)
-                        write_cost_to_wu(backend, wu, cum_usage)
+                        # Outcome first, so the marker post-dates it.
                         wu_events.append(emit_attempt_outcome(
                             wu, attempt, "prep_halted",
                             attempts_usage[-1],
@@ -17577,6 +17584,7 @@ def run(
                                 "summary": payload.get("message"),
                             },
                         ))
+                        write_cost_to_wu(backend, wu, cum_usage)
                         _prep_message = escalate_unit(
                             wu, gate.number, sorted(done_ids),
                             [w.wu_id for w in units
@@ -17626,7 +17634,7 @@ def run(
                                                 untracked_before=untracked_before)
                         backend.set_wu(wu, "status", "blocked_human")
                         backend.set_wu(wu, "attempts", attempt)
-                        write_cost_to_wu(backend, wu, cum_usage)
+                        # Outcome first, so the marker post-dates it.
                         wu_events.append(emit_attempt_outcome(
                             wu, attempt, "blocked",
                             attempts_usage[-1],
@@ -17636,6 +17644,7 @@ def run(
                             extras=({"saved_ref": _saved_ref}
                                     if _saved_ref else None),
                         ))
+                        write_cost_to_wu(backend, wu, cum_usage)
 
                         # FEAT-2026-0115/T01: a blocked RESULT that names a
                         # drafted fix unit inserts it ahead of this unit and

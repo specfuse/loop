@@ -140,25 +140,29 @@ def _parse_ts(value: object) -> "dt.datetime | None":
 
 def unsettled_attempts(events_path: Path, wu_id: str,
                        settled_through: "str | dt.datetime | None") -> list[dict]:
-    """Return this unit's `attempt_outcome` payloads newer than `settled_through`.
+    """Return this unit's `attempt_outcome` payloads not yet in its recorded cost.
 
-    `settled_through` is the unit's `cost_settled_through` frontmatter value
-    (an ISO string), or None for "nothing settled yet" — then every attempt
-    counts. Each returned dict is a copy of the event payload plus a
-    `timestamp` key holding the event's own timestamp string, in file order.
+    Unsettled means newer than the latest of three floors: `settled_through`
+    (the unit's `cost_settled_through` frontmatter value, or None), the unit's
+    latest `task_completed` event and its latest `re_arm_dispatched` event.
+    With none of the three, every attempt counts. The two events cover an
+    outcome stamped after its own cost write, and a unit last settled by a
+    driver that wrote no marker. Each returned dict is a copy of the event
+    payload plus a `timestamp` key holding the event's own timestamp string, in
+    file order.
 
     Timestamps are compared as parsed datetimes, never as strings, so offset
     spellings (`+00:00`, `Z`) and microsecond widths cannot reorder them. An
-    event whose timestamp cannot be parsed is treated as unsettled when a
-    marker exists (it cannot be shown to pre-date it). Never raises: a missing
-    file, a bad line or a non-dict payload contributes nothing.
+    attempt whose timestamp cannot be parsed is treated as unsettled (it cannot
+    be shown to pre-date a floor). Never raises: a missing file, a bad line or a
+    non-dict payload contributes nothing.
     """
     try:
         lines = Path(events_path).read_text().splitlines()
     except OSError:
         return []
-    cutoff = _parse_ts(settled_through)
-    out: list[dict] = []
+    floor = _parse_ts(settled_through)
+    attempts: list[tuple[object, dict]] = []
     for line in lines:
         line = line.strip()
         if not line:
@@ -167,20 +171,21 @@ def unsettled_attempts(events_path: Path, wu_id: str,
             event = json.loads(line)
         except (json.JSONDecodeError, ValueError):
             continue
-        if not isinstance(event, dict):
+        if not isinstance(event, dict) or event.get("correlation_id") != wu_id:
             continue
-        if event.get("event_type") != "attempt_outcome":
-            continue
-        if event.get("correlation_id") != wu_id:
-            continue
-        payload = event.get("payload")
-        if not isinstance(payload, dict):
-            continue
+        kind = event.get("event_type")
         stamp = event.get("timestamp")
-        if cutoff is not None:
+        if kind in ("task_completed", "re_arm_dispatched"):
             parsed = _parse_ts(stamp)
-            if parsed is not None and parsed <= cutoff:
-                continue
+            if parsed is not None and (floor is None or parsed > floor):
+                floor = parsed
+        elif kind == "attempt_outcome" and isinstance(event.get("payload"), dict):
+            attempts.append((stamp, event["payload"]))
+    out: list[dict] = []
+    for stamp, payload in attempts:
+        parsed = _parse_ts(stamp)
+        if floor is not None and parsed is not None and parsed <= floor:
+            continue
         out.append({**payload, "timestamp": stamp})
     return out
 

@@ -10,7 +10,7 @@ driver process" is simulated by writing the events it would have flushed
 (`task_started`, then `attempt_outcome`s and no outcome that records cost) into
 the fixture's `events.jsonl` before `loop.run`.
 
-Only T01's class is live. T02–T04 each un-skip their own class.
+T03 and T04 each un-skip their own class.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from specfuse.loop.rearm import rearm
 from tests._loop_loader import load_loop
 from tests._workspace import with_deliverable
 from tests.test_driver_integration import (
@@ -164,9 +165,151 @@ class DeadProcessCostRecoveredTest(_OracleCase):
         self.assertEqual(payload["recovered_attempts"], [])
 
 
-@unittest.skip("FEAT-LOOP-2026-0271/T02 fills this")
-class RecoveryIsIdempotentTest(unittest.TestCase):
+class _Died(BaseException):
+    """Stands in for a driver process ending mid-dispatch."""
+
+
+_BLOCKED = "```result\nstatus: blocked\nblocked_reason: needs a human\n```\n"
+
+
+class _CycleCase(_OracleCase):
+    """A one-unit feature driven through several `loop.run` processes.
+
+    Each `_process` call is one driver run. Its script says what each dispatch
+    does: "pass", "fail", "block" or "die". Only dispatches that reach an
+    `attempt_outcome` cost anything.
+    """
+
+    def _build(self, root: Path) -> Path:
+        os.chdir(root)
+        _write_verification_yml(root)
+        self.fdir = write_minimal_feature(
+            root, FEATURE, "cost-oracle", "feat/cost-oracle",
+            [(WU, "implementation", "pending")])
+        return self.fdir
+
+    def _process(self, script: list[tuple[str, float]]) -> None:
+        steps = list(script)
+        state = {"verdict": True}
+
+        def fake_dispatch(wu, failure_note, cost_tracking=True):
+            if wu.body.startswith(loop._REPLAN_BRIEF_MARKER):
+                return "Re-planned body.\n", None
+            if wu.wu_id != WU:
+                raise _Died()  # the closing units are not under test
+            action, cost = steps.pop(0)
+            if action == "die":
+                raise _Died()
+            state["verdict"] = action == "pass"
+            text = _BLOCKED if action == "block" else "(stub)\n"
+            return (text, {"cost_usd": cost, "input_tokens": 100,
+                           "output_tokens": 50})
+
+        if not self._patches:
+            self._patch("dispatch", fake_dispatch)
+            self._patch("verify", lambda wu, fd, cfg=None: (
+                self._state["verdict"], "(x)"))
+        else:
+            loop.dispatch = with_deliverable(fake_dispatch)
+        self._state = state
+        try:
+            loop.run(None, dry_run=False)
+        except _Died:
+            self._restore_after_death()
+        self.assertEqual(steps, [], "the process did not dispatch every step")
+
+    def _restore_after_death(self) -> None:
+        """What an operator does before the next run accepts the tree: drop
+        the dead session's files and uncommitted edits, keeping `events.jsonl`."""
+        events = self.fdir / "events.jsonl"
+        kept = events.read_text() if events.exists() else ""
+        subprocess.run(["git", "checkout", "-q", "--", str(self.fdir)],
+                       check=True)
+        subprocess.run(["git", "clean", "-qfd", "--", str(self.fdir), "src"],
+                       check=True)
+        events.write_text(kept)
+        subprocess.run(["git", "add", str(events)], check=True)
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m",
+                        "events"], check=True)
+
+    def _rearm(self) -> None:
+        path = self.fdir / "WU-T01.md"
+        rearm(path, "retry")
+        subprocess.run(["git", "add", str(path)], check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "re-arm"], check=True)
+
+    def _events(self, event_type: str) -> list[dict]:
+        return [e for e in _read_events(self.fdir / "events.jsonl")
+                if e["event_type"] == event_type and e["correlation_id"] == WU]
+
+    def _assert_nothing_counted_twice(self, expected: float) -> dict:
+        spent = sum(float(e["payload"].get("cost_usd", 0.0))
+                    for e in self._events("attempt_outcome"))
+        self.assertAlmostEqual(spent, expected, places=6)
+        completed = self._events("task_completed")
+        self.assertEqual(len(completed), 1)
+        payload = completed[0]["payload"]
+        self.assertAlmostEqual(payload["cumulative_cost_usd"], spent, places=6)
+        return payload
+
+
+class RecoveryIsIdempotentTest(_CycleCase):
     """Clause 2 — nothing is counted twice (T02)."""
+
+    def test_two_dead_processes_then_a_pass(self):
+        with integration_workspace() as root:
+            self._build(root)
+            self._process([("fail", 0.20), ("die", 0.0)])
+            self._process([("fail", 0.30), ("die", 0.0)])
+            self._process([("pass", 0.40)])
+            self._assert_nothing_counted_twice(0.90)
+
+    def test_block_rearm_then_a_pass(self):
+        with integration_workspace() as root:
+            self._build(root)
+            self._process([("block", 0.20)])
+            self._rearm()
+            self._process([("pass", 0.40)])
+            payload = self._assert_nothing_counted_twice(0.60)
+        self.assertEqual(payload["recovered_attempts"], [])
+
+    def test_rearmed_cycle_that_died_then_a_pass(self):
+        with integration_workspace() as root:
+            self._build(root)
+            self._process([("block", 0.20)])
+            self._rearm()
+            self._process([("fail", 0.30), ("die", 0.0)])
+            self._process([("pass", 0.40)])
+            payload = self._assert_nothing_counted_twice(0.90)
+        self.assertAlmostEqual(payload["recovered_cost_usd"], 0.30, places=6)
+
+    def test_two_restarts_with_no_attempt_between_recover_the_same_set(self):
+        with integration_workspace() as root:
+            self._build(root)
+            self._process([("fail", 0.20), ("die", 0.0)])
+            seen = []
+            original = loop.seed_recovered_usage
+
+            def recording(wu, events_path):
+                usage, recovered = original(wu, events_path)
+                if wu.wu_id == WU:
+                    seen.append(recovered)
+                return usage, recovered
+
+            self._patch("seed_recovered_usage", recording)
+            self._process([("die", 0.0)])
+            self._process([("die", 0.0)])
+            self._process([("pass", 0.40)])
+            self._assert_nothing_counted_twice(0.60)
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(seen[1], seen[2])
+
+    def test_in_process_retry(self):
+        with integration_workspace() as root:
+            self._build(root)
+            self._process([("fail", 0.20), ("pass", 0.40)])
+            self._assert_nothing_counted_twice(0.60)
 
 
 @unittest.skip("FEAT-LOOP-2026-0271/T03 fills this")

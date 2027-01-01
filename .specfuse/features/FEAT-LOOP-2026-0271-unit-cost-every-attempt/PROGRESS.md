@@ -1,2 +1,4 @@
 - **FEAT-LOOP-2026-0271/T01**: attempt 1 outcome=passed
 - **FEAT-LOOP-2026-0271/T02**: One write_cost_to_wu call commits a partial cycle while the unit stays in flight, so T02's escalation trigger applies and no edits were made.
+- **FEAT-LOOP-2026-0271/T02**: Unsettled attempts are now floored by marker, latest task_completed and latest re_arm_dispatched; dispatch seeds from committed cycle fields plus those attempts; the marker is always stamped; prep_halted and agent-blocked emit their outcome before the cost write.
+  - note: On a re-arm dispatch, task_started and re_arm_dispatched are now flushed to events.jsonl before the first attempt; the unplanned-contract-change halt still emits no attempt_outcome for its attempt, so T04's unit_cost_rows will not see that cost.

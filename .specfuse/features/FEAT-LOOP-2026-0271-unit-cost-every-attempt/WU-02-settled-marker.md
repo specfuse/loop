@@ -1,7 +1,7 @@
 ---
 id: FEAT-LOOP-2026-0271/T02
 type: implementation
-status: pending
+status: done
 planned_cost_usd: 3.00
 model: sonnet
 effort: high
@@ -16,11 +16,11 @@ runs_tests:
   - tests/test_rearm_fold_survives_block.py
   - tests/test_rearm_fold_marker.py
   - tests/test_cost_lifetime.py
-attempts: 0
-duration_seconds: 0.0
-cost_usd: 0.0
-input_tokens: 0
-output_tokens: 0
+attempts: 1
+duration_seconds: 383.672
+cost_usd: 1.246995
+input_tokens: 42
+output_tokens: 33388
 re_arm_count: 1
 re_arm_history:
   -
@@ -36,6 +36,10 @@ cumulative_input_tokens: 26
 cumulative_output_tokens: 10868
 cumulative_attempts: 1
 folded_through_re_arm: 1
+gate_set: code
+driver_version: 0.38.0
+started_at: 2027-01-01T16:41:56.834920+00:00
+cost_settled_through: 2027-01-01T16:48:20.611788+00:00
 ---
 
 # T02 — nothing is counted twice, however the unit's cycles ended
@@ -93,3 +97,43 @@ first) and relies on the `task_completed` floor. Record the call-site list from 
 `task_completed` nor a `re_arm_dispatched` event after its `attempt_outcome`, block and name it: the
 floor rule does not cover it. If a case's sum cannot match without
 changing `fold_cumulative_on_rearm`, block with the case.
+
+## Notes
+
+`write_cost_to_wu` calls reached from `run()` (line numbers in `specfuse/loop/loop.py` after this unit):
+
+| Line | Path | Status after | Committed | Ends the cycle |
+|---|---|---|---|---|
+| 4618 | judge cost fold (`record_judge_cost_fold`) | `done` | yes | yes |
+| 16172 | `replan_unchanged_body` | `blocked_human` | yes | yes |
+| 17445 | `deterministic_refusal_repeat` | `blocked_human` | yes | yes |
+| 17587 | `prep_halted` (now after its outcome) | `blocked_human` | yes | yes |
+| 17647 | agent `blocked` (now after its outcome) | `blocked_human`, or re-armed by a fix unit | yes | yes |
+| 17883 | `passed` | `done` | by the squash | yes |
+| 17979 | `undeclared_driver_edit` | `pending` | yes | **no** |
+| 18256 | unplanned contract change (close) | `blocked_human` | yes | yes |
+| 18572 | `could_not_run` | `blocked_human` | yes | yes |
+| 18666 | `spinning_signature_repeat` | `blocked_human` | yes | yes |
+| 18772 | `preexisting_gate_failure` | `pending` | yes | **no** |
+| 18826 | `convergence_plateau` | `blocked_human` | yes | yes |
+| 18932 | attempts exhausted | `blocked_human` | yes | yes |
+
+The two paths that do not end the cycle are safe: each builds its
+`attempt_outcome` before the write, so the marker covers it, and the next
+dispatch carries the committed `cost_usd` forward.
+
+Choices this unit made beyond the body:
+
+- The committed per-cycle fields seed `cum_usage` only when
+  `cost_settled_through` exists. Without a marker the events alone are read;
+  adding both would count a unit settled by an older driver twice.
+- On a re-arm dispatch, `task_started` and `re_arm_dispatched` are flushed
+  before the seed reads `events.jsonl`. Buffered, the floor was invisible to
+  this dispatch and was lost if the process died before its first outcome.
+
+Known limits:
+
+- The unplanned-contract-change halt (close units only) records the attempt's
+  cost in frontmatter but emits no `attempt_outcome` for it. Unchanged here.
+- Dead attempts followed by a block that writes no cost (pre-dispatch refusals)
+  and then a re-arm fall behind the `re_arm_dispatched` floor.
