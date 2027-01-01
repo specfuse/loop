@@ -74,7 +74,10 @@ class ClosePromptSectionTest(unittest.TestCase):
 
     def _section(self, body: str) -> str:
         self.assertIn("## Driver verification at this tree", body)
-        return body.split("## Driver verification at this tree", 1)[1]
+        # Bound the section at the next heading: later sections (e.g. the
+        # close's `## Recorded cost`, FEAT-LOOP-2026-0271/T04) carry bullets too.
+        rest = body.split("## Driver verification at this tree", 1)[1]
+        return rest.split("\n## ", 1)[0]
 
     def test_terminal_close_prompt_names_both_records(self):
         _write_feature(self.fdir, initiative=None)
