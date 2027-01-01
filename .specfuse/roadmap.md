@@ -149,7 +149,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
 | FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | done | `.specfuse/features/FEAT-LOOP-2026-0269-security-sensitive-checks/` | [→ archive](roadmap-archive.md#feat-loop-2026-0269) |
 | FEAT-LOOP-2026-0270 | Monitoring: vulnerability check type (the deployed version against advisories published after it shipped) | done | `.specfuse/features/FEAT-LOOP-2026-0270-vulnerability-check/` | [→ archive](roadmap-archive.md#feat-loop-2026-0270) |
-| FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | planned | — | [→ detail](#feat-loop-2026-0271) |
+| FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | active | — | [→ detail](#feat-loop-2026-0271) |
 | FEAT-LOOP-2026-0272 | Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan | done | `.specfuse/features/FEAT-LOOP-2026-0272-close-profiles/` | [→ archive](roadmap-archive.md#feat-loop-2026-0272) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
@@ -944,7 +944,7 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 
 **Benefits.** Cost analysis in a close matches what was spent, so the dollar cap and the estimates it is tuned against stop drifting low on every feature that retries.
 
-**Status: planned.**
+**Status: active.**
 
 ## Notes
 
