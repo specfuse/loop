@@ -62,6 +62,7 @@ from specfuse.loop.labels import provision_labels
 from specfuse.loop.loop import parse_claude_json_output
 from specfuse.loop.red_on_base import probe_red_on_base, select_test_files
 from specfuse.loop.scratch import scratch_root as _scratch_root
+from specfuse.loop.session_profile import with_session_argv
 from specfuse.loop.triage import parse_marker
 from specfuse.monitor.diagnosis import DiagnosisParseError
 from specfuse.monitor.diagnosis import parse as parse_diagnosis
@@ -1030,6 +1031,7 @@ def _run_bug_lane(
     argv, prompt = build_invocation(
         issue_number, repo, working_dir, model=model, effort=effort
     )
+    argv = with_session_argv(argv)  # #3962
     # #3419: ask for the CLI's JSON envelope so the session's usage is known.
     # Its `result` is the same final text plain `-p` printed, so everything
     # below reads `session_output` exactly as before.
