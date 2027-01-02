@@ -113,6 +113,12 @@ STOP_RUN_LEVEL_FAILURE = "run_level_failure"
 #: that the cause is not item-specific and cheap enough to be wrong about.
 IDENTICAL_FAILURE_LIMIT = 3
 
+#: How long the work between two items may take before the run says what it
+#: was spent on (#3968). A consumer's run waited 60-75 s before every item,
+#: the first one included, and nothing in the log named the phase. Below this
+#: the gap is noise next to a session and a line per pass would only add lines.
+SLOW_GAP_SECONDS = 10.0
+
 #: Digits are what make two instances of one cause look different: the issue
 #: number in "issue #1916: Unknown command" changes per item and the cause does
 #: not. Replaced wholesale rather than parsed — a signature is for comparison,
@@ -487,6 +493,20 @@ def _took(clock: Callable[[], float], started: float) -> str:
     return f"{seconds / 60:.1f}m"
 
 
+def _slow_gap_detail(total: float, phases: Sequence[tuple]) -> Optional[str]:
+    """Where a slow gap between items went, or `None` for a short one (#3968).
+
+    *phases* is `(name, seconds)` in the order they ran; parts under a second
+    are left out so the line names only what could explain the wait."""
+    if total < SLOW_GAP_SECONDS:
+        return None
+    parts = [f"{name} {seconds:.0f}s" for name, seconds in phases if seconds >= 1]
+    return (
+        f"{total:.0f}s since the last step — "
+        + (", ".join(parts) if parts else "no single phase took a second or more")
+    )
+
+
 def _record_escalation(
     item: ActionItem,
     outcome: "ActionOutcome",
@@ -563,6 +583,8 @@ def _select_next(
     disabled: Optional[set] = None,
     on_advertise_error: Optional[Callable[[object, Exception], None]] = None,
     suppressed_kinds: "frozenset | None" = None,
+    clock: Optional[Callable[[], float]] = None,
+    phases: Optional[list] = None,
 ):
     """Return `("execute", provider, item)`, `("escalate", item, reason)`,
     or `("drained", None, None)`.
@@ -594,12 +616,18 @@ def _select_next(
     loop pass, so a permanently-broken provider would otherwise report on
     every one, and a run whose log is mostly one repeated traceback is no
     more readable than the crash it replaced.
+
+    With *clock* and *phases* given, each provider's `advertise()` appends
+    `("<Provider>.advertise", seconds)` to *phases*, so a slow pass can say
+    which provider it waited on (#3968).
     """
     disabled = disabled if disabled is not None else set()
+    timed = clock is not None and phases is not None
     candidates = []
     for provider in providers:
         if id(provider) in disabled:
             continue
+        started = clock() if timed else 0.0
         try:
             advertised = tuple(provider.advertise(snapshot))
         except Exception as exc:  # noqa: BLE001 - one provider must not end the run
@@ -607,6 +635,11 @@ def _select_next(
             if on_advertise_error is not None:
                 on_advertise_error(provider, exc)
             continue
+        finally:
+            if timed:
+                phases.append(
+                    (f"{type(provider).__name__}.advertise", clock() - started)
+                )
         for item in advertised:
             if item.item_id in handled_ids:
                 continue
@@ -1058,12 +1091,18 @@ def _run_agent(
         else:
             report(f"session profile: {_profile.mode} ({_profile.source})")
 
+        # #3968: the wait before the first item starts here, after the last
+        # line the operator saw; `gap_phases` says what it was spent on.
+        gap_started = clock()
+        gap_phases: list = []
+
         # #3643: `automerge: off` stops only the lane's own merge. Say so when
         # the default branch would still accept a direct push. Read-only; never
         # refuses the run.
         merge_posture_note = ""
         if not snapshot.bug_automerge:
             _posture = read_merge_posture(runner, repo)
+            gap_phases.append(("merge posture read", clock() - gap_started))
             if _posture.state == NOT_ENFORCED:
                 merge_posture_note = (
                     "merge posture: not enforced — the default branch accepts "
@@ -1122,7 +1161,12 @@ def _run_agent(
                 stop_reason = STOP_CAP
                 break
 
+            if gap_started is None:
+                gap_started = clock()
+                gap_phases = []
+
             if snapshot_stale:
+                refresh_started = clock()
                 snapshot = _refresh_snapshot(
                     snapshot,
                     runner=runner,
@@ -1131,6 +1175,7 @@ def _run_agent(
                     features_root=features_root,
                     report=report,
                 )
+                gap_phases.append(("snapshot refresh", clock() - refresh_started))
                 snapshot_stale = False
 
             # A failed PR listing leaves `snapshot.prs` empty with
@@ -1177,14 +1222,22 @@ def _run_agent(
                 disabled=disabled_providers,
                 on_advertise_error=_provider_failed_to_advertise,
                 suppressed_kinds=suppressed_kinds,
+                clock=clock,
+                phases=gap_phases,
             )
+            slow_gap = _slow_gap_detail(clock() - gap_started, gap_phases)
+            gap_started = None
 
             if action == "drained":
+                if slow_gap:
+                    report(f"before stopping: {slow_gap}")
                 stop_reason = STOP_DRAINED
                 break
 
             if action == "escalate":
                 item, reason = a, b
+                if slow_gap:
+                    report(f"before parking {item.item_id}: {slow_gap}")
                 handled_ids.add(item.item_id)
                 escalations.append(Escalation(item_id=item.item_id, reason=reason))
                 report(f"{item.item_id} parked — {reason}")
@@ -1201,6 +1254,8 @@ def _run_agent(
                 budget.record_item_started()
                 label = f"item {budget.items_started}"
             handled_ids.add(item.item_id)
+            if slow_gap:
+                report(f"before {label}: {slow_gap}")
 
             report(
                 f"{label}: {item.item_id} [{item.kind}] "
