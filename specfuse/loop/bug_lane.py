@@ -40,6 +40,11 @@ REASON_CI_NOT_GREEN = "ci_not_green"
 #: later and were merged by hand. The label tells a human to retry, not to
 #: go read a failing log that does not exist.
 REASON_CI_PENDING = "ci_pending"
+#: The PR has no checks because it conflicts with its base, and GitHub never
+#: runs `pull_request` workflows on a conflicted PR (#3965). Distinct from
+#: `REASON_CI_PENDING`: waiting or re-running the lane changes nothing; the
+#: branch has to be rebased first.
+REASON_PR_CONFLICTING = "pr_conflicting"
 REASON_DIFF_TOO_LARGE = "diff_too_large"
 REASON_JUDGE_PATH_TOUCHED = "judge_path_touched"
 REASON_UNTRACEABLE = "untraceable_provenance"
@@ -75,6 +80,7 @@ DECLINE_LABELS = {
     REASON_DAILY_CAP_REACHED: "bug-lane:daily-cap-reached",
     REASON_UNREADABLE_INPUT: "bug-lane:unreadable-input",
     REASON_CI_PENDING: "bug-lane:ci-pending",
+    REASON_PR_CONFLICTING: "bug-lane:pr-conflicting",
     REASON_TEST_NOT_RED_ON_BASE: "bug-lane:test-not-red-on-base",
     REASON_RED_ON_BASE_UNVERIFIED: "bug-lane:red-on-base-unverified",
 }
@@ -220,6 +226,11 @@ def evaluate_merge_guardrails(
     # unreadable read) still falls through to REASON_CI_NOT_GREEN below.
     if ci_conclusion == "pending":
         return _decline(REASON_CI_PENDING)
+
+    # #3965: no checks because the PR conflicts with its base -- CI cannot
+    # start until the branch is rebased, so neither "wait" nor "red".
+    if ci_conclusion == "conflicting":
+        return _decline(REASON_PR_CONFLICTING)
 
     if ci_conclusion != "success":
         return _decline(REASON_CI_NOT_GREEN)
