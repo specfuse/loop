@@ -90,6 +90,15 @@ proportionality" states the same off-plan signal at the gate-dispatch level
 (whether a close runs at all); this section is the narrower case of a close
 that does run still skipping prose the gate didn't earn.
 
+**Partial attempts (FEAT-LOOP-2026-0271).** A `close` or `close-intermediate`
+prompt carries a `## Recorded cost` section: each substantive unit's attempts,
+recorded cost and plan, and every attempt marked `usage_partial`. Read it before
+writing `## Cost analysis`. State there how many attempts are partial and name
+each one by unit, attempt number and reason. Do not reconcile against an unread
+figure or present it as the spend: under `no_envelope` or `no_total_cost` the
+spend is unknown; under `tokens_not_running_total` the token counts are low and
+the cost stands.
+
 ## 1b. Close profiles: `full` and `light` (FEAT-LOOP-2026-0272)
 
 A close runs under one of two profiles. `full` is the ceremony §1–§5 describe.
