@@ -234,6 +234,15 @@ LABEL_REGISTRY: tuple[LabelSpec, ...] = (
         consumer="loop/bug_lane_run.py",
     ),
     LabelSpec(
+        name=bug_lane.DECLINE_LABELS[bug_lane.REASON_PR_CONFLICTING],
+        colour="fbca04",
+        description=(
+            "Bug-lane auto-merge declined: the PR conflicts with its base, so "
+            "CI cannot run; rebase, push, re-run"
+        ),
+        consumer="loop/bug_lane_run.py",
+    ),
+    LabelSpec(
         name=bug_lane.DECLINE_LABELS[bug_lane.REASON_TEST_NOT_RED_ON_BASE],
         colour="fbca04",
         description=(
