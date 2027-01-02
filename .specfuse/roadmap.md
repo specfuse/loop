@@ -149,7 +149,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0268 | Trace human-only loop fields to the orchestrator's recorded answer | done | `.specfuse/features/FEAT-LOOP-2026-0268-answer-refs/` | [→ archive](roadmap-archive.md#feat-loop-2026-0268) |
 | FEAT-LOOP-2026-0269 | Monitoring: a check marked security-sensitive files a minimal issue and is never fixed or merged automatically | done | `.specfuse/features/FEAT-LOOP-2026-0269-security-sensitive-checks/` | [→ archive](roadmap-archive.md#feat-loop-2026-0269) |
 | FEAT-LOOP-2026-0270 | Monitoring: vulnerability check type (the deployed version against advisories published after it shipped) | done | `.specfuse/features/FEAT-LOOP-2026-0270-vulnerability-check/` | [→ archive](roadmap-archive.md#feat-loop-2026-0270) |
-| FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | planned | — | [→ detail](#feat-loop-2026-0271) |
+| FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0271) |
 | FEAT-LOOP-2026-0272 | Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan | done | `.specfuse/features/FEAT-LOOP-2026-0272-close-profiles/` | [→ archive](roadmap-archive.md#feat-loop-2026-0272) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
@@ -932,17 +932,6 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Goal.** Add a `consumer_visible: none` PLAN field that lets a feature with no consumer-visible change auto-close its terminal gate again; make close-k fail when the consumer-visible section is absent rather than pass; and add a release-time backstop that refuses to stamp a release when a FEAT merged since the previous tag has no trace in the new section, unless it declared `consumer_visible: none`.
 
 **Benefits.** No feature ships without a changelog trace, whatever path it closed through; features with nothing to announce keep a cheap auto-close; a wrong `n/a` or a manual close is caught before release, not by a downstream consumer.
-
-**Status: planned.**
-
-<a id="feat-loop-2026-0271"></a>
-## FEAT-LOOP-2026-0271 — A unit's recorded cost covers every attempt, and an under-recorded session says so
-
-**Why.** A close that reconciles cost from `task_completed` under-reports every retried unit: `task_completed.cost_usd` carries the last attempt only. Observed on a consumer: a unit that passed on its second attempt recorded 1.03 while its two `attempt_outcome` events summed to 1.76. Separately, a session's `attempt_outcome` can record implausibly little (318 output tokens for a session that wrote a full unit), and nothing marks it as partial. Part of the gap is a driver process that died after an attempt, so the dead process's dispatch cost was never folded in. Tracks #3885.
-
-**Goal.** `task_completed` carries the unit's total across every attempt, including attempts from a driver process that did not survive, alongside the last attempt's figure. An `attempt_outcome` whose usage could not be read in full says so in an additive field, and the close's cost reconciliation counts and names such attempts instead of trusting their figure. Settle in drafting how the cost of a dispatch in a dead process is recovered, and the name of the partial marker. Additive to the event schema only: a consumer on the previous scaffold still lints.
-
-**Benefits.** Cost analysis in a close matches what was spent, so the dollar cap and the estimates it is tuned against stop drifting low on every feature that retries.
 
 **Status: planned.**
 
