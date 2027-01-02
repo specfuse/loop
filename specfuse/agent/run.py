@@ -912,13 +912,14 @@ def _run_agent(
     pass a list's `append`.
 
     *isolate_items* gives every item its own `git worktree` on its own
-    `agent/<item_id>` branch, all cut from the commit HEAD names when the run
-    starts (FEAT-2026-0108/T02). It is off by default because it is a
-    statement about the process's own checkout: a caller that injects
-    providers into a tree it does not own — every test here does — must not
-    have branches created under it as a side effect of calling this function.
-    `main()`, which *is* the operator's process boundary, turns it on. With it
-    on, a dirty starting tree refuses to dispatch at all: see
+    `agent/<item_id>` branch (FEAT-2026-0108/T02), cut from origin's tip of
+    the checked-out branch when the checkout lags it, re-checked before each
+    item (#3964); the checkout itself is never moved. It is off by default
+    because it is a statement about the process's own checkout: a caller that
+    injects providers into a tree it does not own — every test here does —
+    must not have branches created under it as a side effect of calling this
+    function. `main()`, which *is* the operator's process boundary, turns it
+    on. With it on, a dirty starting tree refuses to dispatch at all: see
     `_refuse_dirty_tree`."""
     report = reporter if reporter is not None else _default_reporter
     lock_path = Path(specfuse_dir) / DEFAULT_AGENT_LOCK_NAME
@@ -944,14 +945,20 @@ def _run_agent(
             # #3789: the agent lock is held, so any unlocked item folder is a
             # killed run's; sweep it before this run adds its own.
             worktree.sweep_item_worktrees(report=report)
-            base_commit = worktree.head_commit()
+            # #3964: origin's tip when the checkout lags it, not local HEAD.
+            base_commit, base_note = worktree.fresh_base()
+            if base_note:
+                report(base_note)
             if base_commit is None:
                 return _refuse_dirty_tree(
                     "HEAD could not be resolved, so there is no commit to "
                     "branch this run's items from",
                     report,
                 )
-            report(f"per-item worktrees on — every item branches from {base_commit[:12]}")
+            report(
+                f"per-item worktrees on — items branch from {base_commit[:12]}, "
+                "re-checked against origin before each item"
+            )
 
         snapshot = gather_snapshot(
             runner,
@@ -1202,6 +1209,18 @@ def _run_agent(
             )
 
             item_started = clock()
+
+            if base_commit is not None:
+                # #3964: a PR merged since the last item (often this lane's
+                # own) must be in the next item's base, or its PR is born
+                # conflicting on shared files such as CHANGELOG.md.
+                fresher, _ = worktree.fresh_base(since=base_commit)
+                if fresher and fresher != base_commit:
+                    report(
+                        f"{item.item_id}: origin moved since the last item — "
+                        f"branching from {fresher[:12]}"
+                    )
+                    base_commit = fresher
 
             outcome, failure, tree = _execute_item(
                 provider,
