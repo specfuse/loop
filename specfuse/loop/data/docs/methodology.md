@@ -132,7 +132,8 @@ it mostly does not need. Author-set unless marked driver-owned.
   **Judge rule:** the terminal judge takes a passing driver run of the oracle on
   the exact tree, in an environment the judge cannot enter, as evidence and
   lists those criteria on its `settled_by_driver_record:` line, recorded in the
-  `judged` event; every other criterion is re-run by the judge.
+  `judged` event; every other criterion is re-run by the judge, except one
+  resting on a long driver suite (§ "The judge writes the verdict", #3851).
 - `produces` — OPTIONAL. Path(s) or glob(s) this unit must yield; the driver's
   presence gate refuses `complete` when one is missing or empty.
 - `runs_tests` — OPTIONAL. Test file path(s) (string or list; no globs or runner
@@ -388,6 +389,19 @@ opinion of its own work — any `Verdict` or `Retrospective` section is stripped
 out of every evidence string before the prompt is rendered, including when it
 arrives inside a diff hunk. A judge that reads "verdict: met — every criterion
 holds" before deciding is the same session grading itself with extra steps.
+
+It also reads **the driver's verification runs**: the gate file's `broad_run:`
+and `close_suite:` records, each said to cover this tree or not. They are
+evidence the judge may reproduce, with one exception (#3851): a record that
+covers this exact tree and gate set, is green, and whose recorded
+`duration_seconds` is above half the judge's time budget is taken as the
+evidence instead of re-run, since re-running it would spend the session the
+judge needs for everything else. Its line says how long the run took, a
+numbered rule in the prompt names the suite, and the judge lists the criteria
+it settles that way on the same `settled_by_driver_record:` line the
+driver-oracle rule uses. A red record, one at another tree, or one with no
+recorded duration is never taken; neither are the durations the close wrote in
+its own `## Measurements`.
 
 **It can lower a verdict and never raise one.** On `not_met` over a close's
 `met`, the driver rewrites the close WU's `verdict:`, appends the judge's
