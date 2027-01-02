@@ -277,13 +277,64 @@ def _required_checks_verdict(rows: list, required) -> str:
     return ""
 
 
+#: `gh pr view` mergeability values that mean the PR conflicts with its base
+#: (#3965). `mergeable` is `UNKNOWN` for a few seconds after a push while
+#: GitHub computes it; that is not a conflict and keeps the caller polling.
+_CONFLICT_MERGEABLE = "CONFLICTING"
+_CONFLICT_MERGE_STATE = "DIRTY"
+
+#: The conclusion `pr_ci_conclusion` returns for a conflicted PR with no checks;
+#: `evaluate_merge_guardrails` declines it as `REASON_PR_CONFLICTING`.
+_CI_CONFLICTING = "conflicting"
+
+
+def _pr_conflicts_with_base(runner: Callable, repo: str, pr_number: int) -> bool:
+    """True only when GitHub says *pr_number* conflicts with its base.
+
+    Asked only when the checks read is empty: GitHub never runs
+    `pull_request` workflows on a conflicted PR, so such a PR has no checks
+    and never will until it is rebased (#3965). Anything unreadable, or an
+    `UNKNOWN` not yet computed, is False -- the caller keeps polling exactly
+    as it did before this read existed.
+    """
+    try:
+        result = runner(
+            ["gh", "pr", "view", str(pr_number), "--repo", repo,
+             "--json", "mergeable,mergeStateStatus"],
+            check=False,
+        )
+        state = json.loads(getattr(result, "stdout", None) or "")
+    except Exception:  # noqa: BLE001 - an unreadable state is "not known"
+        return False
+    if not isinstance(state, dict):
+        return False
+    return (
+        state.get("mergeable") == _CONFLICT_MERGEABLE
+        or state.get("mergeStateStatus") == _CONFLICT_MERGE_STATE
+    )
+
+
+def _no_checks_conclusion(runner: Callable, repo: str, pr_number: int) -> str:
+    """An empty checks read: pending, unless the PR conflicts with its base.
+
+    A conflicted PR used to read as pending here and wait out the whole
+    `ci_wait_minutes` for CI that cannot start, then escalate `ci_pending`
+    with advice to re-run the lane (#3965).
+    """
+    if _pr_conflicts_with_base(runner, repo, pr_number):
+        return _CI_CONFLICTING
+    return _CI_PENDING
+
+
 def _read_ci_conclusion_once(
     runner: Callable, repo: str, pr_number: int, required=()
 ) -> str:
     """One `gh pr checks` read, mapped through `bucket`.
 
     `_CI_PENDING` when any check is queued or running, or when no check is
-    registered yet; `_CI_UNKNOWN` when the output cannot be parsed at all.
+    registered yet; `_CI_CONFLICTING` when no check is registered because the
+    PR conflicts with its base (#3965); `_CI_UNKNOWN` when the output cannot
+    be parsed at all.
     """
     try:
         result = runner(
@@ -306,7 +357,7 @@ def _read_ci_conclusion_once(
         # and exits 1. That is the "no check registered yet" state below, not
         # an unreadable read, and must not decline as `ci_not_green`.
         if _NO_CHECKS_REPORTED in (getattr(result, "stderr", None) or ""):
-            return _CI_PENDING
+            return _no_checks_conclusion(runner, repo, pr_number)
         return _CI_UNKNOWN
 
     try:
@@ -319,7 +370,7 @@ def _read_ci_conclusion_once(
     if not rows:
         # No check registered yet -- the first state of a brand-new PR, which
         # is pending rather than unreadable. Bounded by the caller's deadline.
-        return _CI_PENDING
+        return _no_checks_conclusion(runner, repo, pr_number)
 
     buckets = set()
     for row in rows:
@@ -378,6 +429,10 @@ def pr_ci_conclusion(
     still queued and went green minutes later -- `evaluate_merge_guardrails`
     now declines that case as `REASON_CI_PENDING`, a distinct reason with its
     own label, so the escalation reads "retry" rather than "red".
+
+    A PR with no checks because it conflicts with its base returns
+    `"conflicting"` at once rather than waiting (#3965): CI cannot start on
+    it, so the wait could only ever end in a misleading `ci_pending`.
     """
     started = clock()
     while True:

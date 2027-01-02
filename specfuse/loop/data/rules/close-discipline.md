@@ -304,7 +304,11 @@ what the driver ran at this tree. A `broad` criterion whose oracle is that
 current key (the reuse key: `.specfuse/` and the changelog path are ignored)
 and its result is green — instead of re-running the suite in-session. A record
 at any other key, or a red one, is not citable: the run halts (a red suite
-escalates as `close_suite_gate_failure`) before the close is dispatched.
+escalates as `close_suite_gate_failure`) before the close is dispatched. On a
+terminal gate the judge takes such a green record at the current key instead
+of re-running the suite only when the run took longer than half its time
+budget (#3851); any other suite it may reproduce, so the measurements still
+name the command behind each criterion.
 
 ## Split with project-local rules
 

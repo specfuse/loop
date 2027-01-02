@@ -98,6 +98,9 @@ _CANCELLATION_TYPES = ("TaskCanceledException", "OperationCanceledException")
 
 _SAMPLE_OPERATION_IDS = 3
 
+# Application Insights SeverityLevel for Error; Critical is 4 (#3976).
+_ERROR_SEVERITY = 3
+
 
 def _top_frame_stages() -> str:
     """KQL stages that add ``frameMethod`` and ``frameAssembly`` to an
@@ -128,7 +131,12 @@ def _error_logs_query(
     request is a left join on ``OperationId`` (one row per operation), and the
     top in-app frame is read from ``Details[0].parsedStack`` by dropping
     framework frames with ``replace_regex`` and extracting the first frame
-    left — string work per row, no ``mv-expand`` over every exception."""
+    left — string work per row, no ``mv-expand`` over every exception.
+
+    Only Error (3) and Critical (4) rows are read (#3976): OpenTelemetry and
+    ``ILogger`` put any log call carrying an exception in ``AppExceptions``
+    whatever its level, so an expected 4xx logged at Warning was a finding.
+    A row with no level set is kept; no level is not evidence of Warning."""
     cancelled = " or ".join(f"ExceptionType endswith '{t}'" for t in _CANCELLATION_TYPES)
     request_floor = (
         f"| where TimeGenerated >= {_kql_datetime(since - timedelta(hours=1))} "
@@ -139,6 +147,7 @@ def _error_logs_query(
         "AppExceptions "
         f"| where AppRoleName == '{component}' "
         f"{_harvest_window(since, until)}"
+        f"| where isnull(SeverityLevel) or SeverityLevel >= {_ERROR_SEVERITY} "
         f"{_top_frame_stages()}"
         "| join kind=leftouter ("
         "AppRequests "
