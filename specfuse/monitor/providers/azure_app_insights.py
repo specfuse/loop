@@ -259,6 +259,67 @@ def _exception_class(row: Mapping[str, object]) -> str:
     return exception_type
 
 
+def _collapse_operation_rows(
+    rows: Sequence[Mapping[str, object]],
+) -> tuple[list, dict]:
+    """Drop the rows that repeat another row of the same failure (#3980).
+
+    One failing operation can log several ``AppExceptions`` rows: a Functions
+    host wraps the handler's exception and embeds its message, and a layered
+    client logs one failure once per exception type with the same message.
+    Within one non-empty operation id, a row is dropped when another row's
+    non-empty normalized message is strictly contained in its own (the
+    contained, inner message survives), or equals it and that row is earlier
+    (by timestamp, then row order; a row does not say which exception wrapped
+    which). Rows with different messages, with no operation id, or in
+    different operations are all kept, so a distinct failure is never hidden,
+    and a kept row's signature is unchanged.
+
+    Returns the kept rows in their original order, and for each kept row's
+    index in that list the exception types of the rows it absorbed."""
+    groups: dict = {}
+    for index, row in enumerate(rows):
+        operation_id = _clean_id(row.get("operation_Id"))
+        message = normalize_message(str(row.get("outerMessage") or ""))
+        if operation_id and message:
+            groups.setdefault(operation_id, []).append(index)
+
+    def order(index: int) -> tuple:
+        timestamp = rows[index].get("timestamp")
+        return (timestamp is None, str(timestamp or ""), index)
+
+    absorbed_by: dict = {}
+    for members in groups.values():
+        messages = {i: normalize_message(str(rows[i].get("outerMessage") or "")) for i in members}
+        for index in members:
+            inner = [
+                other for other in members
+                if other != index
+                and messages[other] in messages[index]
+                and (messages[other] != messages[index] or order(other) < order(index))
+            ]
+            if inner:
+                absorbed_by[index] = min(inner, key=lambda i: (len(messages[i]), order(i)))
+
+    def survivor(index: int) -> int:
+        while index in absorbed_by:
+            index = absorbed_by[index]
+        return index
+
+    merged: dict = {}
+    for index in sorted(absorbed_by):
+        kept_index = survivor(index)
+        types = merged.setdefault(kept_index, [])
+        exception_type = _exception_class(rows[index])
+        if exception_type != _exception_class(rows[kept_index]) and exception_type not in types:
+            types.append(exception_type)
+    kept = [i for i in range(len(rows)) if i not in absorbed_by]
+    return (
+        [rows[i] for i in kept],
+        {position: merged[i] for position, i in enumerate(kept) if i in merged},
+    )
+
+
 class ErrorLogsAdapter:
     """``TelemetryAdapter`` for the ``error-logs`` check type."""
 
@@ -279,15 +340,15 @@ class ErrorLogsAdapter:
 
     def fetch_failures(self) -> Iterator[FailureArtifact]:
         query = _error_logs_query(self._component, self._since, self._until)
-        rows = list(self._transport.run_query(query))
+        rows, merged = _collapse_operation_rows(list(self._transport.run_query(query)))
         samples: dict = {}
         for row in rows:
             ids = samples.setdefault(self._signature(row), [])
             operation_id = _clean_id(row.get("operation_Id"))
             if operation_id and operation_id not in ids and len(ids) < _SAMPLE_OPERATION_IDS:
                 ids.append(operation_id)
-        for row in rows:
-            yield self._build_artifact(row, samples[self._signature(row)])
+        for index, row in enumerate(rows):
+            yield self._build_artifact(row, samples[self._signature(row)], merged.get(index, ()))
 
     @staticmethod
     def _signature(row: Mapping[str, object]) -> str:
@@ -295,11 +356,17 @@ class ErrorLogsAdapter:
         return f"{exception_type}:{normalize_message(str(row.get('outerMessage') or ''))}"
 
     def _build_artifact(
-        self, row: Mapping[str, object], sample_ids: Sequence[str] = ()
+        self,
+        row: Mapping[str, object],
+        sample_ids: Sequence[str] = (),
+        merged_types: Sequence[str] = (),
     ) -> FailureArtifact:
         exception_type = _exception_class(row)
         raw_message = str(row.get("outerMessage") or "")
         failure_signature = f"{exception_type}:{normalize_message(raw_message)}"
+        context = self._context(row, exception_type, sample_ids)
+        if merged_types:
+            context = dict(context or {}, **{"Also logged as": ", ".join(merged_types)})
         artifact = FailureArtifact(
             component=self._component,
             check_type="error-logs",
@@ -307,7 +374,7 @@ class ErrorLogsAdapter:
             failure_signature=failure_signature,
             observed_text=raw_message,
             target_coordinates=None,
-            context=self._context(row, exception_type, sample_ids),
+            context=context,
             observed_at=str(row["timestamp"]) if row.get("timestamp") else None,
             instance=str(row["instance"]) if row.get("instance") else None,
         )
