@@ -507,7 +507,7 @@ runner-recognised per-test id was found); for `failure_class: tests`,
 sets as the same failure iff they are equal as sets, ahead of the
 `(failure_class, failure_signature)` comparison (FEAT-2026-0116).
 
-`outcome` taxonomy, as `loop.py` actually emits it — fourteen values,
+`outcome` taxonomy, as `loop.py` actually emits it — seventeen values,
 bound to the emitter by `tests/test_attempt_outcome_contract.py`:
 
 | outcome | meaning |
@@ -526,6 +526,7 @@ bound to the emitter by `tests/test_attempt_outcome_contract.py`:
 | `smoke_import_failed` | a declared smoke-import line failed post-squash |
 | `parallel_apply_conflict` | a parallel session's diff did not apply to the moved `HEAD`; its cost is recorded, no attempt is consumed, and the same attempt is dispatched serially, so that attempt emits a second, ordinary outcome (FEAT-LOOP-2026-0105) |
 | `could_not_run` | a verification gate failed and its output matched an environment marker (`failure_class` `sandbox`); the attempt is given back, not charged, the unit becomes `blocked_human`, and the run halts with `human_escalation` reason `could_not_run`; the event carries `gate`, `command`, `marker` and `output` (FEAT-LOOP-2026-0267) |
+| `unplanned_contract_change` | a `light` terminal close's retrospective names an unplanned, unacknowledged consumer-visible contract change; the close's squash is discarded, the attempt is given back, not charged, the unit becomes `blocked_human`, and the run halts with `human_escalation` reason `unplanned_contract_change`; the event carries the session's usage and `changes` (FEAT-LOOP-2026-0272, #3990) |
 | `undeclared_driver_edit` | in an unpinned run, a parallel session edited a driver module (`specfuse/loop/`) its unit does not declare in `produces:`; its squash is rolled back and its work kept at `refs/specfuse/attempts/<WU-ID>/1`, no attempt is consumed, the rest of the batch is judged, and the run halts before the next dispatch; later runs keep the unit out of any batch, so its retry is serial (#3673) |
 | `learnings_not_staged` | a closing WU under `autonomy_default: auto` touched `.specfuse/LEARNINGS.md` directly instead of staging to `LEARNINGS-pending.md` (FEAT-2026-0053/T09) |
 
@@ -592,6 +593,7 @@ consumer that queries only those concludes the record is empty when it is not.
 | `zero_token_skip` | nothing, correctly — no attempt ran |
 | `parallel_apply_conflict` | nothing beyond the outcome name and the session's usage |
 | `could_not_run` | `gate`, `command`, `marker`, `output` |
+| `unplanned_contract_change` | `changes` (the unplanned changes, as the sibling `human_escalation` names them) |
 | `undeclared_driver_edit` | `driver_paths` (the undeclared driver paths), `saved_ref`, `summary` |
 
 **Read every field in that table before concluding a record is undiagnosable.**
@@ -752,9 +754,6 @@ Known limits:
 - Dead attempts followed by a block that writes no cost (a pre-dispatch
   refusal) and then a re-arm fall behind the `re_arm_dispatched` floor and are
   not recovered.
-- The unplanned-contract-change halt (close units) writes the attempt's cost
-  to frontmatter and emits no `attempt_outcome` for it, so sums over
-  `events.jsonl` miss it.
 
 ## 4. The five-section work-unit contract
 
