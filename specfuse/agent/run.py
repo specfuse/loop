@@ -317,6 +317,10 @@ class RunSummary:
     #: `items_attempted` because triage does not use the item cap, and so a
     #: triage-only run does not read as an idle one.
     items_triaged: int = 0
+    #: Triage items among `items_triaged` that completed (#3967). Kept out of
+    #: `items_completed` so that count covers exactly the items
+    #: `items_attempted` counts and can never exceed it.
+    triage_completed: int = 0
     #: `(label, count)` for every call the session profile denied, most
     #: frequent first (FEAT-LOOP-2026-0259/T04).
     denied_calls: tuple = ()
@@ -1081,6 +1085,7 @@ def _run_agent(
         wip_refs = []
         handled_ids = set()
         items_triaged = 0
+        triage_completed = 0
         snapshot_stale = False
         disabled_providers: set = set()
         #: Whether the open-PR ceiling is currently engaged. Held across passes
@@ -1263,7 +1268,12 @@ def _run_agent(
             if outcome.status == STATUS_COMPLETED:
                 last_failure_signature = None
                 consecutive_identical_failures = 0
-                items_completed += 1
+                # #3967: triage is counted in `items_triaged`, not
+                # `items_attempted`, so its completions are counted apart too.
+                if item.kind == KIND_TRIAGE:
+                    triage_completed += 1
+                else:
+                    items_completed += 1
                 report(
                     f"{item.item_id} completed in {_took(clock, item_started)} — "
                     f"{outcome.detail or 'no detail'}"
@@ -1383,6 +1393,7 @@ def _run_agent(
         return RunSummary(
             items_attempted=budget.items_started,
             items_triaged=items_triaged,
+            triage_completed=triage_completed,
             items_completed=items_completed,
             items_escalated=len(escalations),
             stop_reason=stop_reason,
@@ -1410,7 +1421,8 @@ def _format_summary(summary: RunSummary) -> str:
     lines = [
         "specfuse-agent run summary:",
         f"  items attempted:  {summary.items_attempted}",
-        f"  items triaged:    {summary.items_triaged}",
+        f"  items triaged:    {summary.items_triaged} "
+        f"({summary.triage_completed} completed)",
         f"  items completed:  {summary.items_completed}",
         f"  items escalated:  {summary.items_escalated}",
         f"  stop reason:      {summary.stop_reason}",

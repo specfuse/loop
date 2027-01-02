@@ -46,13 +46,17 @@ class TestLabelRegistry(unittest.TestCase):
         # The twenty-ninth is FEAT-LOOP-2026-0269's `security` label: a finding
         # from a `sensitivity: security` check, read by the bug lane's refusal.
         #
+        # The thirty-first is #3965's `bug-lane:pr-conflicting`: a PR with no
+        # checks because it conflicts with its base, declined at once instead
+        # of waiting out the CI wait as `ci_pending`.
+        #
         # A bare count is a weak invariant — it fails on every legitimate addition
         # and catches nothing a coverage assertion does not. The real guard is
         # tests/test_label_registry_covers_consumers.py, which discovers every
         # label constant in the package and asserts each is declared here.
         # The method name carried a literal number until #3377 and had already
         # drifted from the assertion twice; it no longer names one.
-        self.assertEqual(len(LABEL_REGISTRY), 30)
+        self.assertEqual(len(LABEL_REGISTRY), 31)
 
     def test_entries_expose_nonempty_string_fields(self):
         for entry in LABEL_REGISTRY:

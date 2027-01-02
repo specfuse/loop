@@ -39,7 +39,7 @@ from specfuse.loop.agent_policy import (
     resolve_skip_labels,
     resolve_severity_aliases,
 )
-from specfuse.loop.bug_lane import REASON_CI_PENDING
+from specfuse.loop.bug_lane import REASON_CI_PENDING, REASON_PR_CONFLICTING
 from specfuse.loop.bug_lane_run import (
     OUTCOME_AUTOMERGE_OFF,
     OUTCOME_COULD_NOT_PROCEED,
@@ -754,6 +754,60 @@ def _ci_pending_payload(
     )
 
 
+def _pr_conflicting_payload(
+    issue_number: int, pr_number: Optional[int]
+) -> EscalationPayload:
+    """`pr_conflicting`: the PR conflicts with its base, so CI never ran (#3965).
+
+    GitHub does not run `pull_request` workflows on a conflicted PR. The
+    `ci_pending` text this case used to get -- "re-run the lane" -- changes
+    nothing until the branch is rebased.
+    """
+    ref = _pr_ref(pr_number)
+    return EscalationPayload(
+        target_issue=issue_number,
+        done_so_far=(
+            f"The bug lane fixed this issue and opened {ref}, but {ref} "
+            f"conflicts with its base branch, so no CI ran on it."
+        ),
+        issue_summary=(
+            f"{ref} fixes this issue but conflicts with its base branch. "
+            f"GitHub does not run pull-request CI on a conflicted PR, so no "
+            f"check ran and none will until the branch is rebased."
+        ),
+        decision_needed=(
+            f"Whether to rebase {ref} onto the base branch, push, and re-run "
+            f"the lane."
+        ),
+        why_not_auto=(
+            f"{ref} conflicts with its base branch, so CI cannot run and the "
+            f"lane merges only on green CI. Re-running the lane without a "
+            f"rebase changes nothing."
+        ),
+        options=[
+            (
+                f"Rebase {ref} onto the base branch, push, then re-run the lane",
+                "CI runs on the rebased branch and the lane can merge unattended",
+                "costs a human's time to resolve the conflict",
+            ),
+            (
+                f"Rebase {ref}, push, and merge by hand once CI is green",
+                "skips another lane run",
+                "costs a human's time and a by-hand review",
+            ),
+            (
+                "Close the PR and fix by hand",
+                "right call if the conflict means the fix is now wrong",
+                "discards work that may be correct",
+            ),
+        ],
+        recommendation=(
+            f"Rebase {ref} onto the base branch, push, then re-run the lane."
+        ),
+        category="blocked-wu",
+    )
+
+
 def _timed_out_payload(issue_number: int, elapsed_seconds: float) -> EscalationPayload:
     """The headless `/fix-bug` session ran past the item timeout.
 
@@ -1039,6 +1093,10 @@ class BugsProvider:
             # what happened -- CI simply had not concluded yet.
             wait_minutes = bug_lane_ci_wait_seconds(self._policy_path) // 60
             escalation = _ci_pending_payload(issue_number, result.pr_number, wait_minutes)
+        elif result.reason == REASON_PR_CONFLICTING:
+            # #3965: rebase first -- CI cannot run on a conflicted PR, so the
+            # `ci_pending` "re-run the lane" advice would change nothing.
+            escalation = _pr_conflicting_payload(issue_number, result.pr_number)
         else:
             assert result.outcome == OUTCOME_DECLINED
             escalation = _declined_payload(
