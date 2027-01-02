@@ -134,6 +134,7 @@ from .judge import (
     JUDGE_MAX_EVIDENCE_CHARS,
     decide_driver_oracle,
     DriverOracleRecord,
+    LongSuiteRecord,
     build_judge_bundle,
     parse_judge_result,
     render_judge_prompt,
@@ -7312,6 +7313,16 @@ def _verification_record_lines(
     """One line for the broad run and one for the close suite of gate
     *gate_number*, read from the gate file's records against the tree and
     gate set that would run now (FEAT-LOOP-2026-0266/T04)."""
+    return [line for line, _name, _record in
+            _verification_record_entries(feature_dir, gate_number, cfg)]
+
+
+def _verification_record_entries(
+    feature_dir: Path, gate_number: int, cfg: "dict | None",
+) -> "list[tuple[str, str, dict | None]]":
+    """`_verification_record_lines`' rows as `(line, name, record)`: *name*
+    is the suite as its line names it, and *record* is the gate file's
+    record only when it covers this tree and gate set, else None (#3851)."""
     gate_file = Path(feature_dir) / f"GATE-{gate_number:02d}.md"
     events_path = Path(feature_dir) / "events.jsonl"
     code = (cfg or {}).get("code") or []
@@ -7326,30 +7337,32 @@ def _verification_record_lines(
     for label, tier, reader, result_type, reuse_type in rows:
         names = [str(g.get("name")) for g in resolve_gate_tiers(code, tier)]
         if tier == "close" and not names:
-            lines.append(f"- {label}: none declared.")
+            lines.append((f"- {label}: none declared.", label, None))
             continue
         gates = ", ".join(f"`{n}`" for n in names) or "no gates"
+        name = f"{label} ({gates})"
         # A gate file that does not exist (a judge or prompt built outside a
         # gate, as the judge's own tests do) has no record, not an error.
         record = reader(gate_file) if gate_file.is_file() else None
         if record is None:
-            lines.append(f"- {label} ({gates}): no record at this gate.")
+            lines.append(
+                (f"- {name}: no record at this gate.", name, None))
             continue
         gate_set = _reuse_gate_set_digest(cfg, tier)
         if (tree is None or record["tree"] != tree
                 or record.get("gate_set") != gate_set):
-            lines.append(
-                f"- {label} ({gates}): does not cover this tree "
+            lines.append((
+                f"- {name}: does not cover this tree "
                 f"(recorded ran_at {record.get('ran_at')}, "
-                f"ok: {str(record['ok']).lower()}).")
+                f"ok: {str(record['ok']).lower()}).", name, None))
             continue
         event = _latest_gate_run_event(
             events_path, result_type, reuse_type, gate_number, tree, gate_set)
         how = {result_type: "fresh", reuse_type: "reused"}.get(
             event, "recorded")
-        lines.append(
-            f"- {label} ({gates}): {how}, ran_at {record.get('ran_at')}, "
-            f"ok: {str(record['ok']).lower()}.")
+        lines.append((
+            f"- {name}: {how}, ran_at {record.get('ran_at')}, "
+            f"ok: {str(record['ok']).lower()}.", name, record))
     return lines
 
 
@@ -14758,6 +14771,35 @@ def _driver_oracle_record(wu, gate_file: Path):
     ), None
 
 
+def _judge_verification_evidence(
+    feature_dir: Path, gate_number: int, cfg: "dict | None",
+    budget_seconds: float = JUDGE_TIMEOUT_SECONDS,
+) -> "tuple[str, tuple[LongSuiteRecord, ...]]":
+    """The judge's `verification_runs` text and the long suites it takes
+    instead of re-running (#3851).
+
+    A record qualifies only when it covers this tree and gate set, is green
+    (`ok: true`), and its numeric `duration_seconds` is above half the
+    judge's *budget_seconds*: re-running a suite that long would eat the
+    session the judge needs for everything else. A qualifying line says how
+    long the run took; every other line is exactly
+    `_verification_record_lines`'. The close's own `## Measurements`
+    durations are never read here.
+    """
+    lines: list[str] = []
+    long_runs: list[LongSuiteRecord] = []
+    for line, name, record in _verification_record_entries(
+            feature_dir, gate_number, cfg):
+        secs = None if record is None else record.get("duration_seconds")
+        if (record is not None and record.get("ok") is True
+                and isinstance(secs, (int, float)) and not isinstance(secs, bool)
+                and secs > budget_seconds / 2):
+            line = f"{line[:-1]}, took {secs:.0f}s."
+            long_runs.append(LongSuiteRecord(name, float(secs), budget_seconds))
+        lines.append(line)
+    return "\n".join(lines), tuple(long_runs)
+
+
 def judge_close(
     wu: "WorkUnit",
     feature_dir: Path,
@@ -14829,12 +14871,14 @@ def judge_close(
         "reason": _oracle_reason,
     }
     payload["settled_by_driver_record"] = []
+    verification_runs, long_suite_runs = _judge_verification_evidence(
+        feature_dir, gate_number,
+        cfg if cfg is not None else load_verification())
     bundle = build_judge_bundle(
         feature_dir, gate_number, diff_text=capture_gate_diff(start_sha),
         driver_oracle=driver_oracle,
-        verification_runs="\n".join(_verification_record_lines(
-            feature_dir, gate_number,
-            cfg if cfg is not None else load_verification())),
+        verification_runs=verification_runs,
+        long_suite_runs=long_suite_runs,
     )
     prompt = render_judge_prompt(bundle)
 
