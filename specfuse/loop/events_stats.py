@@ -50,6 +50,10 @@ _DIAGNOSTIC_FIELDS = (
 )
 _NO_DIAGNOSTIC_EXPECTED = frozenset({"zero_token_skip"})
 
+# `usage_partial_reason` values under which `cost_usd` was never read. Not
+# `tokens_not_running_total`: its cost stands (FEAT-LOOP-2026-0271 decision 8).
+_COST_UNREAD_REASONS = ("no_envelope", "no_total_cost")
+
 _CLOSING_SUFFIXES = {
     "PLAN": "plan-next",
     "CLOSE": "close",
@@ -154,6 +158,8 @@ def collect(roots: list[Path] | list[str]) -> dict:
                     "cid": event.get("correlation_id") or "",
                     "outcome": payload.get("outcome"),
                     "cost": float(payload.get("cost_usd") or 0.0),
+                    "cost_unread": (payload.get("usage_partial_reason")
+                                    in _COST_UNREAD_REASONS),
                     "attempt": payload.get("attempt") or 0,
                     "summary": payload.get("summary") or "",
                     "diagnosed": any(payload.get(f) for f in _DIAGNOSTIC_FIELDS),
@@ -174,7 +180,7 @@ def collect(roots: list[Path] | list[str]) -> dict:
     for cid, atts in per_wu.items():
         bucket = by_type.setdefault(_wu_type(cid), {
             "wus": 0, "attempts": 0, "first_try": 0,
-            "passing_costs": [], "waste": 0.0,
+            "passing_costs": [], "waste": 0.0, "cost_unread": 0,
         })
         bucket["wus"] += 1
         bucket["attempts"] += len(atts)
@@ -182,7 +188,10 @@ def collect(roots: list[Path] | list[str]) -> dict:
         if ordered and ordered[0]["outcome"] == "passed":
             bucket["first_try"] += 1
         for a in atts:
-            if a["outcome"] == "passed":
+            # An unread cost is recorded as 0; it is not a $0 attempt.
+            if a["cost_unread"]:
+                bucket["cost_unread"] += 1
+            elif a["outcome"] == "passed":
                 bucket["passing_costs"].append(a["cost"])
             else:
                 bucket["waste"] += a["cost"]

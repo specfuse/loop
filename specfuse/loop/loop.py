@@ -147,7 +147,7 @@ from .arm_eval import (
 )
 from .arm_txn import apply_arm_transaction, plan_arm_transaction
 from .build_provenance import head_tree_hash
-from .cost import wu_lifetime_cost_usd
+from .cost import unit_cost_rows, unsettled_attempts, wu_lifetime_cost_usd
 from .driver_edit import (
     changed_paths_for_commit, driver_paths_in, is_driver_module_path,
 )
@@ -3519,6 +3519,11 @@ def emit_attempt_outcome(
     denials = usage.get("permission_denials")
     if denials:
         payload["permission_denials"] = list(denials)
+    # FEAT-LOOP-2026-0271: a session whose usage was not read in full says so.
+    # Both keys are absent otherwise, as `permission_denials` is.
+    if usage.get("usage_partial"):
+        payload["usage_partial"] = True
+        payload["usage_partial_reason"] = usage.get("usage_partial_reason")
     if extras:
         payload.update(extras)
     return build_event("attempt_outcome", wu.wu_id, payload)
@@ -4572,16 +4577,68 @@ def write_cost_to_wu(backend, wu: WorkUnit, cum_usage: dict) -> None:
     """Write cumulative cost/token/duration fields to the WU's frontmatter at
     outcome time. duration_seconds is always written when present; cost/token
     fields are written only when a positive cost_usd or non-zero token counts
-    were captured."""
+    were captured. cost_settled_through is always stamped."""
     if "duration_seconds" in cum_usage:
         backend.set_wu(wu, "duration_seconds",
                        round(cum_usage["duration_seconds"], 3))
+    # Every attempt flushed before this instant is now in this unit's fields
+    # (FEAT-LOOP-2026-0271 decision 1). `seed_recovered_usage` reads it back
+    # so a restart counts only attempts newer than this. Stamped even when
+    # there is no cost to write.
+    backend.set_wu(wu, "cost_settled_through",
+                   dt.datetime.now(dt.timezone.utc).isoformat())
     if cum_usage.get("cost_usd", 0) <= 0 and not cum_usage.get("input_tokens") \
             and not cum_usage.get("output_tokens"):
         return
     backend.set_wu(wu, "cost_usd", round(cum_usage["cost_usd"], 6))
     backend.set_wu(wu, "input_tokens", cum_usage["input_tokens"])
     backend.set_wu(wu, "output_tokens", cum_usage["output_tokens"])
+
+
+def seed_recovered_usage(wu: WorkUnit, events_path: Path) -> tuple[dict, list[dict]]:
+    """Seed a dispatch's usage with what the unit's current cycle already spent.
+
+    Returns `(usage, recovered)`. `usage` is a `cum_usage`-shaped dict: the
+    unit's committed per-cycle fields (`cost_usd`, tokens, `duration_seconds`)
+    plus its unsettled `attempt_outcome` events, those a dead driver process
+    flushed. `recovered` lists only the latter, each as `{timestamp, attempt,
+    outcome, cost_usd}`. Writes nothing, so every restart before the unit
+    settles re-derives the same result (FEAT-LOOP-2026-0271 decision 1).
+
+    The committed fields count only when `cost_settled_through` exists. The
+    marker says what they cover; without it (a unit last settled by an older
+    driver) the events alone are read, so nothing is counted twice.
+    """
+    usage = {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0,
+             "duration_seconds": 0.0}
+    fm, _ = read_frontmatter(wu.file)
+    marker = fm.get("cost_settled_through") or None
+
+    def _num(source: dict, key: str) -> float:
+        val = source.get(key)
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return 0.0
+        return float(val)
+
+    def _add(source: dict) -> None:
+        usage["cost_usd"] += _num(source, "cost_usd")
+        usage["input_tokens"] += int(_num(source, "input_tokens"))
+        usage["output_tokens"] += int(_num(source, "output_tokens"))
+        usage["duration_seconds"] = round(
+            usage["duration_seconds"] + _num(source, "duration_seconds"), 3)
+
+    if marker is not None:
+        _add(fm)
+    recovered: list[dict] = []
+    for payload in unsettled_attempts(events_path, wu.wu_id, marker):
+        _add(payload)
+        recovered.append({
+            "timestamp": payload.get("timestamp"),
+            "attempt": payload.get("attempt"),
+            "outcome": payload.get("outcome"),
+            "cost_usd": round(_num(payload, "cost_usd"), 6),
+        })
+    return usage, recovered
 
 
 def record_judge_cost_fold(
@@ -7322,6 +7379,81 @@ def format_verification_record_section(
     )
 
 
+#: Unit types `## Recorded cost` leaves out: the ceremony that closes a gate.
+_CLOSING_UNIT_TYPES = frozenset({
+    "close", "close-intermediate", "plan-next",
+    "retrospective", "lessons", "docs",
+})
+
+#: What each `usage_partial_reason` leaves untrusted in an attempt's figures.
+_PARTIAL_USAGE_UNTRUSTED = {
+    "no_envelope": "the spend is unknown (recorded $0)",
+    "no_total_cost": "the spend is unknown (recorded $0)",
+    "tokens_not_running_total":
+        "the token counts are low and the cost stands",
+}
+
+
+def format_recorded_cost_section(wu: WorkUnit, feature_dir: Path) -> str:
+    """Render each substantive unit's recorded cost, and every partly-read
+    attempt, into a `close` / `close-intermediate` session's prompt
+    (FEAT-LOOP-2026-0271/T04).
+
+    Returns `""` for any other WU type, or when the gate cannot be read from
+    the id or from PLAN.md's graph.
+    """
+    if wu.type not in ("close", "close-intermediate"):
+        return ""
+    gate_n = _gate_number_from_wu_id(wu.wu_id)
+    if gate_n is None:
+        return ""
+    try:
+        plan = load_plan_graph(feature_dir)
+    except (OSError, ValueError, _miniyaml.MiniYAMLError):
+        return ""
+    gate = next((g for g in plan.get("gates", []) or []
+                 if g.get("gate") == gate_n), None)
+    if gate is None:
+        return ""
+    planned: "dict[str, object]" = {}
+    for ref in gate.get("work_units", []) or []:
+        try:
+            fm, _ = read_frontmatter(feature_dir / ref["file"])
+        except (OSError, ValueError, _miniyaml.MiniYAMLError):
+            fm = {}
+        if fm.get("type") not in _CLOSING_UNIT_TYPES:
+            planned[ref["id"]] = fm.get("planned_cost_usd")
+    rows = unit_cost_rows(feature_dir / "events.jsonl", list(planned))
+    units: "list[str]" = []
+    partial: "list[str]" = []
+    for wu_id, row in rows.items():
+        estimate = planned[wu_id]
+        plan_text = (f"${estimate:.2f}"
+                     if isinstance(estimate, (int, float)) else "not declared")
+        units.append(
+            f"- {wu_id}: {row['attempts']} "
+            f"attempt{'' if row['attempts'] == 1 else 's'}, "
+            f"recorded ${row['cost_usd']:.2f}, planned {plan_text}")
+        for item in row["partial"]:
+            untrusted = _PARTIAL_USAGE_UNTRUSTED.get(
+                item["reason"], "none of its figures can be trusted")
+            partial.append(
+                f"- {wu_id} attempt {item['attempt']} ({item['timestamp']}): "
+                f"`{item['reason']}`, {untrusted}")
+    count = (f"{len(partial)} attempt{' is' if len(partial) == 1 else 's are'} "
+             "marked `usage_partial`")
+    return (
+        "## Recorded cost\n\n"
+        f"Gate {gate_n}'s substantive units, from `events.jsonl` (every "
+        "attempt, recovered ones included):\n\n"
+        + "\n".join(units) + "\n\n"
+        + (f"{count}:\n\n" + "\n".join(partial) if partial else f"{count}.")
+        + "\n\n"
+        f"In `## {COST_ANALYSIS_HEADING}`, state how many attempts are partial, "
+        "name each, and do not present an unread figure as the spend.\n"
+    )
+
+
 def _kill_session_tree(proc: "subprocess.Popen") -> None:
     """Kill *proc* and everything it spawned. Best-effort."""
     if sys.platform == "win32":
@@ -7395,9 +7527,12 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
 
     When `cost_tracking` is True (default), requests JSON output from
     `claude -p` so the cost / token-usage block can be extracted. Returns
-    (result_text, usage_dict_or_None). On any JSON parse failure or
-    unexpected shape, usage is None — the result_text is still returned so
-    the RESULT-block parser and verify() can do their normal work.
+    (result_text, usage_dict_or_None). Usage is None only when cost tracking
+    is off. With it on, a JSON parse failure or unexpected shape yields a usage
+    dict holding only `usage_partial` and `usage_partial_reason: no_envelope`
+    (no token keys, so the zero-token guard reads it as it reads None); the
+    result_text is still returned so the RESULT-block parser and verify() can
+    do their normal work.
 
     `cwd` is the directory the session runs in; None inherits the driver's.
     """
@@ -7457,7 +7592,12 @@ def dispatch(wu: WorkUnit, failure_note: str | None,
     raw = proc.stdout or ""
     if not cost_tracking:
         return raw, None
-    return parse_claude_json_output(raw)
+    result_text, usage = parse_claude_json_output(raw)
+    if usage is None:
+        # Marked here, not in the parser: this is the one place that knows
+        # cost was asked for (FEAT-LOOP-2026-0271 decision 3).
+        usage = {"usage_partial": True, "usage_partial_reason": "no_envelope"}
+    return result_text, usage
 
 
 def parse_claude_json_output(raw: str) -> tuple[str, dict | None]:
@@ -7466,6 +7606,9 @@ def parse_claude_json_output(raw: str) -> tuple[str, dict | None]:
     Tolerant: any shape drift returns (raw, None) so the caller falls back
     to text-mode RESULT-block parsing. Extracts `total_cost_usd`,
     `input_tokens`, `output_tokens`, and cache-token counts when present.
+    A usage dict that was not read in full also carries `usage_partial` and
+    `usage_partial_reason`: `no_total_cost`, or `tokens_not_running_total`
+    when `modelUsage` counts more than twice `usage.output_tokens`.
     """
     try:
         data = json.loads(raw)
@@ -7490,7 +7633,40 @@ def parse_claude_json_output(raw: str) -> tuple[str, dict | None]:
     if labels:
         usage["permission_denials"] = labels
         session_profile.note_denials(labels)
-    return result_text, (usage if usage else None)
+    if not usage:
+        return result_text, None
+    reason = None
+    if "cost_usd" not in usage:
+        reason = "no_total_cost"
+    else:
+        running = _model_usage_output_tokens(data.get("modelUsage"))
+        turn = usage.get("output_tokens")
+        # `total_cost_usd` and `modelUsage` are session running totals;
+        # `usage` is not always one. The factor of 2 leaves room for the
+        # small side calls `modelUsage` also counts.
+        if running is not None and turn is not None and running > 2 * turn:
+            reason = "tokens_not_running_total"
+    if reason:
+        usage["usage_partial"] = True
+        usage["usage_partial_reason"] = reason
+    return result_text, usage
+
+
+def _model_usage_output_tokens(model_usage: object) -> int | None:
+    """Sum `outputTokens` over an envelope's `modelUsage`, or None.
+
+    Expects a dict of model name to a dict with an integer `outputTokens`.
+    Any other shape reads as absent.
+    """
+    if not isinstance(model_usage, dict) or not model_usage:
+        return None
+    total = 0
+    for entry in model_usage.values():
+        tokens = entry.get("outputTokens") if isinstance(entry, dict) else None
+        if not isinstance(tokens, int):
+            return None
+        total += tokens
+    return total
 
 
 def verify_files_changed(result: dict, head_before: str) -> list[str]:
@@ -11693,6 +11869,9 @@ def prepare_unit_dispatch(wu: WorkUnit, feature_dir: Path, cfg: dict) -> dict:
     record_section = format_verification_record_section(wu, feature_dir, cfg)
     if record_section:
         wu.body = wu.body + "\n\n" + record_section
+    cost_section = format_recorded_cost_section(wu, feature_dir)
+    if cost_section:
+        wu.body = wu.body + "\n\n" + cost_section
     return prerun_outcome
 
 
@@ -17360,6 +17539,12 @@ def run(
                         "re_arm_count": re_arm_count,
                         "reason": _rearm_reason,
                     }))
+                    # On disk before the seed below reads it: it is a floor
+                    # for "unsettled" (FEAT-LOOP-2026-0271), and the fold above
+                    # is already committed, so a process that dies before the
+                    # first outcome must not lose it.
+                    flush_events(events_path, wu_events)
+                    wu_events.clear()
                 if wu.unsandboxed:
                     # Audit signal: WU opted out of the claude -p sandbox.
                     # Event logged before first attempt so the trail exists
@@ -17386,8 +17571,17 @@ def run(
                 # Cost accumulators: per-attempt list goes to events.jsonl,
                 # cumulative sum to WU frontmatter at outcome time.
                 attempts_usage: list[dict] = []
-                cum_usage = {"cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0,
-                             "duration_seconds": 0.0}
+                # Seeded with what this cycle already spent: the committed
+                # fields, and the attempts a driver process that died before
+                # the unit settled had flushed (FEAT-LOOP-2026-0271). The
+                # frontmatter and `task_completed` then cover every attempt,
+                # not only this process's.
+                cum_usage, recovered_attempts = seed_recovered_usage(
+                    wu, events_path)
+                if recovered_attempts:
+                    print(f"   recovered {len(recovered_attempts)} unsettled "
+                          f"attempt(s) from a previous run, "
+                          f"${sum(r['cost_usd'] for r in recovered_attempts):.2f}")
 
                 failure_note = None
                 prior_failure_signature: tuple[str | None, str | None] | None = None
@@ -17569,7 +17763,7 @@ def run(
                                                 untracked_before=untracked_before)
                         backend.set_wu(wu, "status", "blocked_human")
                         backend.set_wu(wu, "attempts", attempt)
-                        write_cost_to_wu(backend, wu, cum_usage)
+                        # Outcome first, so the marker post-dates it.
                         wu_events.append(emit_attempt_outcome(
                             wu, attempt, "prep_halted",
                             attempts_usage[-1],
@@ -17578,6 +17772,7 @@ def run(
                                 "summary": payload.get("message"),
                             },
                         ))
+                        write_cost_to_wu(backend, wu, cum_usage)
                         _prep_message = escalate_unit(
                             wu, gate.number, sorted(done_ids),
                             [w.wu_id for w in units
@@ -17627,7 +17822,7 @@ def run(
                                                 untracked_before=untracked_before)
                         backend.set_wu(wu, "status", "blocked_human")
                         backend.set_wu(wu, "attempts", attempt)
-                        write_cost_to_wu(backend, wu, cum_usage)
+                        # Outcome first, so the marker post-dates it.
                         wu_events.append(emit_attempt_outcome(
                             wu, attempt, "blocked",
                             attempts_usage[-1],
@@ -17637,6 +17832,7 @@ def run(
                             extras=({"saved_ref": _saved_ref}
                                     if _saved_ref else None),
                         ))
+                        write_cost_to_wu(backend, wu, cum_usage)
 
                         # FEAT-2026-0115/T01: a blocked RESULT that names a
                         # drafted fix unit inserts it ahead of this unit and
@@ -18434,6 +18630,11 @@ def run(
                             "cost_usd": round(cum_usage["cost_usd"], 6),
                             "cumulative_cost_usd": round(
                                 _prior_cost + cum_usage["cost_usd"], 6),
+                            "last_attempt_cost_usd": round(float(
+                                attempts_usage[-1].get("cost_usd", 0.0)), 6),
+                            "recovered_cost_usd": round(sum(
+                                r["cost_usd"] for r in recovered_attempts), 6),
+                            "recovered_attempts": recovered_attempts,
                             "attempts_lifetime": _prior_attempts + attempt,
                             "planned_cost_usd": _planned,
                             "wall_seconds": unit_wall_seconds(

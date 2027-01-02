@@ -43,6 +43,30 @@ sections inline in `roadmap.md`.
   point; T02 (`roadmap-archive` skill) and T04 (migration) append after it.
 
 <!-- Archived sections appended below -->
+<a id="feat-loop-2026-0271"></a>
+## FEAT-LOOP-2026-0271 — A unit's recorded cost covers every attempt, and an under-recorded session says so
+
+**Why.** A close that reconciles cost from `task_completed` under-reports every retried unit: `task_completed.cost_usd` carries the last attempt only. Observed on a consumer: a unit that passed on its second attempt recorded 1.03 while its two `attempt_outcome` events summed to 1.76. Separately, a session's `attempt_outcome` can record implausibly little (318 output tokens for a session that wrote a full unit), and nothing marks it as partial. Part of the gap is a driver process that died after an attempt, so the dead process's dispatch cost was never folded in. Tracks #3885.
+
+**Goal.** `task_completed` carries the unit's total across every attempt, including attempts from a driver process that did not survive, alongside the last attempt's figure. An `attempt_outcome` whose usage could not be read in full says so in an additive field, and the close's cost reconciliation counts and names such attempts instead of trusting their figure. Settle in drafting how the cost of a dispatch in a dead process is recovered, and the name of the partial marker. Additive to the event schema only: a consumer on the previous scaffold still lints.
+
+**Benefits.** Cost analysis in a close matches what was spent, so the dollar cap and the estimates it is tuned against stop drifting low on every feature that retries.
+
+**Status: done.**
+
+**Post-merge checklist.**
+
+- On a real driver run, kill the driver process (Ctrl-C) after a unit's first attempt fails and
+  its `attempt_outcome` is flushed, then re-run: the unit's `task_completed` carries
+  `recovered_cost_usd` equal to the dead attempt's cost, and `cumulative_cost_usd` equals the sum of
+  the unit's `attempt_outcome` costs.
+- Capture one real `claude -p --output-format json` envelope from a session long enough to compact
+  or to run a background task, and confirm that `modelUsage` is present with `outputTokens` per
+  model. Confirm that decision 3's 2× factor separates its `usage` from its `modelUsage`. If not,
+  adjust the factor in a bug fix.
+- On a consumer, read the next close's `## Recorded cost` section and check that it names every
+  attempt marked `usage_partial`.
+
 <a id="feat-loop-2026-0265"></a>
 ## FEAT-LOOP-2026-0265 — Arming warns when a gate's `feature_oracle` cannot pass after its first unit
 
