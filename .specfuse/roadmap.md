@@ -151,6 +151,7 @@ installation a target project copies via `init.sh`.
 | FEAT-LOOP-2026-0270 | Monitoring: vulnerability check type (the deployed version against advisories published after it shipped) | done | `.specfuse/features/FEAT-LOOP-2026-0270-vulnerability-check/` | [→ archive](roadmap-archive.md#feat-loop-2026-0270) |
 | FEAT-LOOP-2026-0271 | A unit's recorded cost covers every attempt, and an under-recorded session says so | done | — | [→ archive](roadmap-archive.md#feat-loop-2026-0271) |
 | FEAT-LOOP-2026-0272 | Close profiles: a `light` close for adopted and small features, `full` when a gate goes off plan | done | `.specfuse/features/FEAT-LOOP-2026-0272-close-profiles/` | [→ archive](roadmap-archive.md#feat-loop-2026-0272) |
+| FEAT-LOOP-2027-0001 | Opt-in auto-close for monitor findings quiet past a threshold | planned | — | [→ detail](#feat-loop-2027-0001) |
 
 Status: `planned` → `active` → `done` (or `abandoned`). `deferred` = parked
 by choice pending an external decision/dependency; resumable (a human flips it
@@ -932,6 +933,19 @@ So the question is no longer "how do we distil lessons" — that is built and lo
 **Goal.** Add a `consumer_visible: none` PLAN field that lets a feature with no consumer-visible change auto-close its terminal gate again; make close-k fail when the consumer-visible section is absent rather than pass; and add a release-time backstop that refuses to stamp a release when a FEAT merged since the previous tag has no trace in the new section, unless it declared `consumer_visible: none`.
 
 **Benefits.** No feature ships without a changelog trace, whatever path it closed through; features with nothing to announce keep a cheap auto-close; a wrong `n/a` or a manual close is caught before release, not by a downstream consumer.
+
+**Status: planned.**
+
+<a id="feat-loop-2027-0001"></a>
+## FEAT-LOOP-2027-0001 — Opt-in auto-close for monitor findings quiet past a threshold
+
+**Why.** The monitor comments "candidate for close … a human decides" on a finding after seven quiet days (`annotate_if_quiet`) and never closes it. In practice nobody closes these: on one consumer, 161 of 287 open findings (56%) carried the quiet annotation and buried the 126 active ones. Reopening is already safe, because #3615 reopens a closed finding only for an occurrence after the close, within the 90-day lookup window, so closing a quiet finding costs nothing if the failure comes back.
+
+**Goal.** An optional `auto_close_quiet_after: <duration>` key in `monitoring.yml` (for example `14d`), allowed at environment, component and check level, where the most specific level wins and a bad value is a lint error naming where it is. On a run, an open finding whose last sighting is older than its effective threshold is closed as `completed`, with a comment saying when it was last seen and that the monitor reopens it on recurrence; a later sighting reopens it through the existing #3615 reopen path. The close is reported in the run summary like the other monitor actions, and a failed close is reported, never fatal. Without the key nothing changes: findings are annotated, not closed. Changing any default, including a shorter one for regression check types, is out of scope.
+
+**Benefits.** An operator triaging monitor findings sees the active ones instead of a backlog of stale quiet ones, without giving up anything: a finding that recurs comes back on its own, and a consumer who wants a human to decide every close keeps today's behaviour by leaving the key out.
+
+**Tracking issue.** #3981
 
 **Status: planned.**
 

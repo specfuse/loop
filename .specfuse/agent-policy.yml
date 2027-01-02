@@ -53,6 +53,8 @@ queue:
   - FEAT-LOOP-2026-0266   # re-close reuses the broad run at an unchanged tree (#3840)
   - FEAT-LOOP-2026-0265   # arming warns when feature_oracle cannot pass after unit 1 (#3839)
   - FEAT-LOOP-2026-0271   # unit cost covers every attempt (#3885)
+  # v0.40.0 scope.
+  - FEAT-LOOP-2027-0001   # quiet monitor findings auto-close past an opt-in threshold (#3981)
 
 rules:
   bugs:
