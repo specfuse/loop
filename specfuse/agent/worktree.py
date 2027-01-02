@@ -38,8 +38,8 @@ different issue (#3179), and the only trace of it was a line in the run's
 console output.
 
 `item_worktree` gives each item its own `git worktree` on its own
-`agent/<item_id>` branch, cut from one base recorded at the start of the run,
-and takes it away afterwards. On the way out it makes a decision the old
+`agent/<item_id>` branch, cut from the base `fresh_base` resolves (origin's
+tip when the checkout lags it, #3964), and takes it away afterwards. On the way out it makes a decision the old
 code never made: work that is committed keeps its branch, and work that is
 *not* committed is committed for it, under `wip/<item_id>` -- a ref whose
 name says which item produced it. "Uncommitted edits in a shared tree" stops
@@ -55,6 +55,7 @@ runner, in the same way `restore_branch` already worked.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -63,7 +64,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterator, List, Optional
+from typing import Callable, Iterator, List, Optional, Tuple
 
 from specfuse.loop import scratch as _scratch
 
@@ -268,14 +269,98 @@ def dirty_paths(runner: Callable = _default_runner) -> Optional[List[str]]:
 
 
 def head_commit(runner: Callable = _default_runner) -> Optional[str]:
-    """The commit every item of a run branches from, or `None` if unreadable.
+    """The operator checkout's `HEAD` commit, or `None` if unreadable.
 
-    Resolved once and reused: items must all be cut from the same base, or
-    item N inherits item N-1's commits and the attribution problem comes back
-    in a form that looks like history rather than like a dirty tree.
+    Items are cut from `fresh_base`, never from whatever an earlier item's
+    session checked out: otherwise item N inherits item N-1's commits and the
+    attribution problem comes back in a form that looks like history rather
+    than like a dirty tree.
     """
     code, out, _ = _git(runner, ["git", "rev-parse", "HEAD"])
     return out or None if code == 0 else None
+
+
+def _default_fetch_runner(argv: list, check: bool = False):
+    # A fetch is the one network call here: never prompt, never hang a run.
+    return subprocess.run(
+        argv, check=check, capture_output=True, text=True, timeout=120,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+    )
+
+
+def fresh_base(
+    runner: Callable = _default_runner,
+    *,
+    since: Optional[str] = None,
+) -> Tuple[Optional[str], Optional[str]]:
+    """The commit to cut an item's worktree from, and a line to report (#3964).
+
+    The operator's local `HEAD` is the obvious base and often a stale one: an
+    unattended lane's own merges land on origin, and nothing pulls the
+    checkout, so every run after the first started behind and its PRs opened
+    conflicting. This fetches the checked-out branch from origin and returns:
+
+    * origin's tip when `HEAD` is strictly behind it, with a note saying so.
+      The operator's checkout itself is never moved;
+    * `HEAD` with a WARNING when it holds commits origin lacks, or when the
+      fetch fails (offline, auth), since either base could be the wrong one;
+    * `HEAD` silently when the two agree, or there is nothing to compare
+      (detached `HEAD`, no origin, no such branch on origin).
+
+    *since* is the base the previous item used. The result never goes
+    backwards from it: a failed fetch mid-run keeps *since* rather than
+    falling back to a `HEAD` older than it. `(None, None)` when `HEAD` itself
+    cannot be resolved. Same `freshen_base` policy the driver applies to a
+    feature's base (#3686).
+    """
+    head = head_commit(runner)
+    if head is None:
+        return (None, None)
+    base, note = _fresh_base(runner, head)
+    if since and base != since:
+        code, _, _ = _git(runner, ["git", "merge-base", "--is-ancestor", since, base])
+        if code != 0:
+            return (since, None)
+    return (base, note)
+
+
+def _fresh_base(runner: Callable, head: str) -> Tuple[str, Optional[str]]:
+    branch = current_branch(runner)
+    if branch is None:
+        return (head, None)
+    code, _, _ = _git(runner, ["git", "remote", "get-url", "origin"])
+    if code != 0:
+        return (head, None)
+    fetch = _default_fetch_runner if runner is _default_runner else runner
+    code, _, err = _git(fetch, ["git", "fetch", "--quiet", "origin", branch])
+    if code != 0:
+        if "couldn't find remote ref" in err:
+            return (head, None)
+        return (
+            head,
+            f"WARNING: could not fetch '{branch}' from origin "
+            f"({err or 'git fetch failed'}); items branch from the local "
+            f"'{branch}', which may be behind origin",
+        )
+    remote = f"origin/{branch}"
+    code, tip, _ = _git(
+        runner, ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/{remote}"]
+    )
+    if code != 0 or not tip or tip == head:
+        return (head, None)
+    code, _, _ = _git(runner, ["git", "merge-base", "--is-ancestor", head, tip])
+    if code == 0:
+        return (
+            tip,
+            f"local '{branch}' is behind '{remote}'; items branch from "
+            f"'{remote}' ({tip[:12]}) — the checkout itself is not moved",
+        )
+    return (
+        head,
+        f"WARNING: local '{branch}' has commits that '{remote}' does not; "
+        f"items branch from the local '{branch}'. Push or drop them if that "
+        f"is wrong.",
+    )
 
 
 @dataclass

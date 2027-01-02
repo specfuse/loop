@@ -104,7 +104,10 @@ class TestKindVocabulary(unittest.TestCase):
         )
         summary = _run((provider,))
         self.assertEqual(provider.executed, ["triage-1"])
-        self.assertEqual(summary.items_completed, 1)
+        # #3967: a completed triage item is counted with triage, not in
+        # `items_completed`, which covers only what `items_attempted` counts.
+        self.assertEqual(summary.items_completed, 0)
+        self.assertEqual(summary.triage_completed, 1)
         self.assertEqual(summary.items_escalated, 0)
 
     def test_escalation_answer_ranks_before_a_preempting_bug(self):

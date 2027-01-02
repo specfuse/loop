@@ -323,6 +323,10 @@ class RunSummary:
     #: `items_attempted` because triage does not use the item cap, and so a
     #: triage-only run does not read as an idle one.
     items_triaged: int = 0
+    #: Triage items among `items_triaged` that completed (#3967). Kept out of
+    #: `items_completed` so that count covers exactly the items
+    #: `items_attempted` counts and can never exceed it.
+    triage_completed: int = 0
     #: `(label, count)` for every call the session profile denied, most
     #: frequent first (FEAT-LOOP-2026-0259/T04).
     denied_calls: tuple = ()
@@ -941,13 +945,14 @@ def _run_agent(
     pass a list's `append`.
 
     *isolate_items* gives every item its own `git worktree` on its own
-    `agent/<item_id>` branch, all cut from the commit HEAD names when the run
-    starts (FEAT-2026-0108/T02). It is off by default because it is a
-    statement about the process's own checkout: a caller that injects
-    providers into a tree it does not own — every test here does — must not
-    have branches created under it as a side effect of calling this function.
-    `main()`, which *is* the operator's process boundary, turns it on. With it
-    on, a dirty starting tree refuses to dispatch at all: see
+    `agent/<item_id>` branch (FEAT-2026-0108/T02), cut from origin's tip of
+    the checked-out branch when the checkout lags it, re-checked before each
+    item (#3964); the checkout itself is never moved. It is off by default
+    because it is a statement about the process's own checkout: a caller that
+    injects providers into a tree it does not own — every test here does —
+    must not have branches created under it as a side effect of calling this
+    function. `main()`, which *is* the operator's process boundary, turns it
+    on. With it on, a dirty starting tree refuses to dispatch at all: see
     `_refuse_dirty_tree`."""
     report = reporter if reporter is not None else _default_reporter
     lock_path = Path(specfuse_dir) / DEFAULT_AGENT_LOCK_NAME
@@ -973,14 +978,20 @@ def _run_agent(
             # #3789: the agent lock is held, so any unlocked item folder is a
             # killed run's; sweep it before this run adds its own.
             worktree.sweep_item_worktrees(report=report)
-            base_commit = worktree.head_commit()
+            # #3964: origin's tip when the checkout lags it, not local HEAD.
+            base_commit, base_note = worktree.fresh_base()
+            if base_note:
+                report(base_note)
             if base_commit is None:
                 return _refuse_dirty_tree(
                     "HEAD could not be resolved, so there is no commit to "
                     "branch this run's items from",
                     report,
                 )
-            report(f"per-item worktrees on — every item branches from {base_commit[:12]}")
+            report(
+                f"per-item worktrees on — items branch from {base_commit[:12]}, "
+                "re-checked against origin before each item"
+            )
 
         snapshot = gather_snapshot(
             runner,
@@ -1113,6 +1124,7 @@ def _run_agent(
         wip_refs = []
         handled_ids = set()
         items_triaged = 0
+        triage_completed = 0
         snapshot_stale = False
         disabled_providers: set = set()
         #: Whether the open-PR ceiling is currently engaged. Held across passes
@@ -1253,6 +1265,18 @@ def _run_agent(
 
             item_started = clock()
 
+            if base_commit is not None:
+                # #3964: a PR merged since the last item (often this lane's
+                # own) must be in the next item's base, or its PR is born
+                # conflicting on shared files such as CHANGELOG.md.
+                fresher, _ = worktree.fresh_base(since=base_commit)
+                if fresher and fresher != base_commit:
+                    report(
+                        f"{item.item_id}: origin moved since the last item — "
+                        f"branching from {fresher[:12]}"
+                    )
+                    base_commit = fresher
+
             outcome, failure, tree = _execute_item(
                 provider,
                 item,
@@ -1299,7 +1323,12 @@ def _run_agent(
             if outcome.status == STATUS_COMPLETED:
                 last_failure_signature = None
                 consecutive_identical_failures = 0
-                items_completed += 1
+                # #3967: triage is counted in `items_triaged`, not
+                # `items_attempted`, so its completions are counted apart too.
+                if item.kind == KIND_TRIAGE:
+                    triage_completed += 1
+                else:
+                    items_completed += 1
                 report(
                     f"{item.item_id} completed in {_took(clock, item_started)} — "
                     f"{outcome.detail or 'no detail'}"
@@ -1419,6 +1448,7 @@ def _run_agent(
         return RunSummary(
             items_attempted=budget.items_started,
             items_triaged=items_triaged,
+            triage_completed=triage_completed,
             items_completed=items_completed,
             items_escalated=len(escalations),
             stop_reason=stop_reason,
@@ -1446,7 +1476,8 @@ def _format_summary(summary: RunSummary) -> str:
     lines = [
         "specfuse-agent run summary:",
         f"  items attempted:  {summary.items_attempted}",
-        f"  items triaged:    {summary.items_triaged}",
+        f"  items triaged:    {summary.items_triaged} "
+        f"({summary.triage_completed} completed)",
         f"  items completed:  {summary.items_completed}",
         f"  items escalated:  {summary.items_escalated}",
         f"  stop reason:      {summary.stop_reason}",

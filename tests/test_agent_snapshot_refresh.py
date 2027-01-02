@@ -165,7 +165,10 @@ class TriagedInThisRunReachesTheBugLane(unittest.TestCase):
             "the issue triaged as `bug` by an earlier item in this same run "
             "must be visible to the bug lane before the run drains",
         )
-        self.assertEqual(summary.items_completed, 2)
+        # #3967: the bug item is the completed item; the triage item is
+        # counted with triage.
+        self.assertEqual(summary.items_completed, 1)
+        self.assertEqual(summary.triage_completed, 1)
 
 
 class RefreshIsGuarded(unittest.TestCase):
