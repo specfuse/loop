@@ -121,6 +121,19 @@ class DriverOracleRecord:
 
 
 @dataclass(frozen=True)
+class LongSuiteRecord:
+    """A suite the driver ran and passed at the judged tree, whose run took
+    longer than half the judge's time budget (#3851): the judge takes that run
+    as the evidence instead of re-running it."""
+
+    #: The suite as its verification-runs line names it, e.g.
+    #: "Close suite (`functional`)".
+    name: str
+    duration_seconds: float
+    budget_seconds: float
+
+
+@dataclass(frozen=True)
 class JudgeBundle:
     """The complete evidence a judge session is given, and nothing else."""
 
@@ -134,6 +147,9 @@ class JudgeBundle:
     #: The driver's broad-run / close-suite record lines at this tree
     #: (FEAT-LOOP-2026-0266/T04); None renders no section.
     verification_runs: Optional[str] = None
+    #: Records among `verification_runs` the judge takes instead of re-running
+    #: (#3851); empty renders no rule.
+    long_suite_runs: tuple[LongSuiteRecord, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -159,8 +175,9 @@ class JudgeResult:
     findings: list[JudgeFinding] = field(default_factory=list)
     raw: str = ""
     reason: Optional[str] = None
-    #: Criteria the judge settled from the driver's oracle record (the
-    #: optional `settled_by_driver_record:` line); empty when absent.
+    #: Criteria the judge settled from a driver record — the oracle run, or a
+    #: long suite's run (#3851) — on the optional `settled_by_driver_record:`
+    #: line; empty when absent.
     settled_by_driver_record: list[str] = field(default_factory=list)
 
 
@@ -390,6 +407,7 @@ def build_judge_bundle(
     measurements: Optional[str] = None,
     driver_oracle: Optional[DriverOracleRecord] = None,
     verification_runs: Optional[str] = None,
+    long_suite_runs: tuple[LongSuiteRecord, ...] = (),
 ) -> JudgeBundle:
     """Collect the four evidence pieces a judge is allowed to see.
 
@@ -433,6 +451,7 @@ def build_judge_bundle(
         produces_dropped=_clean_evidence(_render_produces_dropped(dropped)),
         driver_oracle=driver_oracle,
         verification_runs=verification_runs,
+        long_suite_runs=tuple(long_suite_runs),
     )
 
 
@@ -489,13 +508,31 @@ def _render_driver_oracle_section(record: DriverOracleRecord) -> str:
     )
 
 
-def _render_verification_runs_section(runs: str) -> str:
+def _render_long_suite_rule(number: int, runs: tuple[LongSuiteRecord, ...]) -> str:
+    suites = "; ".join(
+        f"{r.name}, took {r.duration_seconds:.0f}s" for r in runs)
+    return (
+        f"{number}. These suites in the section titled \"The driver's "
+        "verification runs\" ran on exactly this tree and passed, and each "
+        f"took longer than half of your {runs[0].budget_seconds:.0f}-second "
+        f"time budget: {suites}. Take the driver's run as the evidence for "
+        "criteria resting on one of them and do not re-run it. List those "
+        "criteria on a `settled_by_driver_record:` line in the result block.\n"
+    )
+
+
+def _render_verification_runs_section(
+    runs: str, long_rule: Optional[int] = None,
+) -> str:
+    tail = "."
+    if long_rule is not None:
+        tail = f", except a suite rule {long_rule} names."
     return (
         "## The driver's verification runs\n\n"
         f"{runs.strip()}\n\n"
         "These are the suites the driver ran at this tree. They are evidence, "
         "not a verdict: reproduce any of them yourself if a criterion rests on "
-        "one.\n\n"
+        f"one{tail}\n\n"
     )
 
 
@@ -593,10 +630,18 @@ opinion, and the close already had one of those.
         prompt = prompt.replace(
             "## Your answer\n",
             _render_driver_oracle_section(record) + "## Your answer\n", 1)
+    long_rule = None
+    if bundle.verification_runs and bundle.long_suite_runs:
+        long_rule = 8 if record is not None else 7
+        prompt = prompt.replace(
+            "\n## Definition of done (gate",
+            _render_long_suite_rule(long_rule, bundle.long_suite_runs)
+            + "\n## Definition of done (gate", 1)
     if bundle.verification_runs:
         prompt = prompt.replace(
             "## Your answer\n",
-            _render_verification_runs_section(bundle.verification_runs)
+            _render_verification_runs_section(
+                bundle.verification_runs, long_rule)
             + "## Your answer\n", 1)
     return prompt
 
