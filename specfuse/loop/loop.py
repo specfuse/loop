@@ -18441,6 +18441,17 @@ def run(
                                 reset_preserving_events(
                                     head_before, events_path,
                                     untracked_before=untracked_before)
+                                # #3990: the attempt is given back, not
+                                # charged, but its session's cost is recorded
+                                # like `could_not_run`'s, so the unit's cost
+                                # stays the sum of its outcomes (0271). Built
+                                # before the cost write so its timestamp falls
+                                # before `cost_settled_through`: it is settled.
+                                wu_events.append(emit_attempt_outcome(
+                                    wu, attempt, "unplanned_contract_change",
+                                    attempts_usage[-1],
+                                    extras={"changes": list(_unplanned)},
+                                ))
                                 write_cost_to_wu(backend, wu, cum_usage)
                                 halt_for_unplanned_contract_change(
                                     wu, backend, feature_dir, feature_id,

@@ -85,12 +85,16 @@ ALREADY_CLASSIFIED_OUTCOMES = {
 #   parallel_apply_conflict — a batched session's diff did not apply to the
 #                     moved HEAD (FEAT-LOOP-2026-0105). No guard refused it and
 #                     no attempt is consumed; the unit is re-run serially.
+#   unplanned_contract_change — a `light` close halted for a person's decision
+#                     on an unplanned change (#3990); no attempt is consumed and
+#                     its diagnostic lives in `changes`.
 NON_GUARD_OUTCOMES = {
     "zero_token_skip",
     "blocked",
     "prep_halted",
     "passed",
     "parallel_apply_conflict",
+    "unplanned_contract_change",
 }
 
 
