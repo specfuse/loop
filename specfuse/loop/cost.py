@@ -40,6 +40,7 @@ expected all contribute 0.0 rather than propagating an exception.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -113,6 +114,121 @@ def _events_cost_sum(events_path: Path, wu_id: str) -> tuple[float, bool]:
             continue
         total += _numeric(payload.get("cost_usd"))
     return total, seen
+
+
+def _parse_ts(value: object) -> "dt.datetime | None":
+    """Parse an ISO timestamp (or a datetime) to an aware UTC datetime, or None.
+
+    A naive value is read as UTC. Anything unparseable yields None.
+    """
+    if isinstance(value, dt.datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        text = value.strip()
+        if text.endswith(("Z", "z")):
+            text = text[:-1] + "+00:00"
+        try:
+            parsed = dt.datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def unsettled_attempts(events_path: Path, wu_id: str,
+                       settled_through: "str | dt.datetime | None") -> list[dict]:
+    """Return this unit's `attempt_outcome` payloads not yet in its recorded cost.
+
+    Unsettled means newer than the latest of three floors: `settled_through`
+    (the unit's `cost_settled_through` frontmatter value, or None), the unit's
+    latest `task_completed` event and its latest `re_arm_dispatched` event.
+    With none of the three, every attempt counts. The two events cover an
+    outcome stamped after its own cost write, and a unit last settled by a
+    driver that wrote no marker. Each returned dict is a copy of the event
+    payload plus a `timestamp` key holding the event's own timestamp string, in
+    file order.
+
+    Timestamps are compared as parsed datetimes, never as strings, so offset
+    spellings (`+00:00`, `Z`) and microsecond widths cannot reorder them. An
+    attempt whose timestamp cannot be parsed is treated as unsettled (it cannot
+    be shown to pre-date a floor). Never raises: a missing file, a bad line or a
+    non-dict payload contributes nothing.
+    """
+    try:
+        lines = Path(events_path).read_text().splitlines()
+    except OSError:
+        return []
+    floor = _parse_ts(settled_through)
+    attempts: list[tuple[object, dict]] = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if not isinstance(event, dict) or event.get("correlation_id") != wu_id:
+            continue
+        kind = event.get("event_type")
+        stamp = event.get("timestamp")
+        if kind in ("task_completed", "re_arm_dispatched"):
+            parsed = _parse_ts(stamp)
+            if parsed is not None and (floor is None or parsed > floor):
+                floor = parsed
+        elif kind == "attempt_outcome" and isinstance(event.get("payload"), dict):
+            attempts.append((stamp, event["payload"]))
+    out: list[dict] = []
+    for stamp, payload in attempts:
+        parsed = _parse_ts(stamp)
+        if floor is not None and parsed is not None and parsed <= floor:
+            continue
+        out.append({**payload, "timestamp": stamp})
+    return out
+
+
+def unit_cost_rows(events_path: Path, wu_ids: "list[str]") -> dict[str, dict]:
+    """Return each unit's recorded cost and its partly-read attempts.
+
+    For each id in `wu_ids`: `attempts` is its `attempt_outcome` count,
+    `cost_usd` their sum (every re-arm cycle and every dead process's attempts
+    included) and `partial` a list of `{attempt, timestamp, reason}`, one per
+    attempt marked `usage_partial`, in file order. A unit with no events gets
+    zeros. Never raises: a missing or unreadable file, a bad line or a non-dict
+    payload contributes nothing.
+    """
+    rows = {wu_id: {"attempts": 0, "cost_usd": 0.0, "partial": []}
+            for wu_id in wu_ids}
+    try:
+        lines = Path(events_path).read_text().splitlines()
+    except (OSError, ValueError):
+        return rows
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("event_type") != "attempt_outcome":
+            continue
+        wu_id = event.get("correlation_id")
+        if not isinstance(wu_id, str) or wu_id not in rows:
+            continue
+        row = rows[wu_id]
+        row["attempts"] += 1
+        payload = event.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        row["cost_usd"] += _numeric(payload.get("cost_usd"))
+        if payload.get("usage_partial"):
+            row["partial"].append({
+                "attempt": payload.get("attempt"),
+                "timestamp": event.get("timestamp"),
+                "reason": payload.get("usage_partial_reason"),
+            })
+    return rows
 
 
 def wu_lifetime_cost_usd(wu_path: Path, events_path: Path) -> float:
