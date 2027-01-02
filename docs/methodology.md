@@ -188,7 +188,8 @@ it mostly does not need. Author-set unless marked driver-owned.
 - Driver-owned, written at dispatch and outcome time (authors leave them absent):
   `attempts`, `cost_usd`, `input_tokens`, `output_tokens`, `duration_seconds`,
   `cumulative_*`, `re_arm_count`, `re_arm_history`, `folded_through_re_arm`,
-  `model`/`effort` as resolved, `gate_set`, `driver_version`, `started_at`.
+  `model`/`effort` as resolved, `gate_set`, `driver_version`, `started_at`,
+  `cost_settled_through`.
 - `produces_dropped` — driver-owned. Written when a RESULT's `produces_amended:`
   entries are accepted (`defaults.produces_amendable: true`): the paths dropped
   from this unit's recorded `produces:` (`.specfuse/rules/result-contract.md`).
@@ -540,6 +541,26 @@ a `blocked` one, records `verify_seconds: 0`. Events written before this
 feature lack both fields, and `specfuse stats` reports them as `not recorded`,
 never as zero.
 
+**Partly read usage (FEAT-LOOP-2026-0271).** An `attempt_outcome` whose
+session usage could not be read in full carries `usage_partial: true` and a
+`usage_partial_reason`. Both keys are absent otherwise, including with cost
+tracking off.
+
+`usage_partial_reason` is one of:
+
+- `no_envelope`: cost tracking is on and no usage was parsed from the
+  session's output. The spend is unknown; no cost or tokens are recorded.
+- `no_total_cost`: the JSON envelope has no numeric `total_cost_usd`. The
+  spend is unknown; no cost is recorded.
+- `tokens_not_running_total`: `modelUsage` `outputTokens`, summed across
+  models, exceed twice `usage.output_tokens`. The token counts are low;
+  `cost_usd` stands.
+
+`specfuse stats` leaves `no_envelope` and `no_total_cost` attempts out of the
+passing-cost figures and the waste sum, and counts them per unit type as
+`cost_unread`. The marker blocks nothing. The judge session's usage and the
+agent's own sessions (`specfuse/agent/invoke.py`) are not marked.
+
 Each gate a run executes also emits one `gate_result` event, payload
 `attempt`, `gate`, `ok`, `skipped`, `duration_seconds`, `phase`. `phase` is one
 of three values: `attempt` (the per-attempt verify, `feature_oracle` included;
@@ -691,6 +712,49 @@ maintains the cumulative fields; `/unblock-wu` runs
 `re_arm_history` entry in one frontmatter write, reopens the gate and prints
 the resume command; `/gate-status` surfaces `re_arm_count` prominently on any WU
 where it is > 0.
+
+**What `task_completed` records (FEAT-LOOP-2026-0271).**
+
+| field | meaning |
+|---|---|
+| `cost_usd` | every attempt of the current re-arm cycle, recovered ones included |
+| `cumulative_cost_usd` | prior cycles (the frontmatter's `cumulative_cost_usd`) plus `cost_usd` |
+| `last_attempt_cost_usd` | the final attempt's own cost |
+| `recovered_cost_usd` | the cost of the recovered attempts; 0.0 when none |
+| `recovered_attempts` | one `{timestamp, attempt, outcome, cost_usd}` per recovered attempt; empty when none |
+
+`attempts`, `attempts_usage` and `attempts_lifetime` still count only the
+attempts of the driver process that completed the unit.
+
+**Recovery of a dead process's attempts.** A driver process can end after it
+flushed an `attempt_outcome` and before the unit's cost was written. At the
+next dispatch, after the re-arm fold, the driver starts the unit's usage from
+what is settled plus what is not, and prints how many attempts it recovered.
+
+- *Settled* is the unit's frontmatter `cost_usd`, token counts and
+  `duration_seconds`. They are carried only when `cost_settled_through` exists.
+  The driver stamps that field each time it writes the unit's cost, also when
+  there is no cost to write.
+- *Unsettled* is every `attempt_outcome` for the unit that is later than the
+  latest of `cost_settled_through`, its latest `task_completed` and its latest
+  `re_arm_dispatched`. With none of the three, every attempt counts.
+
+Seeding writes nothing, so any number of restarts before the unit settles
+count each flushed attempt once. The recovered figures reach frontmatter
+`cost_usd`, the token counts and `duration_seconds`.
+
+Known limits:
+
+- An attempt killed before its `attempt_outcome` was flushed leaves no record
+  and cannot be recovered.
+- A gate revert that removes events removes their cost.
+- History is not re-priced.
+- Dead attempts followed by a block that writes no cost (a pre-dispatch
+  refusal) and then a re-arm fall behind the `re_arm_dispatched` floor and are
+  not recovered.
+- The unplanned-contract-change halt (close units) writes the attempt's cost
+  to frontmatter and emits no `attempt_outcome` for it, so sums over
+  `events.jsonl` miss it.
 
 ## 4. The five-section work-unit contract
 
